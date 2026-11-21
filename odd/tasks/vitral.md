@@ -40,14 +40,25 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 | T2 | FFI libmpv (client + render) + GLArea que reproduce un archivo | S1,S6 | inline | hecho (fac10b6) |
 | T3 | Ventana de reproducción: controles, seek, volumen, pistas, fullscreen | S1,S2,S8 | inline | parcial: falta capítulos/opciones/atajos completos |
 | T4 | Clasificación de media + FolderPlaylistContext + filtros | S1-S4 | inline | hecho (fac10b6) |
-| T5 | Modo audio (carátula/metadatos) y modo imagen (zoom/pan, duración) | S2,S3 | inline | pendiente |
-| T6 | Diálogo Playlist (búsqueda, drag & drop, quitar, m3u8) | S4,S8 | inline | parcial: búsqueda y apertura hechas; falta drag & drop/m3u8/quitar |
-| T7 | Preferencias, historial, sesión | S8 | inline | pendiente |
-| T8 | Subtítulos automáticos Parakeet Ultra (pack, extracción, SRT, sub-add) | S7 | inline | pendiente |
+| T5 | Modo audio (carátula/metadatos) y modo imagen (zoom/pan, duración) | S2,S3 | inline | hecho (14d7e36) |
+| T6 | Diálogo Playlist (búsqueda, drag & drop, quitar, m3u8) | S4,S8 | inline | parcial: búsqueda, quitar y limpiar hechos; falta drag & drop/m3u8 |
+| T7 | Preferencias, historial, sesión | S8 | inline | parcial: settings.json + filtros/volumen/repeat; falta historial/sesión |
+| T8 | Subtítulos automáticos Parakeet Ultra (pack, extracción, SRT, sub-add) | S7 | inline | hecho, probado con 110M; falta prueba con Ultra real |
 | T9 | URL + yt-dlp, MPRIS, CLI/abrir-con | S8 | inline | pendiente |
-| T10 | Verificación: matriz de formatos, paridad, sweep, recorrido real | S1-S8 | inline | pendiente |
+| T10 | Verificación: matriz de formatos, paridad, sweep, recorrido real | S1-S8 | inline | parcial: matriz 28/28, paridad 57.4, recorrido real; falta sweep/marca |
 
 ## Log
+
+- **L8** (T5/T8, 2026-11-21): modo audio con metadatos y modo imagen con
+  zoom/pan; subtítulos Parakeet verificados de punta a punta, por CLI y por UI
+  (`speech-video.auto.srt` cargado como `auto.srt`), usando el modelo 110M por el
+  mismo contrato de CLI que Ultra. Descarga del pack implementada; los 898 MB de
+  Ultra no se descargaron en esta sesión.
+- **L9** (T4/T7/T10, 2026-11-21): repeat off/playlist/file, quitar/limpiar
+  playlist y `settings.json` persistente (filtros, volumen, repeat). Matriz de
+  formatos 28/28 con `--check-media`; paridad honesta 57.4% y 18/18
+  imprescindibles en `replica/parecido.md`; evidencia en
+  `replica/verificacion.md`.
 
 - **L1** (usuario, verbatim): “https://github.com/diegopvlk/Cine Quiero replicar este
   software pero que tambien reproduzca todos los formatos de video posibles, todos los

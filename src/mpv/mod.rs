@@ -58,6 +58,20 @@ impl Player {
         ])
     }
 
+    /// Headless instance used by diagnostics: opens the file without playing.
+    pub fn new_probe() -> Result<Self, String> {
+        Self::with_options(&[
+            ("vo", "null"),
+            ("ao", "null"),
+            ("config", "no"),
+            ("terminal", "no"),
+            ("keep-open", "always"),
+            ("idle", "yes"),
+            ("pause", "yes"),
+            ("image-display-duration", "1"),
+        ])
+    }
+
     fn with_options(options: &[(&str, &str)]) -> Result<Self, String> {
         unsafe {
             let handle = sys::mpv_create();

@@ -5,6 +5,7 @@
 mod app;
 mod media;
 mod mpv;
+mod settings;
 mod subs;
 mod ui;
 
@@ -17,6 +18,14 @@ fn main() -> glib::ExitCode {
     init_locale();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(position) = args.iter().position(|arg| arg == "--check-media") {
+        let files = &args[position + 1..];
+        if files.is_empty() {
+            eprintln!("usage: vitral --check-media <file>...");
+            return glib::ExitCode::FAILURE;
+        }
+        return check_media(files);
+    }
     if let Some(position) = args.iter().position(|arg| arg == "--generate-subtitles") {
         let Some(media) = args.get(position + 1) else {
             eprintln!("usage: vitral --generate-subtitles <media file>");
@@ -26,6 +35,50 @@ fn main() -> glib::ExitCode {
     }
 
     app::run()
+}
+
+fn check_media(files: &[String]) -> glib::ExitCode {
+    let mut failures = 0;
+    for file in files {
+        let player = match mpv::Player::new_probe() {
+            Ok(player) => player,
+            Err(err) => {
+                eprintln!("FAIL {file}: {err}");
+                failures += 1;
+                continue;
+            }
+        };
+        if let Err(err) = player.load_file(file, "replace") {
+            eprintln!("FAIL {file}: {err}");
+            failures += 1;
+            continue;
+        }
+        let mut loaded = false;
+        for _ in 0..75 {
+            if player.get_string("file-format").is_some() {
+                loaded = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        if !loaded {
+            eprintln!("FAIL {file}: the engine did not open the file");
+            failures += 1;
+            continue;
+        }
+        let format = player.get_string("file-format").unwrap_or_default();
+        let video = player.get_string("video-codec").unwrap_or_default();
+        let audio = player.get_string("audio-codec").unwrap_or_default();
+        let duration = player.get_f64("duration").unwrap_or(0.0);
+        println!(
+            "OK   {file} | format={format} | video={video} | audio={audio} | duration={duration:.2}"
+        );
+    }
+    if failures > 0 {
+        glib::ExitCode::FAILURE
+    } else {
+        glib::ExitCode::SUCCESS
+    }
 }
 
 fn generate_subtitles(media: &str) -> glib::ExitCode {

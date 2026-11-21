@@ -3,7 +3,9 @@ use libadwaita as adw;
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::media::{self, MediaItem, MediaKind, PlaylistState};
+use crate::media::Repeat;
 use crate::mpv::Player;
+use crate::settings::{self, Settings};
 use crate::subs;
 use crate::ui::player_area::VideoArea;
 use gio::prelude::*;
@@ -31,6 +33,7 @@ pub struct PlayerWindow {
     audio: AudioPage,
     subtitle_button: gtk::MenuButton,
     audio_button: gtk::MenuButton,
+    repeat_button: gtk::Button,
 }
 
 impl PlayerWindow {
@@ -43,6 +46,26 @@ impl PlayerWindow {
             }
         };
         let playlist = Rc::new(RefCell::new(PlaylistState::default()));
+        let settings = Rc::new(RefCell::new(settings::load()));
+        {
+            let settings = settings.borrow();
+            let mut state = playlist.borrow_mut();
+            if let Some(value) = settings.filter_video {
+                state.filter.video = value;
+            }
+            if let Some(value) = settings.filter_audio {
+                state.filter.audio = value;
+            }
+            if let Some(value) = settings.filter_image {
+                state.filter.image = value;
+            }
+            if let Some(value) = &settings.repeat {
+                state.repeat = Repeat::from_str(value);
+            }
+            if let Some(volume) = settings.volume {
+                let _ = player.set_property_string("volume", &volume.to_string());
+            }
+        }
 
         let window = adw::ApplicationWindow::builder()
             .application(app)
@@ -78,7 +101,7 @@ impl PlayerWindow {
         menu_button.set_menu_model(Some(&main_menu));
         header.pack_end(&menu_button);
 
-        let filter_button = build_filter_button(playlist.clone());
+        let filter_button = build_filter_button(playlist.clone(), settings.clone());
         header.pack_end(&filter_button);
 
         let playlist_button = gtk::Button::from_icon_name("view-list-symbolic");
@@ -107,6 +130,7 @@ impl PlayerWindow {
             player.clone(),
             playlist.clone(),
             toast.clone(),
+            settings.clone(),
         );
         let duration = Rc::new(Cell::new(0.0_f64));
 
@@ -131,6 +155,7 @@ impl PlayerWindow {
             audio: audio.clone(),
             subtitle_button: controls.subtitle_button.clone(),
             audio_button: controls.audio_button.clone(),
+            repeat_button: controls.repeat_button.clone(),
         };
 
         this.connect_actions(&empty.open_file, &empty.open_folder);
@@ -430,6 +455,7 @@ impl PlayerWindow {
         let stack = self.stack.clone();
         let kind = self.kind.clone();
         let audio = self.audio.clone();
+        let repeat_button = self.repeat_button.clone();
         glib::timeout_add_local(Duration::from_millis(250), move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
             let length = player.get_f64("duration").unwrap_or(0.0);
@@ -452,6 +478,14 @@ impl PlayerWindow {
                 title.set_subtitle(&media_title);
             }
 
+            let repeat = playlist.borrow().repeat;
+            repeat_button.set_icon_name(repeat_icon(repeat));
+            if repeat == Repeat::Off {
+                repeat_button.remove_css_class("accent");
+            } else {
+                repeat_button.add_css_class("accent");
+            }
+
             let current_kind = {
                 let state = playlist.borrow();
                 state
@@ -459,6 +493,10 @@ impl PlayerWindow {
                     .and_then(|index| state.items.get(index))
                     .map(|item| item.kind)
             };
+            if playlist.borrow().items.is_empty() {
+                stack.set_visible_child_name("empty");
+                return glib::ControlFlow::Continue;
+            }
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
                 match current_kind {
@@ -476,11 +514,18 @@ impl PlayerWindow {
                 let mut state = playlist.borrow_mut();
                 if eof && !state.eof_handled {
                     state.eof_handled = true;
-                    if let Some(next) = state.step(1) {
-                        state.current = Some(next);
-                        let _ = player.command(&["playlist-play-index", &next.to_string()]);
+                    if let Some(next) = state.advance_eof() {
+                        if next == state.current.unwrap_or(usize::MAX) {
+                            let _ = player.command(&["seek", "0", "absolute"]);
+                        } else {
+                            state.current = Some(next);
+                            let _ = player.command(&["playlist-play-index", &next.to_string()]);
+                        }
                         let _ = player.set_flag("pause", false);
+                    } else {
+                        let _ = player.set_flag("pause", true);
                     }
+
                 } else if !eof {
                     state.eof_handled = false;
                 }
@@ -546,6 +591,7 @@ struct Controls {
     seek_row: gtk::Box,
     subtitle_button: gtk::MenuButton,
     audio_button: gtk::MenuButton,
+    repeat_button: gtk::Button,
 }
 
 #[derive(Clone)]
@@ -619,6 +665,7 @@ fn build_controls(
     player: Rc<Player>,
     playlist: Rc<RefCell<PlaylistState>>,
     toast: adw::ToastOverlay,
+    settings: Rc<RefCell<Settings>>,
 ) -> Controls {
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 4);
     controls.add_css_class("controls");
@@ -731,15 +778,44 @@ fn build_controls(
         ],
     );
     volume.set_adjustment(&volume_adjustment);
-    volume.set_value(100.0);
+    volume.set_value(settings.borrow().volume.unwrap_or(100.0));
     volume.set_tooltip_text(Some("Volume"));
     {
         let player = player.clone();
+        let settings = settings.clone();
         volume.connect_value_changed(move |_button, value| {
             let _ = player.set_property_string("volume", &value.to_string());
+            settings.borrow_mut().volume = Some(value);
+            settings::save(&settings.borrow());
         });
     }
     right.append(&volume);
+
+    let repeat_button = gtk::Button::from_icon_name("media-playlist-repeat-symbolic");
+    repeat_button.add_css_class("flat");
+    repeat_button.set_tooltip_text(Some("Repeat: off / playlist / file"));
+    {
+        let playlist = playlist.clone();
+        let settings = settings.clone();
+        let handler = repeat_button.clone();
+        let button = repeat_button.clone();
+        handler.connect_clicked(move |_| {
+            let repeat = {
+                let mut state = playlist.borrow_mut();
+                state.repeat = state.repeat.next();
+                state.repeat
+            };
+            button.set_icon_name(repeat_icon(repeat));
+            if repeat == Repeat::Off {
+                button.remove_css_class("accent");
+            } else {
+                button.add_css_class("accent");
+            }
+            settings.borrow_mut().repeat = Some(repeat.as_str().into());
+            settings::save(&settings.borrow());
+        });
+    }
+    right.append(&repeat_button);
 
     let fullscreen = gtk::Button::from_icon_name("view-fullscreen-symbolic");
     fullscreen.add_css_class("flat");
@@ -757,6 +833,7 @@ fn build_controls(
         seek_row,
         subtitle_button,
         audio_button,
+        repeat_button,
     }
 }
 
@@ -1015,7 +1092,10 @@ fn play_step(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, directi
     }
 }
 
-fn build_filter_button(playlist: Rc<RefCell<PlaylistState>>) -> gtk::MenuButton {
+fn build_filter_button(
+    playlist: Rc<RefCell<PlaylistState>>,
+    settings: Rc<RefCell<Settings>>,
+) -> gtk::MenuButton {
     let button = gtk::MenuButton::new();
     button.set_label("Types");
     button.set_tooltip_text(Some("Media types in the playlist"));
@@ -1041,15 +1121,34 @@ fn build_filter_button(playlist: Rc<RefCell<PlaylistState>>) -> gtk::MenuButton 
         name.set_halign(gtk::Align::Start);
         name.set_hexpand(true);
         let switch = gtk::Switch::new();
-        switch.set_active(true);
+        switch.set_active({
+            let state = playlist.borrow();
+            match flag {
+                0 => state.filter.video,
+                1 => state.filter.audio,
+                _ => state.filter.image,
+            }
+        });
         {
             let playlist = playlist.clone();
+            let settings = settings.clone();
             switch.connect_state_set(move |_, active| {
-                let mut state = playlist.borrow_mut();
-                match flag {
-                    0 => state.filter.video = active,
-                    1 => state.filter.audio = active,
-                    _ => state.filter.image = active,
+                {
+                    let mut state = playlist.borrow_mut();
+                    match flag {
+                        0 => state.filter.video = active,
+                        1 => state.filter.audio = active,
+                        _ => state.filter.image = active,
+                    }
+                }
+                {
+                    let mut settings = settings.borrow_mut();
+                    match flag {
+                        0 => settings.filter_video = Some(active),
+                        1 => settings.filter_audio = Some(active),
+                        _ => settings.filter_image = Some(active),
+                    }
+                    settings::save(&settings);
                 }
                 glib::Propagation::Proceed
             });
@@ -1297,6 +1396,13 @@ fn toggle_fullscreen(window: &adw::ApplicationWindow, header: &adw::HeaderBar, c
         window.fullscreen();
         header.set_visible(false);
         controls.set_visible(false);
+    }
+}
+
+fn repeat_icon(repeat: Repeat) -> &'static str {
+    match repeat {
+        Repeat::Off | Repeat::Playlist => "media-playlist-repeat-symbolic",
+        Repeat::File => "media-playlist-repeat-song-symbolic",
     }
 }
 

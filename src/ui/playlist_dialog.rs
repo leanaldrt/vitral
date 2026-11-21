@@ -39,7 +39,7 @@ pub fn present(
     scrolled.set_vexpand(true);
     scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
+    list.set_selection_mode(gtk::SelectionMode::Single);
     list.add_css_class("boxed-list");
     list.set_margin_start(12);
     list.set_margin_end(12);
@@ -89,7 +89,66 @@ pub fn present(
         });
     }
 
+    {
+        let remove = gtk::Button::from_icon_name("user-trash-symbolic");
+        remove.set_tooltip_text(Some("Remove the selected item"));
+        remove.add_css_class("flat");
+        header.pack_end(&remove);
+        let clear = gtk::Button::with_label("Clear");
+        clear.set_tooltip_text(Some("Clear the playlist"));
+        header.pack_end(&clear);
+
+        {
+            let list = list.clone();
+            let visible = visible.clone();
+            let state = state.clone();
+            let player = player.clone();
+            let rebuild = rebuild.clone();
+            remove.connect_clicked(move |_| {
+                let Some(row) = list.selected_row() else {
+                    return;
+                };
+                let Some(index) = visible.borrow().get(row.index() as usize).copied() else {
+                    return;
+                };
+                let was_current = state.borrow().current == Some(index);
+                remove_item(&player, &state, index);
+                if was_current {
+                    let next = state.borrow().current;
+                    if let Some(next) = next {
+                        let _ = player.command(&["playlist-play-index", &next.to_string()]);
+                    }
+                }
+                rebuild("");
+            });
+        }
+        {
+            let state = state.clone();
+            let player = player.clone();
+            let dialog = dialog.clone();
+            clear.connect_clicked(move |_| {
+                let _ = player.command(&["stop"]);
+                let mut state = state.borrow_mut();
+                state.items.clear();
+                state.current = None;
+                state.folder = None;
+                state.eof_handled = false;
+                dialog.close();
+            });
+        }
+    }
+
     dialog.present(Some(parent));
+}
+
+fn remove_item(player: &Player, state: &Rc<RefCell<PlaylistState>>, index: usize) {
+    let removed_current = state.borrow_mut().remove(index);
+    let _ = player.command(&["playlist-remove", &index.to_string()]);
+    if removed_current {
+        if let Some(current) = state.borrow().current {
+            let _ = player.command(&["playlist-play-index", &current.to_string()]);
+        }
+    }
 }
 
 fn fill_list(

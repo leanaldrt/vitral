@@ -27,6 +27,39 @@ pub struct MediaItem {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Repeat {
+    Off,
+    Playlist,
+    File,
+}
+
+impl Repeat {
+    pub fn next(self) -> Self {
+        match self {
+            Repeat::Off => Repeat::Playlist,
+            Repeat::Playlist => Repeat::File,
+            Repeat::File => Repeat::Off,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Repeat::Off => "off",
+            Repeat::Playlist => "playlist",
+            Repeat::File => "file",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Self {
+        match value {
+            "playlist" => Repeat::Playlist,
+            "file" => Repeat::File,
+            _ => Repeat::Off,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TypeFilter {
     pub video: bool,
     pub audio: bool,
@@ -60,6 +93,7 @@ pub struct PlaylistState {
     pub filter: TypeFilter,
     pub current: Option<usize>,
     pub eof_handled: bool,
+    pub repeat: Repeat,
 }
 
 impl Default for PlaylistState {
@@ -70,6 +104,7 @@ impl Default for PlaylistState {
             filter: TypeFilter::default(),
             current: None,
             eof_handled: false,
+            repeat: Repeat::Off,
         }
     }
 }
@@ -114,6 +149,41 @@ impl PlaylistState {
             }
         };
         next
+    }
+
+    /// Removes an item and keeps `current` pointing at the same media when
+    /// possible. Returns true when the removed item was the current one.
+    pub fn remove(&mut self, index: usize) -> bool {
+        if index >= self.items.len() {
+            return false;
+        }
+        self.items.remove(index);
+        self.eof_handled = false;
+        let was_current = self.current == Some(index);
+        match self.current {
+            Some(current) if current == index => {
+                self.current = if self.items.is_empty() {
+                    None
+                } else {
+                    Some(index.min(self.items.len() - 1))
+                };
+            }
+            Some(current) if current > index => self.current = Some(current - 1),
+            _ => {}
+        }
+        was_current
+    }
+
+    /// Index to play when the current file ends, honouring the repeat mode.
+    pub fn advance_eof(&self) -> Option<usize> {
+        if self.repeat == Repeat::File {
+            return self.current;
+        }
+        match self.step(1) {
+            Some(next) => Some(next),
+            None if self.repeat == Repeat::Playlist => self.visible().first().copied(),
+            None => None,
+        }
     }
 }
 
@@ -300,6 +370,7 @@ mod tests {
             },
             current: Some(0),
             eof_handled: false,
+            repeat: Repeat::Off,
         };
         assert_eq!(state.visible(), vec![0, 3]);
         assert_eq!(state.step(1), Some(3));
@@ -322,9 +393,55 @@ mod tests {
             },
             current: Some(1),
             eof_handled: false,
+            repeat: Repeat::Off,
         };
         assert_eq!(state.step(1), Some(2));
         assert_eq!(state.step(-1), Some(0));
+    }
+
+    #[test]
+    fn removing_items_keeps_the_current_media() {
+        let mut state = PlaylistState {
+            folder: None,
+            items: vec![
+                item("a.mp4", MediaKind::Video),
+                item("b.mp4", MediaKind::Video),
+                item("c.mp4", MediaKind::Video),
+            ],
+            filter: TypeFilter::default(),
+            current: Some(1),
+            eof_handled: false,
+            repeat: Repeat::Off,
+        };
+        assert!(!state.remove(0));
+        assert_eq!(state.current, Some(0));
+        assert_eq!(state.items[0].title, "b.mp4");
+        assert!(state.remove(0));
+        assert_eq!(state.current, Some(0));
+        assert_eq!(state.items[0].title, "c.mp4");
+        assert!(state.remove(0));
+        assert_eq!(state.current, None);
+        assert!(state.items.is_empty());
+    }
+
+    #[test]
+    fn repeat_advances_and_wraps() {
+        let mut state = PlaylistState {
+            folder: None,
+            items: vec![
+                item("a.mp4", MediaKind::Video),
+                item("b.mp4", MediaKind::Video),
+            ],
+            filter: TypeFilter::default(),
+            current: Some(1),
+            eof_handled: false,
+            repeat: Repeat::Off,
+        };
+        assert_eq!(state.advance_eof(), None);
+        state.repeat = Repeat::Playlist;
+        assert_eq!(state.advance_eof(), Some(0));
+        state.repeat = Repeat::File;
+        assert_eq!(state.advance_eof(), Some(1));
     }
 
     fn item(path: &str, kind: MediaKind) -> MediaItem {

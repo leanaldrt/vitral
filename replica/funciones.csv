@@ -10,50 +10,50 @@ Filtro Video/Audio/Imagenes de la playlist de carpeta,Playlist,imprescindible,no
 Preservar item actual al cambiar filtro,Playlist,imprescindible,no,si,Se reinserta por path
 Orden alfabetico natural en carpeta,Playlist,importante,parcial,si,Locale-aware
 Agregar archivos a la playlist,Playlist,imprescindible,si,si,
-Agregar carpeta a la playlist,Playlist,importante,si,si,Aplica el filtro activo
+Agregar carpeta a la playlist,Playlist,importante,si,parcial,Aplica el filtro activo
 Quitar item / limpiar playlist,Playlist,imprescindible,si,si,
-Mover items con drag and drop,Playlist,importante,si,si,
+Mover items con drag and drop,Playlist,importante,si,no,
 Buscar dentro de la playlist,Playlist,importante,si,si,
-Shuffle,Playlist,importante,si,si,
+Shuffle,Playlist,importante,si,no,
 Repeat off/playlist/file,Playlist,imprescindible,si,si,Estado persistido
-Abrir y guardar m3u8,Playlist,importante,parcial,si,
-Restaurar sesion anterior,Sesion,importante,si,si,Con verificacion de playlist intacta
-Historial de reproduccion,Sesion,importante,si,si,JSONL append
-Borrar entradas del historial,Sesion,opcional,si,si,
+Abrir y guardar m3u8,Playlist,importante,parcial,no,
+Restaurar sesion anterior,Sesion,importante,si,no,Con verificacion de playlist intacta
+Historial de reproduccion,Sesion,importante,si,no,JSONL append
+Borrar entradas del historial,Sesion,opcional,si,no,
 Reproduccion de video con libmpv,Motor,imprescindible,si,si,Binding ctypes propio o existente
 Render con GLArea,Motor,imprescindible,si,si,Necesario para video embebido
 Seleccion de pista de audio,Motor,imprescindible,si,si,Incluye pista externa
 Seleccion de subtitulos,Motor,imprescindible,si,si,Incluye externos y VTT
-Sincronizacion de subtitulos,Motor,importante,si,si,
-Estilo de subtitulos (fuente/tamano/color/fondo),Subtitulos,importante,si,si,Preferencias
-Doble subtitulo,Subtitulos,opcional,no,opcional,Issue #95 cerrado en original; evaluar
+Sincronizacion de subtitulos,Motor,importante,si,no,
+Estilo de subtitulos (fuente/tamano/color/fondo),Subtitulos,importante,si,no,Preferencias
+Doble subtitulo,Subtitulos,opcional,no,no,Issue #95 cerrado en original; evaluar
 Generar subtitulos automaticos con Parakeet Ultra,Subtitulos,imprescindible,no,si,Local; timestamps por palabra; pedido explicito
 Descarga y gestion del pack de IA,Subtitulos,importante,no,si,~900 MB modelo + ~30 MB binario; cancelable
 Progreso y cancelacion de transcripcion,Subtitulos,importante,no,si,Proceso hijo con estado
-Capítulos,Motor,importante,si,si,Menu y seek
-A-B loop,Motor,opcional,si,si,
-Velocidad de reproduccion,Motor,importante,si,si,
-Skip silence,Motor,opcional,si,opcional,
-Brillo/contraste/gamma/saturacion,Video,importante,si,si,
-Zoom y panscan,Video,importante,si,si,
-Aspecto y rotacion/flip,Video,importante,si,si,Shaders GL
-Shaders / upscaling,Video,opcional,parcial,opcional,Issue #97
-HDR / tonemapping,Video,opcional,parcial,opcional,Issue #84; depende de GPU
-Decodificacion por hardware,Video,importante,si,si,hwdec configurable
-gpu-next,Video,opcional,si,opcional,
-Miniatura en la barra de progreso,UI,opcional,si,opcional,thumbnail preview
-Captura de pantalla,UI,importante,si,si,Directorio y plantilla configurables (issue #80)
-Info de media (codec/contenedor/resolucion),UI,importante,no,si,Clave para "todos los formatos"
+Capítulos,Motor,importante,si,no,Menu y seek
+A-B loop,Motor,opcional,si,no,
+Velocidad de reproduccion,Motor,importante,si,no,
+Skip silence,Motor,opcional,si,no,
+Brillo/contraste/gamma/saturacion,Video,importante,si,no,
+Zoom y panscan,Video,importante,si,parcial,
+Aspecto y rotacion/flip,Video,importante,si,no,Shaders GL
+Shaders / upscaling,Video,opcional,parcial,no,Issue #97
+HDR / tonemapping,Video,opcional,parcial,no,Issue #84; depende de GPU
+Decodificacion por hardware,Video,importante,si,parcial,hwdec configurable
+gpu-next,Video,opcional,si,no,
+Miniatura en la barra de progreso,UI,opcional,si,no,thumbnail preview
+Captura de pantalla,UI,importante,si,no,Directorio y plantilla configurables (issue #80)
+Info de media (codec/contenedor/resolucion),UI,importante,no,parcial,"Clave para ""todos los formatos"""
 Modo audio con caratula y metadatos,UI,imprescindible,no,si,Titulo/artista/album/caratula
 Modo imagen con zoom/pan,UI,imprescindible,parcial,si,Rueda o gestos; sin auto-avance
 Pantalla completa y restauracion,UI,imprescindible,si,si,
-Ocultar cursor y controles,UI,importante,si,si,
-Ventanas multiples,UI,opcional,si,opcional,
-Abrir URL de red,Red,importante,si,si,
-Integracion yt-dlp,Red,importante,si,si,Formatos web
-MPRIS,Integracion,importante,si,si,
+Ocultar cursor y controles,UI,importante,si,parcial,
+Ventanas multiples,UI,opcional,si,no,
+Abrir URL de red,Red,importante,si,no,
+Integracion yt-dlp,Red,importante,si,no,Formatos web
+MPRIS,Integracion,importante,si,no,
 Integracion con el gestor de archivos (CLI/abrir con),Integracion,imprescindible,si,si,do_open
 Preferencias persistentes,Config,imprescindible,si,si,GSettings
-Atajos de teclado configurables,Config,importante,parcial,si,Input.conf + atajos de app
-Traducciones,Config,opcional,si,opcional,Empezar es/en
-Empaquetado Flatpak,Distribucion,opcional,si,opcional,Al final; no bloquea el recorrido
+Atajos de teclado configurables,Config,importante,parcial,no,Input.conf + atajos de app
+Traducciones,Config,opcional,si,no,Empezar es/en
+Empaquetado Flatpak,Distribucion,opcional,si,no,Al final; no bloquea el recorrido
