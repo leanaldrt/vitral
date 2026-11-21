@@ -1,0 +1,49 @@
+.empty-state {
+  padding: 48px;
+}
+
+.empty-state .title-1 {
+  font-size: 1.6rem;
+  font-weight: 800;
+}
+
+.empty-icon {
+  color: alpha(currentColor, 0.55);
+}
+
+.controls {
+  background: @headerbar_bg_color;
+  border-top: 1px solid alpha(currentColor, 0.12);
+  padding: 10px 14px;
+}
+
+.controls revealer > box {
+  padding: 4px 0;
+}
+
+.time-label {
+  font-feature-settings: "tnum";
+  font-size: 0.85rem;
+  opacity: 0.8;
+  min-width: 4.5em;
+}
+
+.media-title {
+  font-weight: 600;
+}
+
+.track-list {
+  padding: 6px;
+}
+
+.track-list button {
+  border-radius: 8px;
+}
+
+.osd-title {
+  background: alpha(black, 0.55);
+  color: white;
+  padding: 10px 18px;
+  border-radius: 12px;
+  font-weight: 700;
+}

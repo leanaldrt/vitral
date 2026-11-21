@@ -1,0 +1,67 @@
+# Vitral — tareas de la feature
+
+Objetivo: reproductor GTK4/Rust (video + audio + imágenes) con playlist de carpeta
+filtrable y subtítulos automáticos Parakeet Ultra.
+Branch: `main` (repo nuevo). Entrega: `single-pr` equivalente local; commits por unidad.
+Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verificacion.md`.
+
+## Specs
+
+- **S1** — Video: *“que tambien reproduzca todos los formatos de video posibles”*
+  (pedido verbatim L1). Acepta: todo archivo cuyo MIME sea `video/*` o cuya extensión
+  esté en la lista de video; reproducible con libmpv/FFmpeg del sistema. Verificación:
+  matriz de 10 contenedores.
+- **S2** — Audio: *“todos los formatos de audio pasibles”* (L1). Acepta `audio/*`,
+  reproduce con libmpv; modo audio con carátula/metadatos. Verificación: matriz de 8.
+- **S3** — Imágenes: *“todos los formatos de imagenes posibles”* (L1). Acepta
+  `image/*`; muestra con zoom/pan y sin auto-avance por defecto. Verificación:
+  matriz de 10 (png, jpg, webp, avif, jxl, tiff, bmp, gif, svg, qoi).
+- **S4** — Playlist de carpeta: *“que una vez abierto cualquier elemento dentro de una
+  carpeta se puedan visualizar en playlist todos los que se puedan reproducir segun su
+  filtro de audio, video e imagen”* (L2). Acepta: al abrir un archivo, se enumeran los
+  hermanos reproducibles; toggles Video/Audio/Imágenes reconstruyen la playlist
+  conservando el ítem actual.
+- **S5** — Marca propia: nada del original visible (nombre, iconos, textos). Vitral.
+- **S6** — Stack: *“Sí a Rust”* (L3). Rust + gtk4-rs + libadwaita + libmpv por FFI.
+- **S7** — Subtítulos automáticos: *“tambien quiero incluir en el apartado de
+  subtituos ofrecer subtitulos automaticos generados por el modelo parakeet v4 Ultra”*
+  (L4). Acepta: desde el menú de subtítulos, generar SRT/VTT local con Parakeet Ultra
+  (`parakeet.cpp` v0.6.1 + `ultra-q8_0.gguf`), con progreso/cancelación, y cargarlo
+  como pista externa.
+- **S8** — Paridad con el original en lo imprescindible de `replica/funciones.csv`
+  (abrir archivo/carpeta, pistas, subtítulos, capítulos, historial, sesión, MPRIS,
+  CLI, preferencias). Sin regresiones de comportamiento.
+
+## Tasks
+
+| ID | Qué | Specs | Ruta | Estado |
+|---|---|---|---|---|
+| T1 | Scaffold Cargo + ventana mínima gtk4/libadwaita + CSS | S6 | inline | pendiente |
+| T2 | FFI libmpv (client + render) + GLArea que reproduce un archivo | S1,S6 | inline | pendiente |
+| T3 | Ventana de reproducción: controles, seek, volumen, pistas, fullscreen | S1,S2,S8 | inline | pendiente |
+| T4 | Clasificación de media + FolderPlaylistContext + filtros | S1-S4 | inline | pendiente |
+| T5 | Modo audio (carátula/metadatos) y modo imagen (zoom/pan, duración) | S2,S3 | inline | pendiente |
+| T6 | Diálogo Playlist (búsqueda, drag & drop, quitar, m3u8) | S4,S8 | inline | pendiente |
+| T7 | Preferencias, historial, sesión | S8 | inline | pendiente |
+| T8 | Subtítulos automáticos Parakeet Ultra (pack, extracción, SRT, sub-add) | S7 | inline | pendiente |
+| T9 | URL + yt-dlp, MPRIS, CLI/abrir-con | S8 | inline | pendiente |
+| T10 | Verificación: matriz de formatos, paridad, sweep, recorrido real | S1-S8 | inline | pendiente |
+
+## Log
+
+- **L1** (usuario, verbatim): “https://github.com/diegopvlk/Cine Quiero replicar este
+  software pero que tambien reproduzca todos los formatos de video posibles, todos los
+  formatos de audio pasibles y todos los formatos de imagenes posibles, y que una vez
+  abierto cualquier elemento dentro de una carpeta se puedan visualizar en playlist
+  todos los que se puedan reproducir segun su filtro de audio, video e imagen.”
+- **L2** (usuario): eligió **Nuevo** proyecto; nombre “Clon de Cine”.
+- **L3** (usuario): “Sí a Rust”.
+- **L4** (usuario): “Lo apruebo pero tambien quiero incluir en el apartado de
+  subtituos ofrecer subtitulos automaticos generados por el modelo parakeet v4 Ultra”.
+- **L5** (decisión técnica, evidencia): análisis en `replica/ANALISIS.md`; el original
+  es GPL-3.0-or-later, Python/GTK4/libmpv; mpv 0.42 reproduce avif/jxl/webp/tiff y
+  filtra carpetas por `directory-filter-types`; `parakeet.cpp` v0.6.1 publica
+  `ultra-q8_0.gguf` (898 MB) y CLI con `--json` de timestamps; la extracción WAV
+  16 kHz mono con mpv funciona (`--vid=no --ao=pcm`).
+- **L6** (decisión de stack): se usa **UI en Rust puro** (sin Blueprint) para no
+  depender de `blueprint-compiler` en el build; se conserva gtk4-rs + libadwaita + CSS.

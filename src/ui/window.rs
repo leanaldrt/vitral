@@ -1,0 +1,878 @@
+use libadwaita as adw;
+// Main window: playback surface, controls and file opening.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use crate::media::{self, MediaItem, PlaylistState};
+use crate::mpv::Player;
+use crate::ui::player_area::VideoArea;
+use gio::prelude::*;
+use glib::Propagation;
+use gtk::prelude::*;
+use libadwaita::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+pub struct PlayerWindow {
+    window: adw::ApplicationWindow,
+    player: Rc<Player>,
+    playlist: Rc<RefCell<PlaylistState>>,
+    duration: Rc<Cell<f64>>,
+    header: adw::HeaderBar,
+    controls: gtk::Box,
+    title: adw::WindowTitle,
+    stack: gtk::Stack,
+    toast: adw::ToastOverlay,
+}
+
+impl PlayerWindow {
+    pub fn new(app: &adw::Application) -> Self {
+        let player = match Player::new() {
+            Ok(player) => Rc::new(player),
+            Err(err) => {
+                eprintln!("Vitral: cannot start libmpv: {err}");
+                std::process::exit(1);
+            }
+        };
+        let playlist = Rc::new(RefCell::new(PlaylistState::default()));
+
+        let window = adw::ApplicationWindow::builder()
+            .application(app)
+            .title("Vitral")
+            .default_width(1100)
+            .default_height(700)
+            .build();
+
+        let toolbar = adw::ToolbarView::new();
+        let header = adw::HeaderBar::new();
+        let title = adw::WindowTitle::new("Vitral", "Video, audio and images");
+        header.set_title_widget(Some(&title));
+
+        let open_menu = gio::Menu::new();
+        open_menu.append(Some("Open Files…"), Some("win.open-file"));
+        open_menu.append(Some("Open Folder…"), Some("win.open-folder"));
+
+        let open_button = gtk::MenuButton::new();
+        open_button.set_icon_name("folder-open-symbolic");
+        open_button.set_tooltip_text(Some("Open media"));
+        open_button.set_menu_model(Some(&open_menu));
+        header.pack_start(&open_button);
+
+        let main_menu = gio::Menu::new();
+        main_menu.append(Some("Preferences"), Some("win.preferences"));
+        main_menu.append(Some("Keyboard Shortcuts"), Some("win.shortcuts"));
+        main_menu.append(Some("About Vitral"), Some("win.about"));
+        main_menu.append(Some("Quit"), Some("win.quit"));
+
+        let menu_button = gtk::MenuButton::new();
+        menu_button.set_icon_name("open-menu-symbolic");
+        menu_button.set_tooltip_text(Some("Main menu"));
+        menu_button.set_menu_model(Some(&main_menu));
+        header.pack_end(&menu_button);
+
+        let filter_button = build_filter_button(playlist.clone());
+        header.pack_end(&filter_button);
+
+        let playlist_button = gtk::Button::from_icon_name("view-list-symbolic");
+        playlist_button.set_tooltip_text(Some("Playlist (Ctrl+P)"));
+        playlist_button.set_action_name(Some("win.playlist"));
+        header.pack_end(&playlist_button);
+
+        toolbar.add_top_bar(&header);
+
+        let stack = gtk::Stack::new();
+        stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+
+        let empty = build_empty_state();
+        stack.add_named(&empty.widget, Some("empty"));
+
+        let video = VideoArea::new(player.clone());
+        stack.add_named(&video.widget, Some("video"));
+        stack.set_visible_child_name("empty");
+
+        let (controls, seek, elapsed, total, play_button) =
+            build_controls(player.clone(), playlist.clone());
+        let duration = Rc::new(Cell::new(0.0_f64));
+
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&stack);
+        content.append(&controls);
+
+        let toast = adw::ToastOverlay::new();
+        toast.set_child(Some(&content));
+        toolbar.set_content(Some(&toast));
+        window.set_content(Some(&toolbar));
+
+        let this = Self {
+            window: window.clone(),
+            player: player.clone(),
+            playlist: playlist.clone(),
+            duration: duration.clone(),
+            header: header.clone(),
+            controls: controls.clone(),
+            title: title.clone(),
+            stack: stack.clone(),
+            toast: toast.clone(),
+        };
+
+        this.connect_actions(&empty.open_file, &empty.open_folder);
+        this.connect_playback(&seek, &elapsed, &total, &play_button);
+        this.connect_keys();
+        this.start_timer(&seek, &elapsed, &total, &play_button);
+        this.set_accels();
+
+        this
+    }
+
+    pub fn present(&self) {
+        self.window.present();
+    }
+
+    pub fn open_path(&self, path: String) {
+        self.stack.set_visible_child_name("video");
+        play_file(&self.player, &self.playlist, &path);
+    }
+
+    fn set_accels(&self) {
+        if let Some(app) = self.window.application() {
+            app.set_accels_for_action("win.open-file", &["<primary>o"]);
+            app.set_accels_for_action("win.open-folder", &["<primary>i"]);
+            app.set_accels_for_action("win.playlist", &["<primary>p"]);
+            app.set_accels_for_action("win.fullscreen", &["F11"]);
+            app.set_accels_for_action("win.quit", &["<primary>q"]);
+        }
+    }
+
+    fn connect_actions(&self, empty_open_file: &gtk::Button, empty_open_folder: &gtk::Button) {
+        let window = self.window.clone();
+        let player = self.player.clone();
+        let playlist = self.playlist.clone();
+        let stack = self.stack.clone();
+        let toast = self.toast.clone();
+        let open_files = gio::SimpleAction::new("open-file", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let stack = stack.clone();
+            let toast = toast.clone();
+            open_files.connect_activate(move |_, _| {
+                stack.set_visible_child_name("video");
+                open_files_dialog(&window, &player, &playlist, &toast);
+            });
+        }
+        window.add_action(&open_files);
+
+        let open_folder = gio::SimpleAction::new("open-folder", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let stack = stack.clone();
+            let toast = toast.clone();
+            open_folder.connect_activate(move |_, _| {
+                stack.set_visible_child_name("video");
+                open_folder_dialog(&window, &player, &playlist, &toast);
+            });
+        }
+        window.add_action(&open_folder);
+
+        let fullscreen = gio::SimpleAction::new("fullscreen", None);
+        {
+            let window = window.clone();
+            let header = self.header.clone();
+            let controls = self.controls.clone();
+            fullscreen.connect_activate(move |_, _| toggle_fullscreen(&window, &header, &controls));
+        }
+        window.add_action(&fullscreen);
+
+        let playlist_action = gio::SimpleAction::new("playlist", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            playlist_action.connect_activate(move |_, _| {
+                crate::ui::playlist_dialog::present(&window, player.clone(), playlist.clone());
+            });
+        }
+        window.add_action(&playlist_action);
+
+        let preferences = gio::SimpleAction::new("preferences", None);
+        {
+            let toast = self.toast.clone();
+            preferences.connect_activate(move |_, _| {
+                toast.add_toast(adw::Toast::new("Preferences arrive with the next task"));
+            });
+        }
+        window.add_action(&preferences);
+
+        let shortcuts = gio::SimpleAction::new("shortcuts", None);
+        {
+            let toast = self.toast.clone();
+            shortcuts.connect_activate(move |_, _| {
+                toast.add_toast(adw::Toast::new(
+                    "Space play/pause · ←/→ seek · ↑/↓ volume · F fullscreen",
+                ));
+            });
+        }
+        window.add_action(&shortcuts);
+
+        let about = gio::SimpleAction::new("about", None);
+        {
+            let window = window.clone();
+            about.connect_activate(move |_, _| {
+                let dialog = adw::AboutDialog::builder()
+                    .application_name("Vitral")
+                    .application_icon(crate::app::APP_ID)
+                    .developer_name("Vitral contributors")
+                    .version(env!("CARGO_PKG_VERSION"))
+                    .license_type(gtk::License::Gpl30)
+                    .comments("Video, audio and images in one playlist")
+                    .build();
+                dialog.present(Some(&window));
+            });
+        }
+        window.add_action(&about);
+
+        let quit = gio::SimpleAction::new("quit", None);
+        {
+            let window = window.clone();
+            quit.connect_activate(move |_, _| window.close());
+        }
+        window.add_action(&quit);
+
+        {
+            let window = self.window.clone();
+            let player = self.player.clone();
+            let playlist = self.playlist.clone();
+            let toast = self.toast.clone();
+            empty_open_file.connect_clicked(move |_| {
+                open_files_dialog(&window, &player, &playlist, &toast)
+            });
+        }
+        {
+            let window = self.window.clone();
+            let player = self.player.clone();
+            let playlist = self.playlist.clone();
+            let toast = self.toast.clone();
+            empty_open_folder.connect_clicked(move |_| {
+                open_folder_dialog(&window, &player, &playlist, &toast)
+            });
+        }
+    }
+
+    fn connect_playback(
+        &self,
+        seek: &gtk::Scale,
+        _elapsed: &gtk::Label,
+        _total: &gtk::Label,
+        play_button: &gtk::Button,
+    ) {
+        let player = self.player.clone();
+        let duration = self.duration.clone();
+        seek.connect_change_value(move |_scale, _scroll, value| {
+            let duration = duration.get();
+            if duration > 0.0 {
+                let seconds = duration * value / 100.0;
+                let _ = player.command(&["seek", &format!("{seconds:.3}"), "absolute+exact"]);
+            }
+            Propagation::Proceed
+        });
+
+        {
+            let player = self.player.clone();
+            play_button.connect_clicked(move |_| {
+                let paused = player.get_flag("pause").unwrap_or(false);
+                let _ = player.set_flag("pause", !paused);
+            });
+        }
+    }
+
+    fn connect_keys(&self) {
+        let controller = gtk::EventControllerKey::new();
+        let window = self.window.clone();
+        let header = self.header.clone();
+        let controls = self.controls.clone();
+        let player = self.player.clone();
+        controller.connect_key_pressed(move |_, key, _code, state| {
+            let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+            match key {
+                gdk::Key::space => {
+                    let paused = player.get_flag("pause").unwrap_or(false);
+                    let _ = player.set_flag("pause", !paused);
+                    Propagation::Stop
+                }
+                gdk::Key::Left => {
+                    let _ = player.command(&["seek", "-5", "relative+exact"]);
+                    Propagation::Stop
+                }
+                gdk::Key::Right => {
+                    let _ = player.command(&["seek", "5", "relative+exact"]);
+                    Propagation::Stop
+                }
+                gdk::Key::Up => {
+                    let volume = player.get_f64("volume").unwrap_or(100.0);
+                    let _ = player.set_property_string("volume", &(volume + 5.0).min(150.0).to_string());
+                    Propagation::Stop
+                }
+                gdk::Key::Down => {
+                    let volume = player.get_f64("volume").unwrap_or(100.0);
+                    let _ = player.set_property_string("volume", &(volume - 5.0).max(0.0).to_string());
+                    Propagation::Stop
+                }
+                gdk::Key::f | gdk::Key::F11 => {
+                    toggle_fullscreen(&window, &header, &controls);
+                    Propagation::Stop
+                }
+                gdk::Key::Escape => {
+                    if window.is_fullscreen() {
+                        window.unfullscreen();
+                        header.set_visible(true);
+                        controls.set_visible(true);
+                        Propagation::Stop
+                    } else {
+                        Propagation::Proceed
+                    }
+                }
+                _ if ctrl => Propagation::Proceed,
+                _ => Propagation::Proceed,
+            }
+        });
+        self.window.add_controller(controller);
+    }
+
+    fn start_timer(
+        &self,
+        seek: &gtk::Scale,
+        elapsed: &gtk::Label,
+        total: &gtk::Label,
+        play_button: &gtk::Button,
+    ) {
+        let player = self.player.clone();
+        let playlist = self.playlist.clone();
+        let duration = self.duration.clone();
+        let seek = seek.clone();
+        let elapsed = elapsed.clone();
+        let total = total.clone();
+        let play_button = play_button.clone();
+        let title = self.title.clone();
+        glib::timeout_add_local(Duration::from_millis(250), move || {
+            let position = player.get_f64("time-pos").unwrap_or(0.0);
+            let length = player.get_f64("duration").unwrap_or(0.0);
+            duration.set(length);
+            elapsed.set_text(&format_time(position));
+            total.set_text(&format_time(length));
+            if length > 0.0 {
+                seek.adjustment().set_value((position / length * 100.0).clamp(0.0, 100.0));
+            } else {
+                seek.adjustment().set_value(0.0);
+            }
+            let paused = player.get_flag("pause").unwrap_or(false);
+            play_button.set_icon_name(if paused {
+                "media-playback-start-symbolic"
+            } else {
+                "media-playback-pause-symbolic"
+            });
+            if let Some(media_title) = player.get_string("media-title") {
+                title.set_subtitle(&media_title);
+            }
+
+            // Auto-advance only through media types allowed by the filter.
+            let eof = player.get_flag("eof-reached").unwrap_or(false);
+            {
+                let mut state = playlist.borrow_mut();
+                if eof && !state.eof_handled {
+                    state.eof_handled = true;
+                    if let Some(next) = state.step(1) {
+                        state.current = Some(next);
+                        let _ = player.command(&["playlist-play-index", &next.to_string()]);
+                        let _ = player.set_flag("pause", false);
+                    }
+                } else if !eof {
+                    state.eof_handled = false;
+                }
+            }
+
+            glib::ControlFlow::Continue
+        });
+    }
+}
+
+struct EmptyState {
+    widget: gtk::Box,
+    open_file: gtk::Button,
+    open_folder: gtk::Button,
+}
+
+fn build_empty_state() -> EmptyState {
+    let widget = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    widget.set_valign(gtk::Align::Center);
+    widget.set_halign(gtk::Align::Center);
+    widget.add_css_class("empty-state");
+
+    let icon = gtk::Image::from_icon_name("video-x-generic-symbolic");
+    icon.set_pixel_size(96);
+    icon.add_css_class("empty-icon");
+    widget.append(&icon);
+
+    let title = gtk::Label::new(Some("Drop in something to play"));
+    title.add_css_class("title-1");
+    widget.append(&title);
+
+    let subtitle = gtk::Label::new(Some(
+        "Video, audio and images from the same folder become one playlist.",
+    ));
+    subtitle.add_css_class("dim-label");
+    subtitle.set_justify(gtk::Justification::Center);
+    subtitle.set_wrap(true);
+    widget.append(&subtitle);
+
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    buttons.set_halign(gtk::Align::Center);
+    let open_file = gtk::Button::with_label("Open Files");
+    open_file.add_css_class("suggested-action");
+    let open_folder = gtk::Button::with_label("Open Folder");
+    buttons.append(&open_file);
+    buttons.append(&open_folder);
+    widget.append(&buttons);
+
+    EmptyState {
+        widget,
+        open_file,
+        open_folder,
+    }
+}
+
+fn build_controls(
+    player: Rc<Player>,
+    playlist: Rc<RefCell<PlaylistState>>,
+) -> (gtk::Box, gtk::Scale, gtk::Label, gtk::Label, gtk::Button) {
+    let controls = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    controls.add_css_class("controls");
+
+    let seek_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let elapsed = gtk::Label::new(Some("0:00"));
+    elapsed.add_css_class("time-label");
+    elapsed.set_halign(gtk::Align::Start);
+    let total = gtk::Label::new(Some("0:00"));
+    total.add_css_class("time-label");
+    total.set_halign(gtk::Align::End);
+    let seek = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+    seek.set_draw_value(false);
+    seek.set_hexpand(true);
+    seek_row.append(&elapsed);
+    seek_row.append(&seek);
+    seek_row.append(&total);
+    controls.append(&seek_row);
+
+    let buttons = gtk::CenterBox::new();
+    let left = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    let right = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+
+    let audio_button = gtk::MenuButton::new();
+    audio_button.set_icon_name("audio-speakers-symbolic");
+    audio_button.set_tooltip_text(Some("Audio track"));
+    audio_button.set_popover(Some(&build_track_popover(
+        player.clone(),
+        "audio",
+        "aid",
+    )));
+    left.append(&audio_button);
+
+    let subtitle_button = gtk::MenuButton::new();
+    subtitle_button.set_icon_name("format-justify-left-symbolic");
+    subtitle_button.set_tooltip_text(Some("Subtitles"));
+    subtitle_button.set_popover(Some(&build_track_popover(
+        player.clone(),
+        "sub",
+        "sid",
+    )));
+    left.append(&subtitle_button);
+
+    let prev = gtk::Button::from_icon_name("media-skip-backward-symbolic");
+    prev.add_css_class("flat");
+    prev.set_tooltip_text(Some("Previous"));
+    {
+        let player = player.clone();
+        let playlist = playlist.clone();
+        prev.connect_clicked(move |_| play_step(&player, &playlist, -1));
+    }
+
+    let play_button = gtk::Button::from_icon_name("media-playback-start-symbolic");
+    play_button.add_css_class("circular");
+    play_button.add_css_class("suggested-action");
+    play_button.set_tooltip_text(Some("Play / Pause"));
+
+    let next = gtk::Button::from_icon_name("media-skip-forward-symbolic");
+    next.add_css_class("flat");
+    next.set_tooltip_text(Some("Next"));
+    {
+        let player = player.clone();
+        let playlist = playlist.clone();
+        next.connect_clicked(move |_| play_step(&player, &playlist, 1));
+    }
+
+    let center = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    center.append(&prev);
+    center.append(&play_button);
+    center.append(&next);
+    buttons.set_center_widget(Some(&center));
+    buttons.set_start_widget(Some(&left));
+    buttons.set_end_widget(Some(&right));
+
+    let volume_adjustment = gtk::Adjustment::new(100.0, 0.0, 150.0, 5.0, 10.0, 0.0);
+    let volume = gtk::ScaleButton::new(
+        0.0,
+        150.0,
+        5.0,
+        &[
+            "audio-volume-muted-symbolic",
+            "audio-volume-low-symbolic",
+            "audio-volume-medium-symbolic",
+            "audio-volume-high-symbolic",
+        ],
+    );
+    volume.set_adjustment(&volume_adjustment);
+    volume.set_value(100.0);
+    volume.set_tooltip_text(Some("Volume"));
+    {
+        let player = player.clone();
+        volume.connect_value_changed(move |_button, value| {
+            let _ = player.set_property_string("volume", &value.to_string());
+        });
+    }
+    right.append(&volume);
+
+    let fullscreen = gtk::Button::from_icon_name("view-fullscreen-symbolic");
+    fullscreen.add_css_class("flat");
+    fullscreen.set_tooltip_text(Some("Fullscreen (F11)"));
+    fullscreen.set_action_name(Some("win.fullscreen"));
+    right.append(&fullscreen);
+
+    controls.append(&buttons);
+    (controls, seek, elapsed, total, play_button)
+}
+
+fn build_track_popover(
+    player: Rc<Player>,
+    kind: &'static str,
+    property: &'static str,
+) -> gtk::Popover {
+    let popover = gtk::Popover::new();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    content.add_css_class("track-list");
+    popover.set_child(Some(&content));
+
+    {
+        let content = content.clone();
+        let player = player.clone();
+        popover.connect_map(move |_| {
+            fill_tracks(&content, &player, kind, property);
+        });
+    }
+
+    popover
+}
+
+fn fill_tracks(content: &gtk::Box, player: &Rc<Player>, kind: &'static str, property: &'static str) {
+    while let Some(child) = content.first_child() {
+        content.remove(&child);
+    }
+
+    let entries = track_entries(player, kind);
+    let group: Rc<std::cell::RefCell<Option<gtk::CheckButton>>> =
+        Rc::new(std::cell::RefCell::new(None));
+
+    let none_label = if kind == "audio" {
+        "No audio"
+    } else {
+        "No subtitles"
+    };
+    let none = gtk::CheckButton::with_label(none_label);
+    none.set_halign(gtk::Align::Start);
+    none.set_active(!entries.iter().any(|entry| entry.2));
+    {
+        let player = player.clone();
+        none.connect_toggled(move |button| {
+            if button.is_active() {
+                let _ = player.set_property_string(property, "no");
+            }
+        });
+    }
+    *group.borrow_mut() = Some(none.clone());
+    content.append(&none);
+
+    for (id, title, selected) in entries {
+        let button = gtk::CheckButton::with_label(&title);
+        button.set_halign(gtk::Align::Start);
+        if let Some(first) = group.borrow().as_ref() {
+            button.set_group(Some(first));
+        }
+        button.set_active(selected);
+        {
+            let player = player.clone();
+            button.connect_toggled(move |button| {
+                if button.is_active() {
+                    let _ = player.set_property_string(property, &id.to_string());
+                }
+            });
+        }
+        content.append(&button);
+    }
+}
+
+fn track_entries(player: &Player, kind: &str) -> Vec<(i64, String, bool)> {
+    let Some(json) = player.get_string("track-list") else {
+        return Vec::new();
+    };
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap_or(serde_json::Value::Null);
+    let Some(list) = value.as_array() else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter(|track| track["type"].as_str() == Some(kind))
+        .map(|track| {
+            let id = track["id"].as_i64().unwrap_or(-1);
+            let title = track["title"]
+                .as_str()
+                .or_else(|| track["lang"].as_str())
+                .unwrap_or("Track")
+                .to_string();
+            let selected = track["selected"].as_bool().unwrap_or(false);
+            (id, title, selected)
+        })
+        .collect()
+}
+
+fn open_files_dialog(
+    window: &adw::ApplicationWindow,
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    toast: &adw::ToastOverlay,
+) {
+    let dialog = gtk::FileDialog::new();
+    dialog.set_title("Open Files");
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some("Media"));
+    for mime in ["video/*", "audio/*", "image/*"] {
+        filter.add_mime_type(mime);
+    }
+    let filters = gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&filter);
+    dialog.set_filters(Some(&filters));
+    dialog.set_default_filter(Some(&filter));
+
+    let player = player.clone();
+    let playlist = playlist.clone();
+    let toast = toast.clone();
+    dialog.open_multiple(Some(window), None::<&gio::Cancellable>, move |result| {
+        let Ok(model) = result else {
+            return;
+        };
+        let paths: Vec<String> = (0..model.n_items())
+            .filter_map(|index| model.item(index).and_downcast::<gio::File>())
+            .filter_map(|file| file.path())
+            .filter_map(|path| path.to_str().map(ToString::to_string))
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        if paths.len() == 1 {
+            play_file(&player, &playlist, &paths[0]);
+            return;
+        }
+        // An explicit multi-selection wins over the folder context.
+        let items: Vec<MediaItem> = paths
+            .iter()
+            .map(|path| media_item(path))
+            .collect();
+        {
+            let mut state = playlist.borrow_mut();
+            state.folder = None;
+            state.items = items.clone();
+            state.current = Some(0);
+        }
+        load_playlist(&player, &items, 0);
+        if items.is_empty() {
+            toast.add_toast(adw::Toast::new("No playable media found"));
+        }
+    });
+}
+
+fn open_folder_dialog(
+    window: &adw::ApplicationWindow,
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    toast: &adw::ToastOverlay,
+) {
+    let dialog = gtk::FileDialog::new();
+    dialog.set_title("Open Folder");
+    let player = player.clone();
+    let playlist = playlist.clone();
+    let toast = toast.clone();
+    dialog.select_folder(Some(window), None::<&gio::Cancellable>, move |result| {
+        if let Ok(folder) = result {
+            if let Some(path) = folder.path().and_then(|path| path.to_str().map(ToString::to_string)) {
+                play_folder(&player, &playlist, &path, &toast);
+            }
+        }
+    });
+}
+
+fn media_item(path: &str) -> MediaItem {
+    let path_ref = std::path::Path::new(path);
+    MediaItem {
+        path: path.to_string(),
+        kind: media::classify_path(path_ref),
+        title: path_ref
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or(path)
+            .to_string(),
+    }
+}
+
+/// Opening a single item always rebuilds the playlist from its folder so the
+/// rest of the siblings are reachable, filtered by the active media types.
+fn play_file(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, path: &str) {
+    let parent = std::path::Path::new(path).parent().map(|parent| parent.to_path_buf());
+    let (items, index) = {
+        let mut state = playlist.borrow_mut();
+        let need_scan = state.folder != parent || state.items.is_empty();
+        if need_scan {
+            state.folder = parent.clone();
+            state.items = parent.as_deref().map(media::scan_folder).unwrap_or_default();
+        }
+        if state.index_of(path).is_none() {
+            state.items.push(media_item(path));
+        }
+        let index = state.index_of(path).unwrap_or(0);
+        state.current = Some(index);
+        state.eof_handled = false;
+        (state.items.clone(), index)
+    };
+    load_playlist(player, &items, index);
+}
+
+fn play_folder(
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    folder: &str,
+    toast: &adw::ToastOverlay,
+) {
+    let items = media::scan_folder(std::path::Path::new(folder));
+    if items.is_empty() {
+        toast.add_toast(adw::Toast::new("No playable media found in this folder"));
+        return;
+    }
+    let start = {
+        let state = playlist.borrow();
+        let filter = state.filter;
+        items
+            .iter()
+            .position(|item| filter.accepts(item.kind))
+            .unwrap_or(0)
+    };
+    {
+        let mut state = playlist.borrow_mut();
+        state.folder = Some(std::path::PathBuf::from(folder));
+        state.items = items.clone();
+        state.current = Some(start);
+        state.eof_handled = false;
+    }
+    load_playlist(player, &items, start);
+}
+
+fn load_playlist(player: &Rc<Player>, items: &[MediaItem], start: usize) {
+    let _ = player.command(&["stop"]);
+    for item in items {
+        if let Err(err) = player.load_file(&item.path, "append") {
+            eprintln!("Vitral: cannot append {}: {err}", item.path);
+        }
+    }
+    let _ = player.command(&["playlist-play-index", &start.to_string()]);
+    let _ = player.set_flag("pause", false);
+}
+
+fn play_step(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, direction: i32) {
+    let mut state = playlist.borrow_mut();
+    if let Some(index) = state.step(direction) {
+        state.current = Some(index);
+        state.eof_handled = false;
+        let _ = player.command(&["playlist-play-index", &index.to_string()]);
+        let _ = player.set_flag("pause", false);
+    }
+}
+
+fn build_filter_button(playlist: Rc<RefCell<PlaylistState>>) -> gtk::MenuButton {
+    let button = gtk::MenuButton::new();
+    button.set_label("Types");
+    button.set_tooltip_text(Some("Media types in the playlist"));
+
+    let popover = gtk::Popover::new();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.set_margin_top(10);
+    content.set_margin_bottom(10);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let heading = gtk::Label::new(Some("Show in the playlist"));
+    heading.add_css_class("heading");
+    heading.set_halign(gtk::Align::Start);
+    content.append(&heading);
+
+    for (label, flag) in [
+        ("Video", 0u8),
+        ("Audio", 1u8),
+        ("Images", 2u8),
+    ] {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let name = gtk::Label::new(Some(label));
+        name.set_halign(gtk::Align::Start);
+        name.set_hexpand(true);
+        let switch = gtk::Switch::new();
+        switch.set_active(true);
+        {
+            let playlist = playlist.clone();
+            switch.connect_state_set(move |_, active| {
+                let mut state = playlist.borrow_mut();
+                match flag {
+                    0 => state.filter.video = active,
+                    1 => state.filter.audio = active,
+                    _ => state.filter.image = active,
+                }
+                glib::Propagation::Proceed
+            });
+        }
+        row.append(&name);
+        row.append(&switch);
+        content.append(&row);
+    }
+
+    popover.set_child(Some(&content));
+    button.set_popover(Some(&popover));
+    button
+}
+
+fn toggle_fullscreen(window: &adw::ApplicationWindow, header: &adw::HeaderBar, controls: &gtk::Box) {
+    if window.is_fullscreen() {
+        window.unfullscreen();
+        header.set_visible(true);
+        controls.set_visible(true);
+    } else {
+        window.fullscreen();
+        header.set_visible(false);
+        controls.set_visible(false);
+    }
+}
+
+pub fn format_time(seconds: f64) -> String {
+    let total = seconds.max(0.0).round() as i64;
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let seconds = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}

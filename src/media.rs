@@ -1,0 +1,337 @@
+// Media classification, folder scanning and playlist navigation.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use gio::prelude::FileExt;
+use std::cmp::Ordering;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum MediaKind {
+    Video,
+    Audio,
+    Image,
+    Other,
+}
+
+impl MediaKind {
+    pub fn is_media(self) -> bool {
+        !matches!(self, MediaKind::Other)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaItem {
+    pub path: String,
+    pub kind: MediaKind,
+    pub title: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TypeFilter {
+    pub video: bool,
+    pub audio: bool,
+    pub image: bool,
+}
+
+impl Default for TypeFilter {
+    fn default() -> Self {
+        Self {
+            video: true,
+            audio: true,
+            image: true,
+        }
+    }
+}
+
+impl TypeFilter {
+    pub fn accepts(&self, kind: MediaKind) -> bool {
+        match kind {
+            MediaKind::Video => self.video,
+            MediaKind::Audio => self.audio,
+            MediaKind::Image => self.image,
+            MediaKind::Other => false,
+        }
+    }
+}
+
+pub struct PlaylistState {
+    pub folder: Option<PathBuf>,
+    pub items: Vec<MediaItem>,
+    pub filter: TypeFilter,
+    pub current: Option<usize>,
+    pub eof_handled: bool,
+}
+
+impl Default for PlaylistState {
+    fn default() -> Self {
+        Self {
+            folder: None,
+            items: Vec::new(),
+            filter: TypeFilter::default(),
+            current: None,
+            eof_handled: false,
+        }
+    }
+}
+
+impl PlaylistState {
+    /// Indices into `items` that pass the current type filter.
+    pub fn visible(&self) -> Vec<usize> {
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| self.filter.accepts(item.kind))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    pub fn index_of(&self, path: &str) -> Option<usize> {
+        self.items.iter().position(|item| item.path == path)
+    }
+
+    /// Next visible index in `direction` (+1/-1), clamped at the ends.
+    pub fn step(&self, direction: i32) -> Option<usize> {
+        let visible = self.visible();
+        if visible.is_empty() {
+            return None;
+        }
+        let current = self.current?;
+        let position = visible.iter().position(|index| *index == current);
+        let next = match position {
+            Some(position) => {
+                let candidate = position as i32 + direction.signum();
+                if candidate < 0 || candidate >= visible.len() as i32 {
+                    return None;
+                }
+                Some(visible[candidate as usize])
+            }
+            None => {
+                if direction > 0 {
+                    visible.iter().copied().find(|index| *index > current)
+                } else {
+                    visible.iter().rev().copied().find(|index| *index < current)
+                }
+            }
+        };
+        next
+    }
+}
+
+const VIDEO_EXTS: &[&str] = &[
+    "mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mpg", "mpeg", "ogv", "flv",
+    "wmv", "3gp", "divx", "vob", "rm", "rmvb", "asf", "mxf", "mts", "f4v", "ogm", "dv",
+    "h264", "hevc", "av1", "ivf",
+];
+const AUDIO_EXTS: &[&str] = &[
+    "mp3", "flac", "opus", "ogg", "oga", "m4a", "aac", "wav", "wma", "ape", "dsf", "dff",
+    "alac", "aiff", "aif", "mka", "ac3", "dts", "amr", "au", "wv", "mpc", "tta", "m4b",
+    "spx",
+];
+const IMAGE_EXTS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "avif", "jxl", "tiff", "tif", "bmp", "gif", "svg", "svgz",
+    "qoi", "exr", "dpx", "hdr", "heic", "heif", "ico", "jfif", "jp2", "j2k", "pnm", "ppm",
+    "pgm", "pbm", "tga", "xpm", "xbm",
+];
+
+pub fn classify_path(path: &Path) -> MediaKind {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if VIDEO_EXTS.contains(&extension.as_str()) {
+        return MediaKind::Video;
+    }
+    if AUDIO_EXTS.contains(&extension.as_str()) {
+        return MediaKind::Audio;
+    }
+    if IMAGE_EXTS.contains(&extension.as_str()) {
+        return MediaKind::Image;
+    }
+    classify_by_mime(path)
+}
+
+fn classify_by_mime(path: &Path) -> MediaKind {
+    let file = gio::File::for_path(path);
+    let Ok(info) = file.query_info(
+        "standard::content-type",
+        gio::FileQueryInfoFlags::NONE,
+        None::<&gio::Cancellable>,
+    ) else {
+        return MediaKind::Other;
+    };
+    let Some(content_type) = info.content_type() else {
+        return MediaKind::Other;
+    };
+    let content_type = content_type.as_str();
+    if content_type.starts_with("video/") {
+        MediaKind::Video
+    } else if content_type.starts_with("audio/") {
+        MediaKind::Audio
+    } else if content_type.starts_with("image/") {
+        MediaKind::Image
+    } else {
+        MediaKind::Other
+    }
+}
+
+pub fn scan_folder(folder: &Path) -> Vec<MediaItem> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut items: Vec<MediaItem> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .file_type()
+                .map(|kind| kind.is_file() || kind.is_symlink())
+                .unwrap_or(false)
+        })
+        .filter_map(|entry| {
+            let path = entry.path();
+            let kind = classify_path(&path);
+            if !kind.is_media() {
+                return None;
+            }
+            let title = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default()
+                .to_string();
+            Some(MediaItem {
+                path: path.to_string_lossy().into_owned(),
+                kind,
+                title,
+            })
+        })
+        .collect();
+    items.sort_by(|left, right| natural_cmp(&left.title, &right.title));
+    items
+}
+
+/// Case-insensitive natural order: "Ep 2" sorts before "Ep 10".
+pub fn natural_cmp(left: &str, right: &str) -> Ordering {
+    let left = left.to_lowercase();
+    let right = right.to_lowercase();
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    let mut left_index = 0;
+    let mut right_index = 0;
+    while left_index < left.len() && right_index < right.len() {
+        let left_byte = left[left_index];
+        let right_byte = right[right_index];
+        if left_byte.is_ascii_digit() && right_byte.is_ascii_digit() {
+            let left_end = run_end(left, left_index);
+            let right_end = run_end(right, right_index);
+            let left_number = &left[left_index..left_end];
+            let right_number = &right[right_index..right_end];
+            let left_trimmed = trim_zeros(left_number);
+            let right_trimmed = trim_zeros(right_number);
+            let ordering = left_trimmed
+                .len()
+                .cmp(&right_trimmed.len())
+                .then_with(|| left_trimmed.cmp(right_trimmed));
+            if ordering != Ordering::Equal {
+                return ordering;
+            }
+            left_index = left_end;
+            right_index = right_end;
+        } else {
+            if left_byte != right_byte {
+                return left_byte.cmp(&right_byte);
+            }
+            left_index += 1;
+            right_index += 1;
+        }
+    }
+    left[left_index..].cmp(&right[right_index..])
+}
+
+fn run_end(bytes: &[u8], start: usize) -> usize {
+    let mut end = start;
+    while end < bytes.len() && bytes[end].is_ascii_digit() {
+        end += 1;
+    }
+    end
+}
+
+fn trim_zeros(number: &[u8]) -> &[u8] {
+    let trimmed = number.iter().position(|byte| *byte != b'0');
+    match trimmed {
+        Some(position) => &number[position..],
+        None => b"0",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_by_extension() {
+        assert_eq!(classify_path(Path::new("movie.mkv")), MediaKind::Video);
+        assert_eq!(classify_path(Path::new("song.FLAC")), MediaKind::Audio);
+        assert_eq!(classify_path(Path::new("shot.avif")), MediaKind::Image);
+        assert_eq!(classify_path(Path::new("notes.txt")), MediaKind::Other);
+    }
+
+    #[test]
+    fn sorts_naturally() {
+        assert_eq!(natural_cmp("Ep 2", "Ep 10"), Ordering::Less);
+        assert_eq!(natural_cmp("Ep 10", "Ep 2"), Ordering::Greater);
+        assert_eq!(natural_cmp("a", "A"), Ordering::Equal);
+        assert_eq!(natural_cmp("track01", "track1"), Ordering::Equal);
+    }
+
+    #[test]
+    fn filter_and_step_skip_hidden_types() {
+        let state = PlaylistState {
+            folder: None,
+            items: vec![
+                item("a.mp4", MediaKind::Video),
+                item("b.mp3", MediaKind::Audio),
+                item("c.png", MediaKind::Image),
+                item("d.mkv", MediaKind::Video),
+            ],
+            filter: TypeFilter {
+                video: true,
+                audio: false,
+                image: false,
+            },
+            current: Some(0),
+            eof_handled: false,
+        };
+        assert_eq!(state.visible(), vec![0, 3]);
+        assert_eq!(state.step(1), Some(3));
+        assert_eq!(state.step(-1), None);
+    }
+
+    #[test]
+    fn step_from_hidden_item_finds_nearest_visible() {
+        let state = PlaylistState {
+            folder: None,
+            items: vec![
+                item("a.mp4", MediaKind::Video),
+                item("b.mp3", MediaKind::Audio),
+                item("c.mkv", MediaKind::Video),
+            ],
+            filter: TypeFilter {
+                video: true,
+                audio: false,
+                image: false,
+            },
+            current: Some(1),
+            eof_handled: false,
+        };
+        assert_eq!(state.step(1), Some(2));
+        assert_eq!(state.step(-1), Some(0));
+    }
+
+    fn item(path: &str, kind: MediaKind) -> MediaItem {
+        MediaItem {
+            path: path.into(),
+            kind,
+            title: path.into(),
+        }
+    }
+}

@@ -1,0 +1,289 @@
+// Safe-ish wrapper around the libmpv client API.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pub mod sys;
+
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ptr;
+
+pub struct Player {
+    handle: *mut sys::MpvHandle,
+}
+
+// The player is only used from the GTK main thread.
+unsafe impl Send for Player {}
+unsafe impl Sync for Player {}
+
+impl Player {
+    pub fn new() -> Result<Self, String> {
+        unsafe {
+            let handle = sys::mpv_create();
+            if handle.is_null() {
+                return Err("mpv_create failed".into());
+            }
+            let player = Player { handle };
+
+            // Embedded rendering and a quiet, GUI-oriented configuration.
+            for (name, value) in [
+                ("vo", "libmpv"),
+                ("osc", "no"),
+                ("input-default-bindings", "no"),
+                ("input-vo-keyboard", "no"),
+                ("load-scripts", "no"),
+                ("config", "no"),
+                ("terminal", "no"),
+                ("keep-open", "always"),
+                ("idle", "yes"),
+                ("hwdec", "auto-safe"),
+                ("ytdl", "yes"),
+                ("audio-display", "embedded-first"),
+                ("image-display-duration", "inf"),
+                ("sub-auto", "fuzzy"),
+                ("audio-file-auto", "fuzzy"),
+                ("osd-level", "0"),
+                ("cursor-autohide", "1000"),
+            ] {
+                player.set_option(name, value)?;
+            }
+
+            let err = sys::mpv_initialize(handle);
+            if err < 0 {
+                let msg = player.error_string(err);
+                sys::mpv_terminate_destroy(handle);
+                return Err(msg);
+            }
+            Ok(player)
+        }
+    }
+
+    pub fn error_string(&self, code: c_int) -> String {
+        unsafe {
+            let ptr = sys::mpv_error_string(code);
+            if ptr.is_null() {
+                return format!("mpv error {code}");
+            }
+            CStr::from_ptr(ptr).to_string_lossy().into_owned()
+        }
+    }
+
+    pub fn set_option(&self, name: &str, value: &str) -> Result<(), String> {
+        let name = CString::new(name).map_err(|e| e.to_string())?;
+        let value = CString::new(value).map_err(|e| e.to_string())?;
+        let err = unsafe { sys::mpv_set_option_string(self.handle, name.as_ptr(), value.as_ptr()) };
+        if err < 0 {
+            Err(self.error_string(err))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn command(&self, args: &[&str]) -> Result<(), String> {
+        let cstrings = args
+            .iter()
+            .map(|a| CString::new(*a))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let mut ptrs = cstrings
+            .iter()
+            .map(|s| s.as_ptr())
+            .collect::<Vec<*const c_char>>();
+        ptrs.push(ptr::null());
+        let err = unsafe { sys::mpv_command(self.handle, ptrs.as_ptr()) };
+        if err < 0 {
+            Err(self.error_string(err))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn set_property_string(&self, name: &str, value: &str) -> Result<(), String> {
+        let name = CString::new(name).map_err(|e| e.to_string())?;
+        let value = CString::new(value).map_err(|e| e.to_string())?;
+        let err = unsafe {
+            sys::mpv_set_property_string(self.handle, name.as_ptr(), value.as_ptr())
+        };
+        if err < 0 {
+            Err(self.error_string(err))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn get_string(&self, name: &str) -> Option<String> {
+        let name = CString::new(name).ok()?;
+        unsafe {
+            let ptr = sys::mpv_get_property_string(self.handle, name.as_ptr());
+            if ptr.is_null() {
+                return None;
+            }
+            let value = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+            sys::mpv_free(ptr as *mut c_void);
+            Some(value)
+        }
+    }
+
+    pub fn get_f64(&self, name: &str) -> Option<f64> {
+        let name = CString::new(name).ok()?;
+        let mut value: f64 = 0.0;
+        let err = unsafe {
+            sys::mpv_get_property(
+                self.handle,
+                name.as_ptr(),
+                sys::MPV_FORMAT_DOUBLE,
+                &mut value as *mut f64 as *mut c_void,
+            )
+        };
+        (err >= 0).then_some(value)
+    }
+
+    pub fn get_flag(&self, name: &str) -> Option<bool> {
+        let name = CString::new(name).ok()?;
+        let mut value: c_int = 0;
+        let err = unsafe {
+            sys::mpv_get_property(
+                self.handle,
+                name.as_ptr(),
+                sys::MPV_FORMAT_FLAG,
+                &mut value as *mut c_int as *mut c_void,
+            )
+        };
+        (err >= 0).then_some(value != 0)
+    }
+
+    pub fn set_flag(&self, name: &str, value: bool) -> Result<(), String> {
+        self.set_property_string(name, if value { "yes" } else { "no" })
+    }
+
+    pub fn load_file(&self, path: &str, mode: &str) -> Result<(), String> {
+        self.command(&["loadfile", path, mode])
+    }
+
+    pub fn handle(&self) -> *mut sys::MpvHandle {
+        self.handle
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.handle.is_null() {
+                sys::mpv_terminate_destroy(self.handle);
+            }
+        }
+    }
+}
+
+struct UpdateData {
+    needs_render: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+unsafe impl Send for UpdateData {}
+unsafe impl Sync for UpdateData {}
+
+unsafe extern "C" fn update_cb(data: *mut c_void) {
+    if data.is_null() {
+        return;
+    }
+    let data = &*(data as *const UpdateData);
+    data.needs_render
+        .store(true, std::sync::atomic::Ordering::Release);
+}
+
+pub struct RenderContext {
+    ctx: *mut sys::MpvRenderContext,
+    _update: Box<UpdateData>,
+}
+
+unsafe impl Send for RenderContext {}
+
+impl RenderContext {
+    pub fn new(
+        player: &Player,
+        needs_render: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<Self, String> {
+        unsafe {
+            let mut init = sys::MpvOpenglInitParams {
+                get_proc_address: Some(get_proc_address),
+                get_proc_address_ctx: ptr::null_mut(),
+            };
+            let api = b"opengl\0".as_ptr() as *mut c_void;
+            let mut params = [
+                sys::MpvRenderParam {
+                    type_: sys::MPV_RENDER_PARAM_API_TYPE,
+                    data: api,
+                },
+                sys::MpvRenderParam {
+                    type_: sys::MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                    data: &mut init as *mut _ as *mut c_void,
+                },
+                sys::MpvRenderParam {
+                    type_: sys::MPV_RENDER_PARAM_INVALID,
+                    data: ptr::null_mut(),
+                },
+            ];
+            let mut ctx: *mut sys::MpvRenderContext = ptr::null_mut();
+            let err =
+                sys::mpv_render_context_create(&mut ctx, player.handle(), params.as_mut_ptr());
+            if err < 0 {
+                return Err(player.error_string(err));
+            }
+
+            let update = Box::new(UpdateData { needs_render });
+            sys::mpv_render_context_set_update_callback(
+                ctx,
+                Some(update_cb),
+                &*update as *const UpdateData as *mut c_void,
+            );
+            Ok(RenderContext {
+                ctx,
+                _update: update,
+            })
+        }
+    }
+
+    pub fn render(&self, fbo: i32, width: i32, height: i32) -> Result<(), String> {
+        unsafe {
+            let mut fbo = sys::MpvOpenglFbo {
+                fbo,
+                w: width.max(1),
+                h: height.max(1),
+                internal_format: 0,
+            };
+            let mut flip: c_int = 1;
+            let mut params = [
+                sys::MpvRenderParam {
+                    type_: sys::MPV_RENDER_PARAM_OPENGL_FBO,
+                    data: &mut fbo as *mut _ as *mut c_void,
+                },
+                sys::MpvRenderParam {
+                    type_: sys::MPV_RENDER_PARAM_FLIP_Y,
+                    data: &mut flip as *mut c_int as *mut c_void,
+                },
+                sys::MpvRenderParam {
+                    type_: sys::MPV_RENDER_PARAM_INVALID,
+                    data: ptr::null_mut(),
+                },
+            ];
+            let err = sys::mpv_render_context_render(self.ctx, params.as_mut_ptr());
+            if err < 0 {
+                Err(format!("mpv render error {err}"))
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+impl Drop for RenderContext {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.ctx.is_null() {
+                sys::mpv_render_context_free(self.ctx);
+            }
+        }
+    }
+}
+
+unsafe extern "C" fn get_proc_address(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
+    unsafe { sys::eglGetProcAddress(name) }
+}
