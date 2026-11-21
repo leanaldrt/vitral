@@ -12,13 +12,24 @@ APIs.
 
 Working end to end: embedded playback (video, audio, images), seek, volume,
 play/pause, previous/next, fullscreen, track selection, repeat modes, a
-filtered playlist dialog with search/remove/clear, persistent preferences, and
-automatic subtitles with Parakeet Ultra (pack download, progress, cancel).
+filtered playlist dialog with search/remove/clear, persistent preferences,
+playback history, session restore, URL/yt-dlp opening, MPRIS, and automatic
+subtitles with Parakeet Ultra (pack download, progress, cancel).
 
 Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
-18/18 must-have features from the Cine parity matrix. Still pending: history,
-session restore, MPRIS, URL/yt-dlp UI, chapters, speed, video adjustments,
-screenshots, branding assets and Flatpak. See `replica/verificacion.md`.
+plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine
+parity matrix (67.6 overall). DRM-protected services are out of scope.
+Still pending: chapters, speed, video adjustments, screenshots, playlist drag &
+drop, packaging (AppImage, macOS, Windows). See `replica/verificacion.md`.
+
+## Packaging
+
+Linux: AppImage is the target; it must bundle GTK4, libadwaita, libmpv and the
+FFmpeg libraries.
+
+macOS (.app/.dmg) and Windows (.zip/.msi) need native runners and bundling of
+the GTK stack; cross-compiling from Linux is not realistic. Code signing on both
+platforms needs the respective certificates.
 
 ## Build
 
