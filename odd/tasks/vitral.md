@@ -36,12 +36,12 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 
 | ID | Qué | Specs | Ruta | Estado |
 |---|---|---|---|---|
-| T1 | Scaffold Cargo + ventana mínima gtk4/libadwaita + CSS | S6 | inline | pendiente |
-| T2 | FFI libmpv (client + render) + GLArea que reproduce un archivo | S1,S6 | inline | pendiente |
-| T3 | Ventana de reproducción: controles, seek, volumen, pistas, fullscreen | S1,S2,S8 | inline | pendiente |
-| T4 | Clasificación de media + FolderPlaylistContext + filtros | S1-S4 | inline | pendiente |
+| T1 | Scaffold Cargo + ventana mínima gtk4/libadwaita + CSS | S6 | inline | hecho (fac10b6) |
+| T2 | FFI libmpv (client + render) + GLArea que reproduce un archivo | S1,S6 | inline | hecho (fac10b6) |
+| T3 | Ventana de reproducción: controles, seek, volumen, pistas, fullscreen | S1,S2,S8 | inline | parcial: falta capítulos/opciones/atajos completos |
+| T4 | Clasificación de media + FolderPlaylistContext + filtros | S1-S4 | inline | hecho (fac10b6) |
 | T5 | Modo audio (carátula/metadatos) y modo imagen (zoom/pan, duración) | S2,S3 | inline | pendiente |
-| T6 | Diálogo Playlist (búsqueda, drag & drop, quitar, m3u8) | S4,S8 | inline | pendiente |
+| T6 | Diálogo Playlist (búsqueda, drag & drop, quitar, m3u8) | S4,S8 | inline | parcial: búsqueda y apertura hechas; falta drag & drop/m3u8/quitar |
 | T7 | Preferencias, historial, sesión | S8 | inline | pendiente |
 | T8 | Subtítulos automáticos Parakeet Ultra (pack, extracción, SRT, sub-add) | S7 | inline | pendiente |
 | T9 | URL + yt-dlp, MPRIS, CLI/abrir-con | S8 | inline | pendiente |
@@ -65,3 +65,10 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
   16 kHz mono con mpv funciona (`--vid=no --ao=pcm`).
 - **L6** (decisión de stack): se usa **UI en Rust puro** (sin Blueprint) para no
   depender de `blueprint-compiler` en el build; se conserva gtk4-rs + libadwaita + CSS.
+- **L7** (evidencia T1-T4, 2026-11-21): `cargo build` sin warnings; `cargo test`
+  4/4 verdes. RED observado en `natural_cmp` (panic `todo!`) y en `step()`
+  (índice fuera de rango) antes de corregir. Verificado en Wayland con grim:
+  video renderiza, carpeta mixta arma playlist natural (Ep 2, Ep 10, photo 1,
+  photo 2, song 1), diálogo de playlist con búsqueda, avance automático por filtro
+  con `keep-open=always` (probado por IPC: queda en pos 0, eof-reached, pause).
+  Imagen se muestra fija; audio reproduce con área negra (modo audio pendiente).
