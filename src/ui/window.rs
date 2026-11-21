@@ -2,15 +2,19 @@ use libadwaita as adw;
 // Main window: playback surface, controls and file opening.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::media::{self, MediaItem, PlaylistState};
+use crate::media::{self, MediaItem, MediaKind, PlaylistState};
 use crate::mpv::Player;
+use crate::subs;
 use crate::ui::player_area::VideoArea;
 use gio::prelude::*;
 use glib::Propagation;
 use gtk::prelude::*;
 use libadwaita::prelude::*;
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 pub struct PlayerWindow {
@@ -23,6 +27,10 @@ pub struct PlayerWindow {
     title: adw::WindowTitle,
     stack: gtk::Stack,
     toast: adw::ToastOverlay,
+    kind: Rc<Cell<MediaKind>>,
+    audio: AudioPage,
+    subtitle_button: gtk::MenuButton,
+    audio_button: gtk::MenuButton,
 }
 
 impl PlayerWindow {
@@ -88,17 +96,23 @@ impl PlayerWindow {
 
         let video = VideoArea::new(player.clone());
         stack.add_named(&video.widget, Some("video"));
+
+        let audio = build_audio_page();
+        stack.add_named(&audio.widget, Some("audio"));
         stack.set_visible_child_name("empty");
 
-        let (controls, seek, elapsed, total, play_button) =
-            build_controls(player.clone(), playlist.clone());
+        let toast = adw::ToastOverlay::new();
+        let controls = build_controls(
+            &window,
+            player.clone(),
+            playlist.clone(),
+            toast.clone(),
+        );
         let duration = Rc::new(Cell::new(0.0_f64));
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&stack);
-        content.append(&controls);
-
-        let toast = adw::ToastOverlay::new();
+        content.append(&controls.widget);
         toast.set_child(Some(&content));
         toolbar.set_content(Some(&toast));
         window.set_content(Some(&toolbar));
@@ -109,16 +123,20 @@ impl PlayerWindow {
             playlist: playlist.clone(),
             duration: duration.clone(),
             header: header.clone(),
-            controls: controls.clone(),
+            controls: controls.widget.clone(),
             title: title.clone(),
             stack: stack.clone(),
             toast: toast.clone(),
+            kind: Rc::new(Cell::new(MediaKind::Video)),
+            audio: audio.clone(),
+            subtitle_button: controls.subtitle_button.clone(),
+            audio_button: controls.audio_button.clone(),
         };
 
         this.connect_actions(&empty.open_file, &empty.open_folder);
-        this.connect_playback(&seek, &elapsed, &total, &play_button);
+        this.connect_playback(&controls);
         this.connect_keys();
-        this.start_timer(&seek, &elapsed, &total, &play_button);
+        this.start_timer(&controls);
         this.set_accels();
 
         this
@@ -138,6 +156,7 @@ impl PlayerWindow {
             app.set_accels_for_action("win.open-file", &["<primary>o"]);
             app.set_accels_for_action("win.open-folder", &["<primary>i"]);
             app.set_accels_for_action("win.playlist", &["<primary>p"]);
+            app.set_accels_for_action("win.generate-subtitles", &["<primary><shift>S"]);
             app.set_accels_for_action("win.fullscreen", &["F11"]);
             app.set_accels_for_action("win.quit", &["<primary>q"]);
         }
@@ -185,6 +204,18 @@ impl PlayerWindow {
             fullscreen.connect_activate(move |_, _| toggle_fullscreen(&window, &header, &controls));
         }
         window.add_action(&fullscreen);
+
+        let generate_action = gio::SimpleAction::new("generate-subtitles", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let toast = toast.clone();
+            generate_action.connect_activate(move |_, _| {
+                start_subtitle_job(&window, &player, &playlist, &toast);
+            });
+        }
+        window.add_action(&generate_action);
 
         let playlist_action = gio::SimpleAction::new("playlist", None);
         {
@@ -261,15 +292,10 @@ impl PlayerWindow {
         }
     }
 
-    fn connect_playback(
-        &self,
-        seek: &gtk::Scale,
-        _elapsed: &gtk::Label,
-        _total: &gtk::Label,
-        play_button: &gtk::Button,
-    ) {
+    fn connect_playback(&self, controls: &Controls) {
         let player = self.player.clone();
         let duration = self.duration.clone();
+        let seek = controls.seek.clone();
         seek.connect_change_value(move |_scale, _scroll, value| {
             let duration = duration.get();
             if duration > 0.0 {
@@ -281,6 +307,7 @@ impl PlayerWindow {
 
         {
             let player = self.player.clone();
+            let play_button = controls.play_button.clone();
             play_button.connect_clicked(move |_| {
                 let paused = player.get_flag("pause").unwrap_or(false);
                 let _ = player.set_flag("pause", !paused);
@@ -294,12 +321,61 @@ impl PlayerWindow {
         let header = self.header.clone();
         let controls = self.controls.clone();
         let player = self.player.clone();
+        let playlist = self.playlist.clone();
+        let subtitle_button = self.subtitle_button.clone();
+        let audio_button = self.audio_button.clone();
         controller.connect_key_pressed(move |_, key, _code, state| {
             let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+            let is_image = {
+                let state = playlist.borrow();
+                state
+                    .current
+                    .and_then(|index| state.items.get(index))
+                    .map(|item| item.kind == MediaKind::Image)
+                    .unwrap_or(false)
+            };
             match key {
                 gdk::Key::space => {
                     let paused = player.get_flag("pause").unwrap_or(false);
                     let _ = player.set_flag("pause", !paused);
+                    Propagation::Stop
+                }
+                gdk::Key::s if !ctrl => {
+                    subtitle_button.popup();
+                    Propagation::Stop
+                }
+                gdk::Key::a if !ctrl => {
+                    audio_button.popup();
+                    Propagation::Stop
+                }
+                gdk::Key::Left if is_image => {
+                    pan_image(&player, "video-pan-x", 0.05);
+                    Propagation::Stop
+                }
+                gdk::Key::Right if is_image => {
+                    pan_image(&player, "video-pan-x", -0.05);
+                    Propagation::Stop
+                }
+                gdk::Key::Up if is_image => {
+                    pan_image(&player, "video-pan-y", 0.05);
+                    Propagation::Stop
+                }
+                gdk::Key::Down if is_image => {
+                    pan_image(&player, "video-pan-y", -0.05);
+                    Propagation::Stop
+                }
+                gdk::Key::plus | gdk::Key::equal if is_image => {
+                    zoom_image(&player, 0.1);
+                    Propagation::Stop
+                }
+                gdk::Key::minus if is_image => {
+                    zoom_image(&player, -0.1);
+                    Propagation::Stop
+                }
+                gdk::Key::_0 if is_image => {
+                    let _ = player.set_property_string("video-zoom", "0");
+                    let _ = player.set_property_string("video-pan-x", "0");
+                    let _ = player.set_property_string("video-pan-y", "0");
                     Propagation::Stop
                 }
                 gdk::Key::Left => {
@@ -341,21 +417,19 @@ impl PlayerWindow {
         self.window.add_controller(controller);
     }
 
-    fn start_timer(
-        &self,
-        seek: &gtk::Scale,
-        elapsed: &gtk::Label,
-        total: &gtk::Label,
-        play_button: &gtk::Button,
-    ) {
+    fn start_timer(&self, controls: &Controls) {
         let player = self.player.clone();
         let playlist = self.playlist.clone();
         let duration = self.duration.clone();
-        let seek = seek.clone();
-        let elapsed = elapsed.clone();
-        let total = total.clone();
-        let play_button = play_button.clone();
+        let seek = controls.seek.clone();
+        let elapsed = controls.elapsed.clone();
+        let total = controls.total.clone();
+        let play_button = controls.play_button.clone();
+        let seek_row = controls.seek_row.clone();
         let title = self.title.clone();
+        let stack = self.stack.clone();
+        let kind = self.kind.clone();
+        let audio = self.audio.clone();
         glib::timeout_add_local(Duration::from_millis(250), move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
             let length = player.get_f64("duration").unwrap_or(0.0);
@@ -367,6 +441,7 @@ impl PlayerWindow {
             } else {
                 seek.adjustment().set_value(0.0);
             }
+            seek_row.set_visible(length > 0.0);
             let paused = player.get_flag("pause").unwrap_or(false);
             play_button.set_icon_name(if paused {
                 "media-playback-start-symbolic"
@@ -375,6 +450,24 @@ impl PlayerWindow {
             });
             if let Some(media_title) = player.get_string("media-title") {
                 title.set_subtitle(&media_title);
+            }
+
+            let current_kind = {
+                let state = playlist.borrow();
+                state
+                    .current
+                    .and_then(|index| state.items.get(index))
+                    .map(|item| item.kind)
+            };
+            if let Some(current_kind) = current_kind {
+                kind.set(current_kind);
+                match current_kind {
+                    MediaKind::Audio => {
+                        stack.set_visible_child_name("audio");
+                        update_audio_page(&audio, &player);
+                    }
+                    _ => stack.set_visible_child_name("video"),
+                }
             }
 
             // Auto-advance only through media types allowed by the filter.
@@ -443,10 +536,90 @@ fn build_empty_state() -> EmptyState {
     }
 }
 
+#[derive(Clone)]
+struct Controls {
+    widget: gtk::Box,
+    seek: gtk::Scale,
+    elapsed: gtk::Label,
+    total: gtk::Label,
+    play_button: gtk::Button,
+    seek_row: gtk::Box,
+    subtitle_button: gtk::MenuButton,
+    audio_button: gtk::MenuButton,
+}
+
+#[derive(Clone)]
+struct AudioPage {
+    widget: gtk::Box,
+    title: gtk::Label,
+    artist: gtk::Label,
+    album: gtk::Label,
+}
+
+fn build_audio_page() -> AudioPage {
+    let widget = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    widget.set_valign(gtk::Align::Center);
+    widget.set_halign(gtk::Align::Center);
+    widget.add_css_class("empty-state");
+
+    let icon = gtk::Image::from_icon_name("audio-x-generic-symbolic");
+    icon.set_pixel_size(128);
+    icon.add_css_class("empty-icon");
+    widget.append(&icon);
+
+    let title = gtk::Label::new(Some("Unknown title"));
+    title.add_css_class("title-1");
+    title.set_wrap(true);
+    title.set_justify(gtk::Justification::Center);
+    widget.append(&title);
+
+    let artist = gtk::Label::new(Some(""));
+    artist.add_css_class("title-4");
+    artist.add_css_class("dim-label");
+    widget.append(&artist);
+
+    let album = gtk::Label::new(Some(""));
+    album.add_css_class("dim-label");
+    widget.append(&album);
+
+    AudioPage {
+        widget,
+        title,
+        artist,
+        album,
+    }
+}
+
+fn update_audio_page(audio: &AudioPage, player: &Player) {
+    let metadata = player.get_string("metadata").unwrap_or_default();
+    let value: serde_json::Value =
+        serde_json::from_str(&metadata).unwrap_or(serde_json::Value::Null);
+    let field = |key: &str| {
+        value
+            .get(key)
+            .and_then(|entry| entry.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let title = field("title");
+    let title = if title.is_empty() {
+        player
+            .get_string("media-title")
+            .unwrap_or_else(|| "Unknown title".into())
+    } else {
+        title
+    };
+    audio.title.set_text(&title);
+    audio.artist.set_text(&field("artist"));
+    audio.album.set_text(&field("album"));
+}
+
 fn build_controls(
+    window: &adw::ApplicationWindow,
     player: Rc<Player>,
     playlist: Rc<RefCell<PlaylistState>>,
-) -> (gtk::Box, gtk::Scale, gtk::Label, gtk::Label, gtk::Button) {
+    toast: adw::ToastOverlay,
+) -> Controls {
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 4);
     controls.add_css_class("controls");
 
@@ -472,21 +645,46 @@ fn build_controls(
     let audio_button = gtk::MenuButton::new();
     audio_button.set_icon_name("audio-speakers-symbolic");
     audio_button.set_tooltip_text(Some("Audio track"));
-    audio_button.set_popover(Some(&build_track_popover(
-        player.clone(),
-        "audio",
-        "aid",
-    )));
+    let (audio_popover, _) = build_track_popover(player.clone(), "audio", "aid");
+    audio_button.set_popover(Some(&audio_popover));
     left.append(&audio_button);
 
     let subtitle_button = gtk::MenuButton::new();
     subtitle_button.set_icon_name("format-justify-left-symbolic");
     subtitle_button.set_tooltip_text(Some("Subtitles"));
-    subtitle_button.set_popover(Some(&build_track_popover(
-        player.clone(),
-        "sub",
-        "sid",
-    )));
+    let (subtitle_popover, subtitle_actions) = build_track_popover(player.clone(), "sub", "sid");
+    {
+        let add = gtk::Button::with_label("Add Subtitle File…");
+        add.add_css_class("flat");
+        add.set_halign(gtk::Align::Fill);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let popover = subtitle_popover.clone();
+            add.connect_clicked(move |_| {
+                popover.popdown();
+                add_subtitle_dialog(&window, &player);
+            });
+        }
+        subtitle_actions.append(&add);
+
+        let generate = gtk::Button::with_label("Generate Subtitles (Parakeet Ultra)");
+        generate.add_css_class("flat");
+        generate.set_halign(gtk::Align::Fill);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let toast = toast.clone();
+            let popover = subtitle_popover.clone();
+            generate.connect_clicked(move |_| {
+                popover.popdown();
+                start_subtitle_job(&window, &player, &playlist, &toast);
+            });
+        }
+        subtitle_actions.append(&generate);
+    }
+    subtitle_button.set_popover(Some(&subtitle_popover));
     left.append(&subtitle_button);
 
     let prev = gtk::Button::from_icon_name("media-skip-backward-symbolic");
@@ -550,28 +748,41 @@ fn build_controls(
     right.append(&fullscreen);
 
     controls.append(&buttons);
-    (controls, seek, elapsed, total, play_button)
+    Controls {
+        widget: controls,
+        seek,
+        elapsed,
+        total,
+        play_button,
+        seek_row,
+        subtitle_button,
+        audio_button,
+    }
 }
 
 fn build_track_popover(
     player: Rc<Player>,
     kind: &'static str,
     property: &'static str,
-) -> gtk::Popover {
+) -> (gtk::Popover, gtk::Box) {
     let popover = gtk::Popover::new();
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    content.add_css_class("track-list");
-    popover.set_child(Some(&content));
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    root.add_css_class("track-list");
+    let tracks = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let actions = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    root.append(&tracks);
+    root.append(&actions);
+    popover.set_child(Some(&root));
 
     {
-        let content = content.clone();
+        let tracks = tracks.clone();
         let player = player.clone();
         popover.connect_map(move |_| {
-            fill_tracks(&content, &player, kind, property);
+            fill_tracks(&tracks, &player, kind, property);
         });
     }
 
-    popover
+    (popover, actions)
 }
 
 fn fill_tracks(content: &gtk::Box, player: &Rc<Player>, kind: &'static str, property: &'static str) {
@@ -853,6 +1064,230 @@ fn build_filter_button(playlist: Rc<RefCell<PlaylistState>>) -> gtk::MenuButton 
     button
 }
 
+fn add_subtitle_dialog(window: &adw::ApplicationWindow, player: &Rc<Player>) {
+    let dialog = gtk::FileDialog::new();
+    dialog.set_title("Add Subtitle");
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some("Subtitles"));
+    for suffix in ["srt", "ass", "ssa", "vtt", "sub", "sup"] {
+        filter.add_suffix(suffix);
+    }
+    let filters = gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&filter);
+    dialog.set_filters(Some(&filters));
+    dialog.set_default_filter(Some(&filter));
+
+    let player = player.clone();
+    dialog.open(Some(window), None::<&gio::Cancellable>, move |result| {
+        let Ok(file) = result else {
+            return;
+        };
+        if let Some(path) = file.path().and_then(|path| path.to_str().map(ToString::to_string)) {
+            let _ = player.command(&["sub-add", &path, "select"]);
+        }
+    });
+}
+
+enum SubtitleEvent {
+    Progress(f64, String),
+    Done(PathBuf),
+    Failed(String),
+}
+
+fn start_subtitle_job(
+    window: &adw::ApplicationWindow,
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    toast: &adw::ToastOverlay,
+) {
+    let media = {
+        let state = playlist.borrow();
+        state
+            .current
+            .and_then(|index| state.items.get(index))
+            .cloned()
+    };
+    let Some(media) = media else {
+        toast.add_toast(adw::Toast::new("Open a video first"));
+        return;
+    };
+    if media.kind != MediaKind::Video {
+        toast.add_toast(adw::Toast::new("Automatic subtitles need a video file"));
+        return;
+    }
+
+    let pack = subs::pack();
+    if !subs::pack_ready(&pack) {
+        let dialog = adw::AlertDialog::builder()
+            .heading("Download the Parakeet Ultra pack?")
+            .body("Subtitles run locally: nothing is uploaded. The app needs parakeet-cli (about 3 MB) and the Ultra model (about 900 MB), downloaded once.")
+            .build();
+        dialog.add_response("cancel", "Cancel");
+        dialog.add_response("download", "Download");
+        dialog.set_response_appearance("download", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("download"));
+        dialog.set_close_response("cancel");
+        let window_clone = window.clone();
+        let player = player.clone();
+        let toast = toast.clone();
+        let path = PathBuf::from(&media.path);
+        dialog.connect_response(None, move |_, response| {
+            if response == "download" {
+                run_subtitle_pipeline(&window_clone, &player, path.clone(), toast.clone(), true);
+            }
+        });
+        dialog.present(Some(window));
+        return;
+    }
+
+    run_subtitle_pipeline(
+        window,
+        player,
+        PathBuf::from(&media.path),
+        toast.clone(),
+        false,
+    );
+}
+
+fn run_subtitle_pipeline(
+    window: &adw::ApplicationWindow,
+    player: &Rc<Player>,
+    media: PathBuf,
+    toast: adw::ToastOverlay,
+    download: bool,
+) {
+    let dialog = adw::Dialog::builder().content_width(460).build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_margin_top(18);
+    content.set_margin_bottom(18);
+    content.set_margin_start(18);
+    content.set_margin_end(18);
+    let label = gtk::Label::new(Some("Preparing…"));
+    label.set_halign(gtk::Align::Start);
+    label.set_wrap(true);
+    let progress = gtk::ProgressBar::new();
+    progress.set_show_text(true);
+    let cancel = gtk::Button::with_label("Cancel");
+    content.append(&label);
+    content.append(&progress);
+    content.append(&cancel);
+    dialog.set_child(Some(&content));
+
+    let cancelled = Arc::new(AtomicBool::new(false));
+    {
+        let cancelled = cancelled.clone();
+        let dialog = dialog.clone();
+        cancel.connect_clicked(move |_| {
+            cancelled.store(true, Ordering::Relaxed);
+            dialog.close();
+        });
+    }
+
+    let (sender, receiver) = mpsc::channel::<SubtitleEvent>();
+    let worker_cancel = cancelled.clone();
+    std::thread::spawn(move || {
+        let send = |event: SubtitleEvent| {
+            let _ = sender.send(event);
+        };
+        let pack = subs::pack();
+        let pack = if download {
+            let progress = {
+                let sender = sender.clone();
+                move |fraction: f64, status: &str| {
+                    let _ = sender.send(SubtitleEvent::Progress(fraction * 0.15, status.into()));
+                }
+            };
+            match subs::download_pack(worker_cancel.clone(), &progress) {
+                Ok(pack) => pack,
+                Err(err) => {
+                    send(SubtitleEvent::Failed(err));
+                    return;
+                }
+            }
+        } else {
+            pack
+        };
+        let temp = subs::data_dir().join("tmp");
+        let _ = std::fs::create_dir_all(&temp);
+        let wav = temp.join("audio.wav");
+        {
+            let sender = sender.clone();
+            let progress = move |fraction: f64| {
+                let _ = sender.send(SubtitleEvent::Progress(
+                    0.15 + fraction * 0.20,
+                    "Extracting audio".into(),
+                ));
+            };
+            if let Err(err) = subs::extract_wav(&media, &wav, &worker_cancel, &progress) {
+                send(SubtitleEvent::Failed(err));
+                return;
+            }
+        }
+        let words = {
+            let sender = sender.clone();
+            let progress = move |fraction: f64| {
+                let _ = sender.send(SubtitleEvent::Progress(
+                    0.35 + fraction * 0.60,
+                    "Transcribing with Parakeet Ultra".into(),
+                ));
+            };
+            match subs::transcribe(&pack, &wav, &worker_cancel, &progress) {
+                Ok(words) => words,
+                Err(err) => {
+                    send(SubtitleEvent::Failed(err));
+                    return;
+                }
+            }
+        };
+        let srt = subs::subtitle_path(&media);
+        if let Err(err) = subs::write_srt(&srt, &words) {
+            send(SubtitleEvent::Failed(err));
+            return;
+        }
+        if std::env::var_os("VITRAL_KEEP_WAV").is_none() {
+            let _ = std::fs::remove_file(&wav);
+        }
+        send(SubtitleEvent::Done(srt));
+    });
+
+    let player = player.clone();
+    let receiver_done = dialog.clone();
+    let cancelled_done = cancelled.clone();
+    glib::timeout_add_local(Duration::from_millis(150), move || {
+        loop {
+            match receiver.try_recv() {
+                Ok(SubtitleEvent::Progress(fraction, status)) => {
+                    if cancelled_done.load(Ordering::Relaxed) {
+                        return glib::ControlFlow::Break;
+                    }
+                    progress.set_fraction(fraction.clamp(0.0, 1.0));
+                    label.set_text(&status);
+                }
+                Ok(SubtitleEvent::Done(path)) => {
+                    let _ = player.command(&[
+                        "sub-add",
+                        &path.to_string_lossy(),
+                        "select",
+                    ]);
+                    toast.add_toast(adw::Toast::new("Subtitles generated"));
+                    receiver_done.close();
+                    return glib::ControlFlow::Break;
+                }
+                Ok(SubtitleEvent::Failed(err)) => {
+                    eprintln!("Vitral: subtitle generation failed: {err}");
+                    toast.add_toast(adw::Toast::new(&format!("Subtitles failed: {err}")));
+                    receiver_done.close();
+                    return glib::ControlFlow::Break;
+                }
+                Err(mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+                Err(mpsc::TryRecvError::Disconnected) => return glib::ControlFlow::Break,
+            }
+        }
+    });
+
+    dialog.present(Some(window));
+}
+
 fn toggle_fullscreen(window: &adw::ApplicationWindow, header: &adw::HeaderBar, controls: &gtk::Box) {
     if window.is_fullscreen() {
         window.unfullscreen();
@@ -863,6 +1298,16 @@ fn toggle_fullscreen(window: &adw::ApplicationWindow, header: &adw::HeaderBar, c
         header.set_visible(false);
         controls.set_visible(false);
     }
+}
+
+fn zoom_image(player: &Player, delta: f64) {
+    let zoom = player.get_f64("video-zoom").unwrap_or(0.0) + delta;
+    let _ = player.set_property_string("video-zoom", &zoom.clamp(-1.0, 4.0).to_string());
+}
+
+fn pan_image(player: &Player, property: &str, delta: f64) {
+    let pan = player.get_f64(property).unwrap_or(0.0) + delta;
+    let _ = player.set_property_string(property, &pan.clamp(-1.0, 1.0).to_string());
 }
 
 pub fn format_time(seconds: f64) -> String {

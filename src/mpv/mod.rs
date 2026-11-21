@@ -16,6 +16,49 @@ unsafe impl Sync for Player {}
 
 impl Player {
     pub fn new() -> Result<Self, String> {
+        // Embedded rendering and a quiet, GUI-oriented configuration.
+        Self::with_options(&[
+            ("vo", "libmpv"),
+            ("osc", "no"),
+            ("input-default-bindings", "no"),
+            ("input-vo-keyboard", "no"),
+            ("load-scripts", "no"),
+            ("config", "no"),
+            ("terminal", "no"),
+            ("keep-open", "always"),
+            ("idle", "yes"),
+            ("hwdec", "auto-safe"),
+            ("ytdl", "yes"),
+            ("audio-display", "embedded-first"),
+            ("image-display-duration", "inf"),
+            ("sub-auto", "fuzzy"),
+            ("audio-file-auto", "fuzzy"),
+            ("osd-level", "0"),
+            ("volume-max", "150"),
+            ("cursor-autohide", "1000"),
+        ])
+    }
+
+    /// Headless instance that decodes the audio track into a 16 kHz mono WAV.
+    pub fn new_extractor(wav_path: &str) -> Result<Self, String> {
+        Self::with_options(&[
+            ("vo", "null"),
+            ("ao", "pcm"),
+            ("ao-pcm-file", wav_path),
+            ("ao-pcm-waveheader", "yes"),
+            ("audio-samplerate", "16000"),
+            ("audio-channels", "mono"),
+            ("vid", "no"),
+            ("untimed", "yes"),
+            ("config", "no"),
+            ("terminal", "no"),
+            ("keep-open", "always"),
+            ("idle", "yes"),
+            ("pause", "no"),
+        ])
+    }
+
+    fn with_options(options: &[(&str, &str)]) -> Result<Self, String> {
         unsafe {
             let handle = sys::mpv_create();
             if handle.is_null() {
@@ -23,26 +66,7 @@ impl Player {
             }
             let player = Player { handle };
 
-            // Embedded rendering and a quiet, GUI-oriented configuration.
-            for (name, value) in [
-                ("vo", "libmpv"),
-                ("osc", "no"),
-                ("input-default-bindings", "no"),
-                ("input-vo-keyboard", "no"),
-                ("load-scripts", "no"),
-                ("config", "no"),
-                ("terminal", "no"),
-                ("keep-open", "always"),
-                ("idle", "yes"),
-                ("hwdec", "auto-safe"),
-                ("ytdl", "yes"),
-                ("audio-display", "embedded-first"),
-                ("image-display-duration", "inf"),
-                ("sub-auto", "fuzzy"),
-                ("audio-file-auto", "fuzzy"),
-                ("osd-level", "0"),
-                ("cursor-autohide", "1000"),
-            ] {
+            for (name, value) in options {
                 player.set_option(name, value)?;
             }
 
