@@ -2,9 +2,12 @@ use libadwaita as adw;
 // Main window: playback surface, controls and file opening.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::history::{self, HistoryEntry};
 use crate::media::{self, MediaItem, MediaKind, PlaylistState};
+use crate::mpris::{self, Command as MprisCommand, Snapshot as MprisSnapshot};
 use crate::media::Repeat;
 use crate::mpv::Player;
+use crate::session;
 use crate::settings::{self, Settings};
 use crate::subs;
 use crate::ui::player_area::VideoArea;
@@ -17,6 +20,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
+use std::time::Instant;
 use std::time::Duration;
 
 pub struct PlayerWindow {
@@ -34,6 +38,8 @@ pub struct PlayerWindow {
     subtitle_button: gtk::MenuButton,
     audio_button: gtk::MenuButton,
     repeat_button: gtk::Button,
+    settings: Rc<RefCell<Settings>>,
+    last_history: Rc<RefCell<Option<String>>>,
 }
 
 impl PlayerWindow {
@@ -47,6 +53,8 @@ impl PlayerWindow {
         };
         let playlist = Rc::new(RefCell::new(PlaylistState::default()));
         let settings = Rc::new(RefCell::new(settings::load()));
+        let (mpris_commands, mpris_receiver) = mpsc::channel();
+        let mpris_updates = mpris::start(mpris_commands);
         {
             let settings = settings.borrow();
             let mut state = playlist.borrow_mut();
@@ -70,6 +78,7 @@ impl PlayerWindow {
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title("Vitral")
+            .icon_name(crate::app::APP_ID)
             .default_width(1100)
             .default_height(700)
             .build();
@@ -82,6 +91,7 @@ impl PlayerWindow {
         let open_menu = gio::Menu::new();
         open_menu.append(Some("Open Files…"), Some("win.open-file"));
         open_menu.append(Some("Open Folder…"), Some("win.open-folder"));
+        open_menu.append(Some("Open URL…"), Some("win.open-url"));
 
         let open_button = gtk::MenuButton::new();
         open_button.set_icon_name("folder-open-symbolic");
@@ -90,6 +100,7 @@ impl PlayerWindow {
         header.pack_start(&open_button);
 
         let main_menu = gio::Menu::new();
+        main_menu.append(Some("History"), Some("win.history"));
         main_menu.append(Some("Preferences"), Some("win.preferences"));
         main_menu.append(Some("Keyboard Shortcuts"), Some("win.shortcuts"));
         main_menu.append(Some("About Vitral"), Some("win.about"));
@@ -156,15 +167,62 @@ impl PlayerWindow {
             subtitle_button: controls.subtitle_button.clone(),
             audio_button: controls.audio_button.clone(),
             repeat_button: controls.repeat_button.clone(),
+            settings: settings.clone(),
+            last_history: Rc::new(RefCell::new(None)),
         };
 
         this.connect_actions(&empty.open_file, &empty.open_folder);
         this.connect_playback(&controls);
         this.connect_keys();
-        this.start_timer(&controls);
+        this.start_timer(&controls, mpris_receiver, mpris_updates);
         this.set_accels();
 
+        {
+            let playlist = this.playlist.clone();
+            let settings = this.settings.clone();
+            this.window.connect_close_request(move |_| {
+                if settings.borrow().save_session == Some(false) {
+                    return Propagation::Proceed;
+                }
+                let state = playlist.borrow();
+                if !state.items.is_empty() {
+                    let paths: Vec<String> =
+                        state.items.iter().map(|item| item.path.clone()).collect();
+                    session::save(&paths, state.current.unwrap_or(0));
+                }
+                Propagation::Proceed
+            });
+        }
+
         this
+    }
+
+    pub fn restore_session(&self) {
+        if self.settings.borrow().save_session == Some(false) {
+            return;
+        }
+        let Some(session) = session::load() else {
+            return;
+        };
+        let items: Vec<MediaItem> = session
+            .items
+            .iter()
+            .filter(|path| path.starts_with("http") || std::path::Path::new(path).exists())
+            .map(|path| media_item(path))
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        let start = session.current.min(items.len() - 1);
+        {
+            let mut state = self.playlist.borrow_mut();
+            state.folder = None;
+            state.items = items.clone();
+            state.current = Some(start);
+            state.eof_handled = false;
+        }
+        self.stack.set_visible_child_name("video");
+        load_playlist(&self.player, &items, start);
     }
 
     pub fn present(&self) {
@@ -182,6 +240,8 @@ impl PlayerWindow {
             app.set_accels_for_action("win.open-folder", &["<primary>i"]);
             app.set_accels_for_action("win.playlist", &["<primary>p"]);
             app.set_accels_for_action("win.generate-subtitles", &["<primary><shift>S"]);
+            app.set_accels_for_action("win.history", &["<primary>h"]);
+            app.set_accels_for_action("win.open-url", &["<primary>u"]);
             app.set_accels_for_action("win.fullscreen", &["F11"]);
             app.set_accels_for_action("win.quit", &["<primary>q"]);
         }
@@ -229,6 +289,30 @@ impl PlayerWindow {
             fullscreen.connect_activate(move |_, _| toggle_fullscreen(&window, &header, &controls));
         }
         window.add_action(&fullscreen);
+
+        let open_url_action = gio::SimpleAction::new("open-url", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let stack = stack.clone();
+            open_url_action.connect_activate(move |_, _| {
+                stack.set_visible_child_name("video");
+                open_url_dialog(&window, &player, &playlist);
+            });
+        }
+        window.add_action(&open_url_action);
+
+        let history_action = gio::SimpleAction::new("history", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            history_action.connect_activate(move |_, _| {
+                crate::ui::history_dialog::present(&window, player.clone(), playlist.clone());
+            });
+        }
+        window.add_action(&history_action);
 
         let generate_action = gio::SimpleAction::new("generate-subtitles", None);
         {
@@ -442,7 +526,12 @@ impl PlayerWindow {
         self.window.add_controller(controller);
     }
 
-    fn start_timer(&self, controls: &Controls) {
+    fn start_timer(
+        &self,
+        controls: &Controls,
+        mpris_receiver: mpsc::Receiver<MprisCommand>,
+        mpris_updates: tokio::sync::mpsc::UnboundedSender<MprisSnapshot>,
+    ) {
         let player = self.player.clone();
         let playlist = self.playlist.clone();
         let duration = self.duration.clone();
@@ -456,7 +545,40 @@ impl PlayerWindow {
         let kind = self.kind.clone();
         let audio = self.audio.clone();
         let repeat_button = self.repeat_button.clone();
+        let last_history = self.last_history.clone();
+        let mut last_snapshot = Instant::now();
         glib::timeout_add_local(Duration::from_millis(250), move || {
+            while let Ok(command) = mpris_receiver.try_recv() {
+                match command {
+                    MprisCommand::PlayPause => {
+                        let paused = player.get_flag("pause").unwrap_or(false);
+                        let _ = player.set_flag("pause", !paused);
+                    }
+                    MprisCommand::Play => {
+                        let _ = player.set_flag("pause", false);
+                    }
+                    MprisCommand::Pause => {
+                        let _ = player.set_flag("pause", true);
+                    }
+                    MprisCommand::Next => play_step(&player, &playlist, 1),
+                    MprisCommand::Previous => play_step(&player, &playlist, -1),
+                    MprisCommand::Stop => {
+                        let _ = player.command(&["stop"]);
+                    }
+                    MprisCommand::SeekRelative(micros) => {
+                        let seconds = micros as f64 / 1_000_000.0;
+                        let _ = player.command(&["seek", &seconds.to_string(), "relative"]);
+                    }
+                    MprisCommand::SetPosition(micros) => {
+                        let seconds = micros as f64 / 1_000_000.0;
+                        let _ = player.command(&["seek", &seconds.to_string(), "absolute"]);
+                    }
+                    MprisCommand::SetVolume(volume) => {
+                        let _ = player.set_property_string("volume", &(volume * 100.0).to_string());
+                    }
+                }
+            }
+
             let position = player.get_f64("time-pos").unwrap_or(0.0);
             let length = player.get_f64("duration").unwrap_or(0.0);
             duration.set(length);
@@ -474,8 +596,42 @@ impl PlayerWindow {
             } else {
                 "media-playback-pause-symbolic"
             });
-            if let Some(media_title) = player.get_string("media-title") {
+            if let Some((_, item_title)) = {
+                let state = playlist.borrow();
+                state
+                    .current
+                    .and_then(|index| state.items.get(index))
+                    .map(|item| (item.path.clone(), item.title.clone()))
+            } {
+                title.set_subtitle(&item_title);
+            } else if let Some(media_title) = player.get_string("media-title") {
                 title.set_subtitle(&media_title);
+            }
+
+            let record = {
+                let state = playlist.borrow();
+                state
+                    .current
+                    .and_then(|index| state.items.get(index))
+                    .map(|item| (item.path.clone(), item.title.clone()))
+            };
+            if let Some((path, item_title)) = record {
+                let mut last = last_history.borrow_mut();
+                if last.as_deref() != Some(path.as_str()) {
+                    if position < 3.0 {
+                        let time = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|duration| duration.as_secs() as i64)
+                            .unwrap_or(0);
+                        history::append(&HistoryEntry {
+                            time,
+                            filename: path.clone(),
+                            title: item_title,
+                            duration: (length > 0.0).then_some(length),
+                        });
+                    }
+                    *last = Some(path);
+                }
             }
 
             let repeat = playlist.borrow().repeat;
@@ -529,6 +685,38 @@ impl PlayerWindow {
                 } else if !eof {
                     state.eof_handled = false;
                 }
+            }
+
+            if last_snapshot.elapsed().as_millis() >= 900 {
+                last_snapshot = Instant::now();
+                let (item_title, artist, album) = {
+                    let state = playlist.borrow();
+                    let item_title = state
+                        .current
+                        .and_then(|index| state.items.get(index))
+                        .map(|item| item.title.clone())
+                        .unwrap_or_default();
+                    let metadata = player.get_string("metadata").unwrap_or_default();
+                    let value: serde_json::Value =
+                        serde_json::from_str(&metadata).unwrap_or(serde_json::Value::Null);
+                    let field = |key: &str| {
+                        value
+                            .get(key)
+                            .and_then(|entry| entry.as_str())
+                            .unwrap_or("")
+                            .to_string()
+                    };
+                    (item_title, field("artist"), field("album"))
+                };
+                let _ = mpris_updates.send(MprisSnapshot {
+                    title: item_title,
+                    artist,
+                    album,
+                    length_us: (length * 1_000_000.0) as i64,
+                    position_us: (position * 1_000_000.0) as i64,
+                    playing: !paused,
+                    volume: player.get_f64("volume").unwrap_or(100.0) / 100.0,
+                });
             }
 
             glib::ControlFlow::Continue
@@ -932,6 +1120,59 @@ fn track_entries(player: &Player, kind: &str) -> Vec<(i64, String, bool)> {
         .collect()
 }
 
+fn open_url_dialog(
+    window: &adw::ApplicationWindow,
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+) {
+    let entry = gtk::Entry::new();
+    entry.set_placeholder_text(Some("https://…"));
+    entry.set_activates_default(true);
+    let dialog = adw::AlertDialog::builder()
+        .heading("Open URL")
+        .body("Video or audio from a network URL. yt-dlp handles supported sites.")
+        .build();
+    dialog.set_extra_child(Some(&entry));
+    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("open", "Open");
+    dialog.set_response_appearance("open", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("open"));
+    dialog.set_close_response("cancel");
+    let player = player.clone();
+    let playlist = playlist.clone();
+    dialog.connect_response(None, move |_, response| {
+        if response != "open" {
+            return;
+        }
+        let url = entry.text().to_string();
+        if url.trim().is_empty() {
+            return;
+        }
+        open_url(&player, &playlist, url.trim());
+    });
+    dialog.present(Some(window));
+}
+
+fn open_url(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, url: &str) {
+    let item = MediaItem {
+        path: url.to_string(),
+        kind: MediaKind::Video,
+        title: url.to_string(),
+    };
+    {
+        let mut state = playlist.borrow_mut();
+        state.folder = None;
+        state.items = vec![item.clone()];
+        state.current = Some(0);
+        state.eof_handled = false;
+    }
+    let _ = player.command(&["stop"]);
+    if let Err(err) = player.load_file(&item.path, "replace") {
+        eprintln!("Vitral: cannot open URL {url}: {err}");
+    }
+    let _ = player.set_flag("pause", false);
+}
+
 fn open_files_dialog(
     window: &adw::ApplicationWindow,
     player: &Rc<Player>,
@@ -1022,7 +1263,11 @@ fn media_item(path: &str) -> MediaItem {
 
 /// Opening a single item always rebuilds the playlist from its folder so the
 /// rest of the siblings are reachable, filtered by the active media types.
-fn play_file(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, path: &str) {
+pub(crate) fn play_file(
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    path: &str,
+) {
     let parent = std::path::Path::new(path).parent().map(|parent| parent.to_path_buf());
     let (items, index) = {
         let mut state = playlist.borrow_mut();

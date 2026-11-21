@@ -3,8 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod app;
+mod history;
 mod media;
 mod mpv;
+mod mpris;
+mod session;
 mod settings;
 mod subs;
 mod ui;

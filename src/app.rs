@@ -12,9 +12,13 @@ pub fn run() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
 
-    app.connect_startup(|_| load_css());
+    app.connect_startup(|_| {
+        load_css();
+        register_icons();
+    });
     app.connect_activate(|app| {
         let window = crate::ui::window::PlayerWindow::new(app);
+        window.restore_session();
         window.present();
     });
     app.connect_open(|app, files, _hint| {
@@ -31,6 +35,19 @@ pub fn run() -> glib::ExitCode {
     });
 
     app.run()
+}
+
+fn register_icons() {
+    let Some(display) = gdk::Display::default() else {
+        return;
+    };
+    let theme = gtk::IconTheme::for_display(&display);
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            theme.add_search_path(dir.join("../share/vitral/icons"));
+        }
+    }
+    theme.add_search_path(concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons"));
 }
 
 fn load_css() {

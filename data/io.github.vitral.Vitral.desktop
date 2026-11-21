@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Vitral
+GenericName=Media Player
+Comment=Video, audio and images in one playlist
+Exec=vitral %f
+Icon=io.github.vitral.Vitral
+Terminal=false
+Categories=AudioVideo;Player;Video;Audio;
+MimeType=video/mp4;video/x-matroska;video/webm;audio/mpeg;audio/flac;audio/x-flac;image/png;image/jpeg;image/webp;image/avif;image/jxl;image/heic;
+StartupNotify=true

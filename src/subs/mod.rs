@@ -262,8 +262,12 @@ pub fn transcribe(
 }
 
 pub fn words_to_srt(words: &[Word]) -> String {
-    let mut output = String::new();
-    let mut cue_index = 1;
+    struct Cue {
+        start: f64,
+        end: f64,
+        text: String,
+    }
+    let mut cues: Vec<Cue> = Vec::new();
     let mut index = 0;
     while index < words.len() {
         let start = words[index].start;
@@ -287,13 +291,30 @@ pub fn words_to_srt(words: &[Word]) -> String {
                 break;
             }
         }
+        cues.push(Cue { start, end, text });
+    }
+    // Never let a cue run into the next one.
+    for position in 0..cues.len().saturating_sub(1) {
+        let next_start = cues[position + 1].start;
+        if cues[position].end + 0.12 >= next_start {
+            cues[position].end = (next_start - 0.01).max(cues[position].start);
+        } else {
+            cues[position].end += 0.12;
+        }
+    }
+    if let Some(last) = cues.last_mut() {
+        last.end += 0.12;
+    }
+
+    let mut output = String::new();
+    for (position, cue) in cues.iter().enumerate() {
         output.push_str(&format!(
-            "{cue_index}\n{} --> {}\n{}\n\n",
-            srt_timestamp(start),
-            srt_timestamp(end + 0.12),
-            wrap_cue(&text)
+            "{}\n{} --> {}\n{}\n\n",
+            position + 1,
+            srt_timestamp(cue.start),
+            srt_timestamp(cue.end),
+            wrap_cue(&cue.text)
         ));
-        cue_index += 1;
     }
     output
 }
@@ -394,6 +415,33 @@ mod tests {
         assert!(cues[0].contains("Hello world."));
         assert!(cues[0].contains("00:00:00,000 --> 00:00:00,920"));
         assert!(cues[1].contains("Next cue."));
+    }
+
+    #[test]
+    fn cues_never_overlap() {
+        let words = vec![
+            word("one", 0.0, 0.5),
+            word("two", 0.8, 1.2),
+            word("three", 1.3, 1.6),
+        ];
+        let srt = words_to_srt(&words);
+        let mut ends: Vec<f64> = Vec::new();
+        let mut starts: Vec<f64> = Vec::new();
+        for line in srt.lines() {
+            if let Some((start, end)) = line.split_once(" --> ") {
+                starts.push(timestamp_to_seconds(start));
+                ends.push(timestamp_to_seconds(end));
+            }
+        }
+        for pair in ends.windows(2).zip(starts.iter().skip(1)) {
+            assert!(pair.0[0] <= *pair.1 + 0.001);
+        }
+    }
+
+    fn timestamp_to_seconds(value: &str) -> f64 {
+        let (clock, millis) = value.split_once(',').unwrap();
+        let parts: Vec<f64> = clock.split(':').map(|part| part.parse().unwrap()).collect();
+        parts[0] * 3600.0 + parts[1] * 60.0 + parts[2] + millis.parse::<f64>().unwrap() / 1000.0
     }
 
     #[test]

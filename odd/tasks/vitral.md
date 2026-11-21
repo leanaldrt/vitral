@@ -42,12 +42,19 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 | T4 | Clasificación de media + FolderPlaylistContext + filtros | S1-S4 | inline | hecho (fac10b6) |
 | T5 | Modo audio (carátula/metadatos) y modo imagen (zoom/pan, duración) | S2,S3 | inline | hecho (14d7e36) |
 | T6 | Diálogo Playlist (búsqueda, drag & drop, quitar, m3u8) | S4,S8 | inline | parcial: búsqueda, quitar y limpiar hechos; falta drag & drop/m3u8 |
-| T7 | Preferencias, historial, sesión | S8 | inline | parcial: settings.json + filtros/volumen/repeat; falta historial/sesión |
+| T7 | Preferencias, historial, sesión | S8 | inline | hecho: settings.json, historial JSONL, sesión |
 | T8 | Subtítulos automáticos Parakeet Ultra (pack, extracción, SRT, sub-add) | S7 | inline | hecho, probado con 110M; falta prueba con Ultra real |
-| T9 | URL + yt-dlp, MPRIS, CLI/abrir-con | S8 | inline | pendiente |
-| T10 | Verificación: matriz de formatos, paridad, sweep, recorrido real | S1-S8 | inline | parcial: matriz 28/28, paridad 57.4, recorrido real; falta sweep/marca |
+| T9 | URL + yt-dlp, MPRIS, CLI/abrir-con | S8 | inline | hecho: URL, MPRIS, CLI; yt-dlp habilitado |
+| T10 | Verificación: matriz de formatos, paridad, sweep, recorrido real | S1-S8 | inline | parcial: matriz 28/28, APE/DSF/HEIC, paridad 67.6; falta sweep |
 
 ## Log
+
+- **L10** (T7/T9, 2026-11-21): historial JSONL con diálogo (abrir/borrar/limpiar),
+  sesión restaurada desde `session.json`, abrir URL con diálogo, y MPRIS completo
+  verificado por `gdbus` (metadata, duración, posición, PlayPause). Icono propio
+  SVG + desktop entry. APE (`sh3.ape`) y DSF DSD64 (94 s) verificados; HEIC real
+  abre por el demuxer mov + HEVC. Ultra real probado en español (25 s → 7.3 s en
+  CPU) con cues sin solapamiento.
 
 - **L8** (T5/T8, 2026-11-21): modo audio con metadatos y modo imagen con
   zoom/pan; subtítulos Parakeet verificados de punta a punta, por CLI y por UI

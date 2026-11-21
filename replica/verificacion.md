@@ -35,6 +35,22 @@
 - [x] Preferencias persistentes — `~/.config/vitral/settings.json` guarda filtros,
       volumen y repeat; se cargan al iniciar.
 
+## Historial, sesión, URL y MPRIS
+
+- [x] Historial: `~/.config/vitral/history.jsonl` registra título, ruta, duración
+      y hora; el diálogo (Ctrl+H) agrupa por día, permite abrir y borrar entradas
+      y limpiar todo. Verificado con dos entradas reales.
+- [x] Sesión: al cerrar se guarda `session.json` con rutas e índice; al abrir sin
+      argumentos se restaura la playlist y el ítem actual. Verificado con la
+      carpeta mixta de 5 ítems.
+- [x] Abrir URL: diálogo Ctrl+U; un MP4 por HTTP abrió y reportó
+      `format=mov,mp4,...` con `--check-media`. yt-dlp está instalado y habilitado
+      en libmpv para sitios soportados (no se probó YouTube en esta sesión).
+- [x] MPRIS: servicio `org.mpris.MediaPlayer2.vitral` con PlaybackStatus,
+      Metadata (título, duración, artista/álbum), Position, Volume y controles
+      PlayPause/Next/Previous/Stop/Seek/SetPosition/SetVolume. Verificado con
+      `gdbus`: duración 7.435 s, posición 7.435 s, PlayPause cambia a Paused.
+
 ## Matriz de formatos (28 archivos)
 
 `./replica/scripts/format-matrix.sh /tmp/vitral-format-matrix` genera los archivos
@@ -49,15 +65,29 @@ con FFmpeg y los verifica con `vitral --check-media`.
 
 ### No probado / límites conocidos
 
-- **APE y DSF/DSD**: el FFmpeg local no tiene encoder; son decode-only y no se
-  probaron con un archivo real. El decoder existe (`ape`, `dsd_*`).
-- **HEIC/HEIF**: el FFmpeg local no trae demuxer `heif`; AVIF sí funciona.
-- **DRM** (Netflix y similares): fuera de alcance.
+- **APE**: verificado con `sh3.ape` (Monkey's Audio, 15.67 s) → OK.
+- **DSF/DSD**: verificado con un DSF DSD64 real de 94.43 s (2.8 MHz, estéreo)
+  → OK (`format=dsf`, audio DSD LSB planar).
+- **HEIC/HEIF**: verificado con un `.heic` real (HEVC en contenedor mov) → OK,
+  se muestra en el área de imagen. La conclusión anterior de “sin demuxer” era
+  incorrecta: el demuxer `mov` acepta HEIF y el decoder HEVC lo resuelve.
+- **DRM** (Netflix y similares): **no es resoluble con libmpv/FFmpeg**. No hay
+  soporte de Widevine/PlayReady; no se va a implementar. El reproductor queda
+  para contenido sin DRM.
 - **HDR/tonemapping**: depende de GPU/compilación; no verificado.
 - hwdec: aparece “Failed to open VDPAU backend libvdpau_nvidia.so” y cae a
   software; funciona, pero no se verificó aceleración por hardware.
 
 ## Subtítulos automáticos (Parakeet)
+
+- [x] Calidad con el modelo real: `ultra-q8_0.gguf` (898 MB) transcribió un
+      artículo hablado en español de 25 s en 7.3 s (CPU, ~3.4× tiempo real) con
+      texto correcto: “Blitz en Wikipedia, la enciclopedia libre… El Blitz fue el
+      bombardeo sostenido del Reino Unido por la Alemania nazi…”. El modelo 110M
+      usado antes era solo para validar la cañería; es inglés y no representa la
+      calidad final.
+- [x] Cues sin solapamiento: se recorta el fin de cada cue contra el inicio del
+      siguiente; test `cues_never_overlap`.
 
 - [x] CLI headless: `vitral --generate-subtitles speech.wav` extrae 16 kHz mono
       con libmpv, transcribe y escribe `speech.auto.srt` (2 cues correctos).
@@ -80,15 +110,18 @@ con FFmpeg y los verifica con `vitral --check-media`.
 
 ## Marca
 
-- [ ] `sweep` de marca — pendiente: todavía no hay icono propio ni textos
-      definitivos; no se copió ningún asset del original.
+- [x] Icono propio `data/icons/hicolor/scalable/apps/io.github.vitral.Vitral.svg`
+      y `data/io.github.vitral.Vitral.desktop`; registrado en el IconTheme y usado
+      por la ventana y el diálogo About. Sin assets del original.
+- [ ] `sweep` de marca sobre capturas — pendiente de la etapa de empaquetado.
 - Licencia GPL-3.0-or-later incluida; crédito al original en README.
 
 ## Pendiente / incógnitas
 
-- Historial de reproducción y restauración de sesión (m3u8).
-- MPRIS, abrir URL/yt-dlp desde la UI.
 - Drag & drop dentro de la playlist y agregar carpeta sin reemplazar.
 - Capítulos, velocidad, ajustes de video, capturas y miniaturas.
-- Icono/marca definitiva y Flatpak.
-- Prueba con el modelo Ultra real (898 MB) y con GPU (CUDA/Vulkan).
+- Empaquetado: AppImage para Linux (verificable acá) y CI nativo para macOS
+  (.app/.dmg) y Windows (.zip/.msi). No se puede compilar GTK/libadwaita/libmpv
+  para esas plataformas desde este Linux; requiere runners nativos y firma.
+- Prueba de Ultra con GPU (CUDA/Vulkan) — no disponible en este equipo.
+- yt-dlp contra YouTube (depende de cambios del sitio).

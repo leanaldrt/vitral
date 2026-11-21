@@ -17,9 +17,9 @@ Buscar dentro de la playlist,Playlist,importante,si,si,
 Shuffle,Playlist,importante,si,no,
 Repeat off/playlist/file,Playlist,imprescindible,si,si,Estado persistido
 Abrir y guardar m3u8,Playlist,importante,parcial,no,
-Restaurar sesion anterior,Sesion,importante,si,no,Con verificacion de playlist intacta
-Historial de reproduccion,Sesion,importante,si,no,JSONL append
-Borrar entradas del historial,Sesion,opcional,si,no,
+Restaurar sesion anterior,Sesion,importante,si,si,Con verificacion de playlist intacta
+Historial de reproduccion,Sesion,importante,si,si,JSONL append
+Borrar entradas del historial,Sesion,opcional,si,si,
 Reproduccion de video con libmpv,Motor,imprescindible,si,si,Binding ctypes propio o existente
 Render con GLArea,Motor,imprescindible,si,si,Necesario para video embebido
 Seleccion de pista de audio,Motor,imprescindible,si,si,Incluye pista externa
@@ -49,11 +49,11 @@ Modo imagen con zoom/pan,UI,imprescindible,parcial,si,Rueda o gestos; sin auto-a
 Pantalla completa y restauracion,UI,imprescindible,si,si,
 Ocultar cursor y controles,UI,importante,si,parcial,
 Ventanas multiples,UI,opcional,si,no,
-Abrir URL de red,Red,importante,si,no,
-Integracion yt-dlp,Red,importante,si,no,Formatos web
-MPRIS,Integracion,importante,si,no,
+Abrir URL de red,Red,importante,si,si,
+Integracion yt-dlp,Red,importante,si,si,Formatos web
+MPRIS,Integracion,importante,si,si,
 Integracion con el gestor de archivos (CLI/abrir con),Integracion,imprescindible,si,si,do_open
 Preferencias persistentes,Config,imprescindible,si,si,GSettings
 Atajos de teclado configurables,Config,importante,parcial,no,Input.conf + atajos de app
 Traducciones,Config,opcional,si,no,Empezar es/en
-Empaquetado Flatpak,Distribucion,opcional,si,no,Al final; no bloquea el recorrido
+Empaquetado AppImage (Linux) y formatos Mac/Windows,Distribucion,opcional,si,no,AppImage verificable en Linux; Mac/Windows requieren CI nativo; sin Flatpak

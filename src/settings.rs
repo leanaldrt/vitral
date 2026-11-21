@@ -12,6 +12,7 @@ pub struct Settings {
     pub filter_image: Option<bool>,
     pub volume: Option<f64>,
     pub repeat: Option<String>,
+    pub save_session: Option<bool>,
 }
 
 pub fn path() -> PathBuf {
