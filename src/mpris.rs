@@ -71,6 +71,18 @@ pub fn start(commands: Sender<Command>) -> tokio::sync::mpsc::UnboundedSender<Sn
                     }
                     {
                         let tx = commands.clone();
+                        player.connect_play(move |_| {
+                            let _ = tx.send(Command::Play);
+                        });
+                    }
+                    {
+                        let tx = commands.clone();
+                        player.connect_pause(move |_| {
+                            let _ = tx.send(Command::Pause);
+                        });
+                    }
+                    {
+                        let tx = commands.clone();
                         player.connect_next(move |_| {
                             let _ = tx.send(Command::Next);
                         });
