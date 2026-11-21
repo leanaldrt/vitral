@@ -10,9 +10,15 @@ APIs.
 
 ## Status
 
-Early but functional: embedded playback (video, audio, images), seek, volume,
-play/pause, previous/next, fullscreen, track selection, a filtered playlist
-dialog, and automatic subtitles with Parakeet Ultra (in progress).
+Working end to end: embedded playback (video, audio, images), seek, volume,
+play/pause, previous/next, fullscreen, track selection, repeat modes, a
+filtered playlist dialog with search/remove/clear, persistent preferences, and
+automatic subtitles with Parakeet Ultra (pack download, progress, cancel).
+
+Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
+18/18 must-have features from the Cine parity matrix. Still pending: history,
+session restore, MPRIS, URL/yt-dlp UI, chapters, speed, video adjustments,
+screenshots, branding assets and Flatpak. See `replica/verificacion.md`.
 
 ## Build
 
