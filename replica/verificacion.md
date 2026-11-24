@@ -64,7 +64,17 @@
       a Ctrl+flechas. Verificado: `photo 1.png` → → → `photo 2.png`.
 - [x] Preview al pasar el cursor por la barra: popover con fotograma y tiempo.
       Extracción con `ffmpeg -ss` en un hilo, caché en memoria (180 frames),
-      debounce de 110 ms. Verificado con `Ep 2.mp4` (frame visible sobre la barra).
+      debounce de 110 ms. Tarjeta ajustada a la imagen (208×117), sin bordes
+      extra: solo el frame con el tiempo en una píldora translúcida.
+- [x] Controles flotantes sobre el video (overlay) con efecto vidrio (gradiente +
+      borde claro + sombra). En la pantalla vacía se ve el escritorio a través
+      de la ventana (captura `vitral-empty-glass2.png`).
+- [x] Auto-ocultado: la barra desaparece 2.4 s después de que el cursor queda
+      quieto y reaparece al moverse. Se mantiene visible mientras el cursor está
+      sobre los controles (para no cortar el preview). Verificado con `long.mp4`:
+      oculta a los 2.45 s, reaparece al mover.
+- Nota: algunos compositores/engines emiten `motion` repetido en la misma
+  coordenada; se ignora si (x,y) no cambió, si no la barra nunca se ocultaba.
 
 ## Matriz de formatos (28 archivos)
 

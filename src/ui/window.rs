@@ -148,12 +148,54 @@ impl PlayerWindow {
         );
         let duration = Rc::new(Cell::new(0.0_f64));
 
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        content.append(&stack);
-        content.append(&controls.widget);
-        toast.set_child(Some(&content));
+        let controls_revealer = gtk::Revealer::new();
+        controls_revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
+        controls_revealer.set_transition_duration(220);
+        controls_revealer.set_valign(gtk::Align::End);
+        controls_revealer.set_child(Some(&controls.widget));
+        controls_revealer.set_reveal_child(true);
+
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&stack));
+        overlay.add_overlay(&controls_revealer);
+        toast.set_child(Some(&overlay));
         toolbar.set_content(Some(&toast));
         window.set_content(Some(&toolbar));
+
+        let last_activity = Rc::new(Cell::new(Instant::now()));
+        let pointer_over_controls = Rc::new(Cell::new(false));
+        {
+            let pointer_over = pointer_over_controls.clone();
+            let last_activity_enter = last_activity.clone();
+            let motion = gtk::EventControllerMotion::new();
+            motion.connect_enter(move |_, _x, _y| {
+                pointer_over.set(true);
+                last_activity_enter.set(Instant::now());
+            });
+            let pointer_over = pointer_over_controls.clone();
+            let last_activity_leave = last_activity.clone();
+            motion.connect_leave(move |_| {
+                pointer_over.set(false);
+                last_activity_leave.set(Instant::now());
+            });
+            controls.widget.add_controller(motion);
+        }
+        {
+            let motion = gtk::EventControllerMotion::new();
+            let revealer = controls_revealer.clone();
+            let last_activity = last_activity.clone();
+            let last_position = Rc::new(Cell::new((-1.0_f64, -1.0_f64)));
+            motion.connect_motion(move |_, x, y| {
+                // Some compositors/engines emit repeated motion at the same
+                // coordinates; only real movement keeps the controls alive.
+                if last_position.get() != (x, y) {
+                    last_position.set((x, y));
+                    last_activity.set(Instant::now());
+                    revealer.set_reveal_child(true);
+                }
+            });
+            window.add_controller(motion);
+        }
 
         let this = Self {
             window: window.clone(),
@@ -178,7 +220,14 @@ impl PlayerWindow {
         this.connect_actions(&empty.open_file, &empty.open_folder);
         this.connect_playback(&controls);
         this.connect_keys();
-        this.start_timer(&controls, mpris_receiver, mpris_updates);
+        this.start_timer(
+            &controls,
+            mpris_receiver,
+            mpris_updates,
+            controls_revealer,
+            last_activity,
+            pointer_over_controls,
+        );
         this.set_accels();
 
         {
@@ -543,6 +592,9 @@ impl PlayerWindow {
         controls: &Controls,
         mpris_receiver: mpsc::Receiver<MprisCommand>,
         mpris_updates: tokio::sync::mpsc::UnboundedSender<MprisSnapshot>,
+        controls_revealer: gtk::Revealer,
+        last_activity: Rc<Cell<Instant>>,
+        pointer_over_controls: Rc<Cell<bool>>,
     ) {
         let player = self.player.clone();
         let playlist = self.playlist.clone();
@@ -604,6 +656,12 @@ impl PlayerWindow {
             }
             seek_row.set_visible(length > 0.0);
             let paused = player.get_flag("pause").unwrap_or(false);
+            let idle = last_activity.get().elapsed();
+            if pointer_over_controls.get() {
+                controls_revealer.set_reveal_child(true);
+            } else if idle.as_millis() > 2400 {
+                controls_revealer.set_reveal_child(false);
+            }
             play_button.set_icon_name(if paused {
                 "media-playback-start-symbolic"
             } else {
@@ -1069,21 +1127,28 @@ fn setup_scrub_preview(
     popover.set_position(gtk::PositionType::Bottom);
     popover.set_can_focus(false);
     popover.set_focusable(false);
+    popover.add_css_class("scrub-preview");
 
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    content.set_margin_top(6);
-    content.set_margin_bottom(6);
-    content.set_margin_start(6);
-    content.set_margin_end(6);
     let picture = gtk::Picture::new();
     picture.set_content_fit(gtk::ContentFit::Contain);
-    picture.set_size_request(240, 135);
+    picture.set_size_request(208, 117);
     picture.set_can_shrink(true);
     let time = gtk::Label::new(Some("0:00"));
-    time.add_css_class("caption");
-    time.add_css_class("dim-label");
-    content.append(&picture);
-    content.append(&time);
+    time.add_css_class("scrub-time");
+    time.set_halign(gtk::Align::Start);
+    time.set_valign(gtk::Align::End);
+
+    let staged = gtk::Overlay::new();
+    staged.set_child(Some(&picture));
+    staged.add_overlay(&time);
+
+    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    frame.add_css_class("scrub-frame");
+    frame.set_overflow(gtk::Overflow::Hidden);
+    frame.append(&staged);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.append(&frame);
     popover.set_child(Some(&content));
 
     let cache: Rc<RefCell<HashMap<(String, i64), gdk::Texture>>> =

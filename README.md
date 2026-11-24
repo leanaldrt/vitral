@@ -16,8 +16,9 @@ filtered playlist dialog with search/remove/clear, persistent preferences,
 playback history, session restore, URL/yt-dlp opening, MPRIS, and automatic
 subtitles with Parakeet Ultra (pack download, progress, cancel).
 
-Hovering the seek bar shows a frame preview (uses the `ffmpeg` binary); the
-window and dialogs are translucent.
+Hovering the seek bar shows a tight frame preview (uses the `ffmpeg` binary).
+The controls float over the video as a glass panel and hide after 2.4 s of
+pointer inactivity; the window and dialogs are translucent.
 
 Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
 plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine

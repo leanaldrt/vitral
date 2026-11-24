@@ -35,7 +35,7 @@ impl Player {
             ("audio-file-auto", "fuzzy"),
             ("osd-level", "0"),
             ("volume-max", "150"),
-            ("cursor-autohide", "1000"),
+            ("cursor-autohide", "no"),
         ])
     }
 

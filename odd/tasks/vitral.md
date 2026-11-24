@@ -49,6 +49,11 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 
 ## Log
 
+- **L12** (UI glass, 2026-11-24): controles en overlay con revealer y
+  auto-ocultado a los 2.4 s (sin resetear por `motion` repetido en la misma
+  coordenada), vidrio en ventana/header/controles/diálogos, y preview de
+  scrubbing ajustado a la imagen (208×117, sin borde de tarjeta). Verificado en
+  vivo con `long.mp4` y con la pantalla vacía sobre el navegador.
 - **L11** (UI, 2026-11-24): translucidez en CSS, filtro por tipo al abrir un
   ítem (Types sigue habilitando todo y se sincroniza), flechas en fotos para
   navegar (paneo con Ctrl), y preview de scrubbing con `ffmpeg` en hilo,
