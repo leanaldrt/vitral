@@ -3,7 +3,7 @@ use libadwaita as adw;
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::history::{self, HistoryEntry};
-use crate::media::{self, MediaItem, MediaKind, PlaylistState};
+use crate::media::{self, MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::mpris::{self, Command as MprisCommand, Snapshot as MprisSnapshot};
 use crate::media::Repeat;
 use crate::mpv::Player;
@@ -16,6 +16,7 @@ use glib::Propagation;
 use gtk::prelude::*;
 use libadwaita::prelude::*;
 use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,6 +41,7 @@ pub struct PlayerWindow {
     repeat_button: gtk::Button,
     settings: Rc<RefCell<Settings>>,
     last_history: Rc<RefCell<Option<String>>>,
+    filter_ui: FilterUi,
 }
 
 impl PlayerWindow {
@@ -112,7 +114,8 @@ impl PlayerWindow {
         menu_button.set_menu_model(Some(&main_menu));
         header.pack_end(&menu_button);
 
-        let filter_button = build_filter_button(playlist.clone(), settings.clone());
+        let (filter_button, filter_ui) =
+            build_filter_button(playlist.clone(), settings.clone());
         header.pack_end(&filter_button);
 
         let playlist_button = gtk::Button::from_icon_name("view-list-symbolic");
@@ -169,6 +172,7 @@ impl PlayerWindow {
             repeat_button: controls.repeat_button.clone(),
             settings: settings.clone(),
             last_history: Rc::new(RefCell::new(None)),
+            filter_ui: filter_ui.clone(),
         };
 
         this.connect_actions(&empty.open_file, &empty.open_folder);
@@ -457,19 +461,27 @@ impl PlayerWindow {
                     audio_button.popup();
                     Propagation::Stop
                 }
-                gdk::Key::Left if is_image => {
+                gdk::Key::Left if is_image && !ctrl => {
+                    play_step(&player, &playlist, -1);
+                    Propagation::Stop
+                }
+                gdk::Key::Right if is_image && !ctrl => {
+                    play_step(&player, &playlist, 1);
+                    Propagation::Stop
+                }
+                gdk::Key::Left if is_image && ctrl => {
                     pan_image(&player, "video-pan-x", 0.05);
                     Propagation::Stop
                 }
-                gdk::Key::Right if is_image => {
+                gdk::Key::Right if is_image && ctrl => {
                     pan_image(&player, "video-pan-x", -0.05);
                     Propagation::Stop
                 }
-                gdk::Key::Up if is_image => {
+                gdk::Key::Up if is_image && ctrl => {
                     pan_image(&player, "video-pan-y", 0.05);
                     Propagation::Stop
                 }
-                gdk::Key::Down if is_image => {
+                gdk::Key::Down if is_image && ctrl => {
                     pan_image(&player, "video-pan-y", -0.05);
                     Propagation::Stop
                 }
@@ -546,6 +558,7 @@ impl PlayerWindow {
         let audio = self.audio.clone();
         let repeat_button = self.repeat_button.clone();
         let last_history = self.last_history.clone();
+        let filter_ui = self.filter_ui.clone();
         let mut last_snapshot = Instant::now();
         glib::timeout_add_local(Duration::from_millis(250), move || {
             while let Ok(command) = mpris_receiver.try_recv() {
@@ -631,6 +644,18 @@ impl PlayerWindow {
                         });
                     }
                     *last = Some(path);
+                }
+            }
+
+            {
+                let state = playlist.borrow();
+                let wanted = [state.filter.video, state.filter.audio, state.filter.image];
+                for (index, (_, switch)) in filter_ui.switches.iter().enumerate() {
+                    if switch.is_active() != wanted[index] {
+                        filter_ui.syncing.set(true);
+                        switch.set_active(wanted[index]);
+                        filter_ui.syncing.set(false);
+                    }
                 }
             }
 
@@ -770,6 +795,12 @@ fn build_empty_state() -> EmptyState {
 }
 
 #[derive(Clone)]
+struct FilterUi {
+    switches: Vec<(u8, gtk::Switch)>,
+    syncing: Rc<Cell<bool>>,
+}
+
+#[derive(Clone)]
 struct Controls {
     widget: gtk::Box,
     seek: gtk::Scale,
@@ -868,6 +899,7 @@ fn build_controls(
     let seek = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
     seek.set_draw_value(false);
     seek.set_hexpand(true);
+    setup_scrub_preview(&seek, player.clone(), playlist.clone());
     seek_row.append(&elapsed);
     seek_row.append(&seek);
     seek_row.append(&total);
@@ -1023,6 +1055,199 @@ fn build_controls(
         audio_button,
         repeat_button,
     }
+}
+
+fn setup_scrub_preview(
+    seek: &gtk::Scale,
+    player: Rc<Player>,
+    playlist: Rc<RefCell<PlaylistState>>,
+) {
+    let popover = gtk::Popover::new();
+    popover.set_parent(seek);
+    popover.set_has_arrow(false);
+    popover.set_autohide(false);
+    popover.set_position(gtk::PositionType::Bottom);
+    popover.set_can_focus(false);
+    popover.set_focusable(false);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    content.set_margin_top(6);
+    content.set_margin_bottom(6);
+    content.set_margin_start(6);
+    content.set_margin_end(6);
+    let picture = gtk::Picture::new();
+    picture.set_content_fit(gtk::ContentFit::Contain);
+    picture.set_size_request(240, 135);
+    picture.set_can_shrink(true);
+    let time = gtk::Label::new(Some("0:00"));
+    time.add_css_class("caption");
+    time.add_css_class("dim-label");
+    content.append(&picture);
+    content.append(&time);
+    popover.set_child(Some(&content));
+
+    let cache: Rc<RefCell<HashMap<(String, i64), gdk::Texture>>> =
+        Rc::new(RefCell::new(HashMap::new()));
+    let pending: Rc<RefCell<HashSet<(String, i64)>>> = Rc::new(RefCell::new(HashSet::new()));
+    let generation = Rc::new(Cell::new(0u64));
+
+    let motion = gtk::EventControllerMotion::new();
+    {
+        let popover = popover.clone();
+        let picture = picture.clone();
+        let time = time.clone();
+        let cache = cache.clone();
+        let pending = pending.clone();
+        let generation = generation.clone();
+        let player = player.clone();
+        let playlist = playlist.clone();
+        let seek = seek.clone();
+        motion.connect_motion(move |_, x, _y| {
+            let duration = player.get_f64("duration").unwrap_or(0.0);
+            if duration <= 0.0 {
+                popover.popdown();
+                return;
+            }
+            let width = seek.width().max(1) as f64;
+            let fraction = (x / width).clamp(0.0, 1.0);
+            let seconds = duration * fraction;
+            let current = {
+                let state = playlist.borrow();
+                state
+                    .current
+                    .and_then(|index| state.items.get(index))
+                    .map(|item| (item.path.clone(), item.kind))
+            };
+            let Some((path, kind)) = current else {
+                popover.popdown();
+                return;
+            };
+            if kind != MediaKind::Video || path.starts_with("http") {
+                popover.popdown();
+                return;
+            }
+            time.set_text(&format_time(seconds));
+            let rect = gdk::Rectangle::new(x as i32, 0, 1, 1);
+            popover.set_pointing_to(Some(&rect));
+            popover.popup();
+
+            let ticket = generation.get().wrapping_add(1);
+            generation.set(ticket);
+            let generation_after = generation.clone();
+            let popover_after = popover.clone();
+            let picture_after = picture.clone();
+            let cache_after = cache.clone();
+            let pending_after = pending.clone();
+            glib::timeout_add_local_once(Duration::from_millis(110), move || {
+                if generation_after.get() != ticket {
+                    return;
+                }
+                request_thumbnail(
+                    path,
+                    seconds,
+                    &popover_after,
+                    &picture_after,
+                    &cache_after,
+                    &pending_after,
+                );
+            });
+        });
+    }
+    {
+        let popover = popover.clone();
+        let generation = generation.clone();
+        motion.connect_leave(move |_| {
+            generation.set(generation.get().wrapping_add(1));
+            popover.popdown();
+        });
+    }
+    seek.add_controller(motion);
+}
+
+fn request_thumbnail(
+    path: String,
+    seconds: f64,
+    popover: &gtk::Popover,
+    picture: &gtk::Picture,
+    cache: &Rc<RefCell<HashMap<(String, i64), gdk::Texture>>>,
+    pending: &Rc<RefCell<HashSet<(String, i64)>>>,
+) {
+    let key = (path.clone(), seconds.round() as i64);
+    if let Some(texture) = cache.borrow().get(&key) {
+        picture.set_paintable(Some(texture));
+        return;
+    }
+    if pending.borrow().contains(&key) {
+        return;
+    }
+    pending.borrow_mut().insert(key.clone());
+    let (sender, receiver) = mpsc::channel::<Option<Vec<u8>>>();
+    {
+        let path = path.clone();
+        let timestamp = format!("{:.2}", seconds.max(0.0));
+        std::thread::spawn(move || {
+            let output = std::process::Command::new("ffmpeg")
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-ss",
+                    &timestamp,
+                    "-i",
+                    &path,
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "scale=320:-2",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "png",
+                    "pipe:1",
+                ])
+                .output();
+            let bytes = output
+                .ok()
+                .filter(|output| output.status.success())
+                .map(|output| output.stdout)
+                .filter(|bytes| !bytes.is_empty());
+            let _ = sender.send(bytes);
+        });
+    }
+
+    let picture = picture.clone();
+    let popover = popover.clone();
+    let cache = cache.clone();
+    let pending = pending.clone();
+    let mut waited = 0u64;
+    glib::timeout_add_local(Duration::from_millis(60), move || match receiver.try_recv() {
+        Ok(Some(bytes)) => {
+            let data = glib::Bytes::from(&bytes);
+            if let Ok(texture) = gdk::Texture::from_bytes(&data) {
+                if cache.borrow().len() > 180 {
+                    cache.borrow_mut().clear();
+                }
+                cache.borrow_mut().insert(key.clone(), texture.clone());
+                picture.set_paintable(Some(&texture));
+            }
+            pending.borrow_mut().remove(&key);
+            glib::ControlFlow::Break
+        }
+        Ok(None) | Err(mpsc::TryRecvError::Disconnected) => {
+            pending.borrow_mut().remove(&key);
+            glib::ControlFlow::Break
+        }
+        Err(mpsc::TryRecvError::Empty) => {
+            waited += 60;
+            if waited > 4000 {
+                pending.borrow_mut().remove(&key);
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        }
+    });
+
+    let _ = popover;
 }
 
 fn build_track_popover(
@@ -1279,6 +1504,10 @@ pub(crate) fn play_file(
         if state.index_of(path).is_none() {
             state.items.push(media_item(path));
         }
+        let opened_kind = media::classify_path(std::path::Path::new(path));
+        if opened_kind.is_media() {
+            state.filter = TypeFilter::only(opened_kind);
+        }
         let index = state.index_of(path).unwrap_or(0);
         state.current = Some(index);
         state.eof_handled = false;
@@ -1340,7 +1569,9 @@ fn play_step(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, directi
 fn build_filter_button(
     playlist: Rc<RefCell<PlaylistState>>,
     settings: Rc<RefCell<Settings>>,
-) -> gtk::MenuButton {
+) -> (gtk::MenuButton, FilterUi) {
+    let syncing = Rc::new(Cell::new(false));
+    let mut switches: Vec<(u8, gtk::Switch)> = Vec::new();
     let button = gtk::MenuButton::new();
     button.set_label("Types");
     button.set_tooltip_text(Some("Media types in the playlist"));
@@ -1377,7 +1608,11 @@ fn build_filter_button(
         {
             let playlist = playlist.clone();
             let settings = settings.clone();
+            let syncing = syncing.clone();
             switch.connect_state_set(move |_, active| {
+                if syncing.get() {
+                    return glib::Propagation::Proceed;
+                }
                 {
                     let mut state = playlist.borrow_mut();
                     match flag {
@@ -1401,11 +1636,18 @@ fn build_filter_button(
         row.append(&name);
         row.append(&switch);
         content.append(&row);
+        switches.push((flag, switch));
     }
 
     popover.set_child(Some(&content));
     button.set_popover(Some(&popover));
-    button
+    (
+        button,
+        FilterUi {
+            switches,
+            syncing,
+        },
+    )
 }
 
 fn add_subtitle_dialog(window: &adw::ApplicationWindow, player: &Rc<Player>) {

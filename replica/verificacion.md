@@ -51,6 +51,21 @@
       PlayPause/Next/Previous/Stop/Seek/SetPosition/SetVolume. Verificado con
       `gdbus`: duración 7.435 s, posición 7.435 s, PlayPause cambia a Paused.
 
+## UI: translucidez, filtros por tipo y preview de scrubbing
+
+- [x] UI translúcida: ventana, header, controles y diálogos con alfa en CSS;
+      el video se ve a través del diálogo de playlist (captura de la sesión).
+- [x] Filtro por defecto al abrir un ítem: video → solo Video, audio → solo
+      Audio, imagen → solo Imágenes. Verificado: abrir `Ep 2.mp4` deja en la
+      playlist solo los dos videos; abrir `photo 1.png` deja las dos fotos.
+      Los switches de **Types** siguen permitiendo habilitar los tres y se
+      sincronizan con el estado real (test `opening_a_kind_selects_only_that_kind`).
+- [x] En vista de fotos, ←/→ pasan a la foto anterior/siguiente; el paneo pasó
+      a Ctrl+flechas. Verificado: `photo 1.png` → → → `photo 2.png`.
+- [x] Preview al pasar el cursor por la barra: popover con fotograma y tiempo.
+      Extracción con `ffmpeg -ss` en un hilo, caché en memoria (180 frames),
+      debounce de 110 ms. Verificado con `Ep 2.mp4` (frame visible sobre la barra).
+
 ## Matriz de formatos (28 archivos)
 
 `./replica/scripts/format-matrix.sh /tmp/vitral-format-matrix` genera los archivos
@@ -124,4 +139,6 @@ con FFmpeg y los verifica con `vitral --check-media`.
   (.app/.dmg) y Windows (.zip/.msi). No se puede compilar GTK/libadwaita/libmpv
   para esas plataformas desde este Linux; requiere runners nativos y firma.
 - Prueba de Ultra con GPU (CUDA/Vulkan) — no disponible en este equipo.
+- El preview de scrubbing usa el binario `ffmpeg`; si falta, la barra sigue
+  funcionando pero sin miniatura. Para AppImage hay que empaquetarlo.
 - yt-dlp contra YouTube (depende de cambios del sitio).

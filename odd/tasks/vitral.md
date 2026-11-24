@@ -49,6 +49,10 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 
 ## Log
 
+- **L11** (UI, 2026-11-24): translucidez en CSS, filtro por tipo al abrir un
+  ítem (Types sigue habilitando todo y se sincroniza), flechas en fotos para
+  navegar (paneo con Ctrl), y preview de scrubbing con `ffmpeg` en hilo,
+  debounce y caché. Verificado en vivo con la carpeta demo.
 - **L10** (T7/T9, 2026-11-21): historial JSONL con diálogo (abrir/borrar/limpiar),
   sesión restaurada desde `session.json`, abrir URL con diálogo, y MPRIS completo
   verificado por `gdbus` (metadata, duración, posición, PlayPause). Icono propio

@@ -1,3 +1,17 @@
+window,
+.background {
+  background-color: alpha(@window_bg_color, 0.86);
+}
+
+headerbar {
+  background-color: alpha(@headerbar_bg_color, 0.55);
+}
+
+.popover,
+.dialog {
+  background-color: alpha(@popover_bg_color, 0.92);
+}
+
 .empty-state {
   padding: 48px;
 }
@@ -12,7 +26,7 @@
 }
 
 .controls {
-  background: @headerbar_bg_color;
+  background-color: alpha(@headerbar_bg_color, 0.62);
   border-top: 1px solid alpha(currentColor, 0.12);
   padding: 10px 14px;
 }

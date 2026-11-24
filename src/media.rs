@@ -77,6 +77,15 @@ impl Default for TypeFilter {
 }
 
 impl TypeFilter {
+    /// Default filter when opening a single item: only its own kind.
+    pub fn only(kind: MediaKind) -> Self {
+        Self {
+            video: kind == MediaKind::Video,
+            audio: kind == MediaKind::Audio,
+            image: kind == MediaKind::Image,
+        }
+    }
+
     pub fn accepts(&self, kind: MediaKind) -> bool {
         match kind {
             MediaKind::Video => self.video,
@@ -351,6 +360,21 @@ mod tests {
         assert_eq!(natural_cmp("Ep 10", "Ep 2"), Ordering::Greater);
         assert_eq!(natural_cmp("a", "A"), Ordering::Equal);
         assert_eq!(natural_cmp("track01", "track1"), Ordering::Equal);
+    }
+
+    #[test]
+    fn opening_a_kind_selects_only_that_kind() {
+        assert_eq!(
+            TypeFilter::only(MediaKind::Video),
+            TypeFilter {
+                video: true,
+                audio: false,
+                image: false
+            }
+        );
+        assert!(TypeFilter::only(MediaKind::Audio).accepts(MediaKind::Audio));
+        assert!(!TypeFilter::only(MediaKind::Audio).accepts(MediaKind::Video));
+        assert!(TypeFilter::only(MediaKind::Image).accepts(MediaKind::Image));
     }
 
     #[test]
