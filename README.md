@@ -12,9 +12,10 @@ APIs.
 
 Working end to end: embedded playback (video, audio, images), seek, volume,
 play/pause, previous/next, fullscreen, track selection, repeat modes, a
-filtered playlist dialog with search/remove/clear, persistent preferences,
-playback history, session restore, URL/yt-dlp opening, MPRIS, and automatic
-subtitles with Parakeet Ultra (pack download, progress, cancel).
+filtered playlist dialog with search/remove/clear, a preferences dialog with
+live video adjustments, subtitle styling and sync, playback history, session
+restore, URL/yt-dlp opening, MPRIS, automatic subtitles with Parakeet Ultra,
+and OpenSubtitles search with a language filter.
 
 Hovering the seek bar shows a tight frame preview (uses the `ffmpeg` binary).
 The controls float over the video as a glass panel and hide after 2.4 s of
@@ -68,6 +69,13 @@ cargo clippy --all-targets
   same pipeline and playlist as video and audio.
 - `LC_NUMERIC=C` is pinned at startup because libmpv requires it while GTK wants
   the user locale for everything else.
+
+## OpenSubtitles
+
+Subtitles → Search OpenSubtitles opens a language-filtered search for the
+current video. Add an API key in Preferences → Subtitles (opensubtitles.com,
+free consumer key). The search auto-fills from the item title and downloads the
+selected subtitle next to the video.
 
 ## Automatic subtitles
 

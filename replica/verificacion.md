@@ -35,6 +35,31 @@
 - [x] Preferencias persistentes — `~/.config/vitral/settings.json` guarda filtros,
       volumen y repeat; se cargan al iniciar.
 
+## Video, preferencias y subtítulos (2026-11-24)
+
+- [x] Preferencias reales (`Ctrl+,`): páginas Playback, Video y Subtitles.
+      Playback: hwdec, restaurar sesión, auto-búsqueda de subtítulos.
+      Video: brillo/contraste/gamma/saturación/zoom, aspecto, rotación, flips.
+      Subtitles: fuente, escala, color, fondo, borde, margen, idioma preferido,
+      API key de OpenSubtitles y enlace para obtenerla.
+- [x] Menú de video en la barra (`Ctrl+Shift+V`): sliders en vivo, rotar,
+      flip H/V, aspecto y screenshot (guardado en `~/Pictures/Vitral`).
+- [x] Aplicación real de ajustes verificada: con un `settings.json` de prueba
+      (brillo 60, contraste 35, saturación 40, zoom 0.2, subtítulo rojo escala 2,
+      borde 4, margen 60) el video se ve más brillante/zoom y el subtítulo rojo
+      grande con contorno (captura `vitral-style-test2.png`).
+- [x] Sincronización de subtítulos: botones −0.1s / +0.1s en el menú de
+      subtítulos y atajos `z` / `Z`.
+- [x] OpenSubtitles: diálogo con filtro de idioma, consulta precargada con el
+      título del elemento, búsqueda automática al abrir, resultados con
+      release/idioma/descargas y descarga a `.opensubtitles.srt` + `sub-add`.
+      Sin API key muestra el mensaje para configurarla (captura
+      `vitral-opensubs.png`). La búsqueda/descarga real **no se pudo probar en
+      vivo** porque requiere una API key de OpenSubtitles que el usuario debe
+      proporcionar; el parseo de respuestas está cubierto por tests
+      (`parses_search_results`, `parses_download_links`).
+- [x] `cargo test`: 15/15. `cargo build` sin warnings.
+
 ## Historial, sesión, URL y MPRIS
 
 - [x] Historial: `~/.config/vitral/history.jsonl` registra título, ruta, duración

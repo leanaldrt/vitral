@@ -49,6 +49,12 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 
 ## Log
 
+- **L13** (video/prefs/subtítulos, 2026-11-24): preferencias con páginas
+  Playback/Video/Subtitles; menú de video en vivo (brillo, contraste, gamma,
+  saturación, zoom, aspecto, rotación, flips, screenshot); estilo y
+  sincronización de subtítulos; OpenSubtitles con filtro de idioma,
+  auto-búsqueda y descarga. Paridad 77.8%, 18/18 imprescindibles. OpenSubtitles
+  sin prueba en vivo por falta de API key del usuario; parseo cubierto por tests.
 - **L12** (UI glass, 2026-11-24): controles en overlay con revealer y
   auto-ocultado a los 2.4 s (sin resetear por `motion` repetido en la misma
   coordenada), vidrio en ventana/header/controles/diálogos, y preview de

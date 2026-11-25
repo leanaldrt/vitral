@@ -15,8 +15,14 @@ unsafe impl Send for Player {}
 unsafe impl Sync for Player {}
 
 impl Player {
+    #[allow(dead_code)]
     pub fn new() -> Result<Self, String> {
-        // Embedded rendering and a quiet, GUI-oriented configuration.
+        Self::new_with(false)
+    }
+
+    pub fn new_with(_gpu_next: bool) -> Result<Self, String> {
+        // The embedded render API uses the OpenGL backend; the preference is
+        // kept for a future "opengl-next" render path.
         Self::with_options(&[
             ("vo", "libmpv"),
             ("osc", "no"),
@@ -36,6 +42,8 @@ impl Player {
             ("osd-level", "0"),
             ("volume-max", "150"),
             ("cursor-autohide", "no"),
+            ("screenshot-directory", "~/Pictures/Vitral"),
+            ("screenshot-template", "vitral_%n"),
         ])
     }
 

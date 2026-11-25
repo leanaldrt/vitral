@@ -1,36 +1,30 @@
-## Parecido: 67.6 / 100
+## Parecido: 77.8 / 100
 
-funciones 67.6  (50 contadas, imprescindibles 18 de 18 hechas)
+funciones 77.8  (50 contadas, imprescindibles 18 de 18 hechas)
 
 ## Por zona, de la mas floja a la mas fuerte
-- Subtitulos                     0.0  (1 funciones)
 - Distribucion                   0.0  (1 funciones)
-- Video                         18.2  (7 funciones)
 - Config                        50.0  (3 funciones)
-- UI                            58.3  (6 funciones)
-- Motor                         60.0  (9 funciones)
+- Video                         63.6  (7 funciones)
+- Motor                         70.0  (9 funciones)
 - Playlist                      74.1  (11 funciones)
+- UI                            75.0  (6 funciones)
 - Reproduccion                 100.0  (4 funciones)
 - Imagen                       100.0  (1 funciones)
 - Sesion                       100.0  (3 funciones)
+- Subtitulos                   100.0  (1 funciones)
 - Red                          100.0  (2 funciones)
 - Integracion                  100.0  (2 funciones)
 
 ## Lo que falta, en orden de construccion
 - [importante] Config: Atajos de teclado configurables, no  (Input.conf + atajos de app)
 - [importante] Motor: Capítulos, no  (Menu y seek)
-- [importante] Motor: Sincronizacion de subtitulos, no
 - [importante] Motor: Velocidad de reproduccion, no
 - [importante] Playlist: Abrir y guardar m3u8, no
 - [importante] Playlist: Mover items con drag and drop, no
 - [importante] Playlist: Shuffle, no
-- [importante] Subtitulos: Estilo de subtitulos (fuente/tamano/color/fondo), no  (Preferencias)
-- [importante] UI: Captura de pantalla, no  (Directorio y plantilla configurables (issue #80))
-- [importante] Video: Aspecto y rotacion/flip, no  (Shaders GL)
-- [importante] Video: Brillo/contraste/gamma/saturacion, no
 - [importante] Playlist: Agregar carpeta a la playlist, parcial  (Aplica el filtro activo)
 - [importante] UI: Ocultar cursor y controles, parcial
-- [importante] Video: Decodificacion por hardware, parcial  (hwdec configurable)
 - [importante] Video: Zoom y panscan, parcial
 - [opcional] Config: Traducciones, no  (Empezar es/en)
 - [opcional] Distribucion: Empaquetado AppImage (Linux) y formatos Mac/Windows, no  (AppImage verificable en Linux; Mac/Windows requieren CI nativo; sin Flatpak)
@@ -51,3 +45,4 @@ funciones 67.6  (50 contadas, imprescindibles 18 de 18 hechas)
 - Progreso y cancelacion de transcripcion
 - Info de media (codec/contenedor/resolucion)
 - Modo audio con caratula y metadatos
+- Buscar subtitulos en OpenSubtitles con filtro de idioma

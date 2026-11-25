@@ -6,6 +6,7 @@ mod app;
 mod history;
 mod media;
 mod mpv;
+mod opensubtitles;
 mod mpris;
 mod session;
 mod settings;

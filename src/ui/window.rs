@@ -38,6 +38,7 @@ pub struct PlayerWindow {
     audio: AudioPage,
     subtitle_button: gtk::MenuButton,
     audio_button: gtk::MenuButton,
+    video_button: gtk::MenuButton,
     repeat_button: gtk::Button,
     settings: Rc<RefCell<Settings>>,
     last_history: Rc<RefCell<Option<String>>>,
@@ -46,15 +47,23 @@ pub struct PlayerWindow {
 
 impl PlayerWindow {
     pub fn new(app: &adw::Application) -> Self {
-        let player = match Player::new() {
+        let settings = Rc::new(RefCell::new(settings::load()));
+        let player = match Player::new_with(settings.borrow().gpu_next.unwrap_or(false)) {
             Ok(player) => Rc::new(player),
             Err(err) => {
                 eprintln!("Vitral: cannot start libmpv: {err}");
                 std::process::exit(1);
             }
         };
+        settings::apply_to_player(&player, &settings.borrow());
+        if let Some(pictures) = std::env::var_os("HOME").map(|home| {
+            std::path::PathBuf::from(home)
+                .join("Pictures")
+                .join("Vitral")
+        }) {
+            let _ = std::fs::create_dir_all(pictures);
+        }
         let playlist = Rc::new(RefCell::new(PlaylistState::default()));
-        let settings = Rc::new(RefCell::new(settings::load()));
         let (mpris_commands, mpris_receiver) = mpsc::channel();
         let mpris_updates = mpris::start(mpris_commands);
         {
@@ -211,6 +220,7 @@ impl PlayerWindow {
             audio: audio.clone(),
             subtitle_button: controls.subtitle_button.clone(),
             audio_button: controls.audio_button.clone(),
+            video_button: controls.video_button.clone(),
             repeat_button: controls.repeat_button.clone(),
             settings: settings.clone(),
             last_history: Rc::new(RefCell::new(None)),
@@ -295,6 +305,9 @@ impl PlayerWindow {
             app.set_accels_for_action("win.generate-subtitles", &["<primary><shift>S"]);
             app.set_accels_for_action("win.history", &["<primary>h"]);
             app.set_accels_for_action("win.open-url", &["<primary>u"]);
+            app.set_accels_for_action("win.preferences", &["<primary>comma"]);
+            app.set_accels_for_action("win.opensubtitles", &["<primary><shift>O"]);
+            app.set_accels_for_action("win.video-options", &["<primary><shift>V"]);
             app.set_accels_for_action("win.fullscreen", &["F11"]);
             app.set_accels_for_action("win.quit", &["<primary>q"]);
         }
@@ -306,6 +319,7 @@ impl PlayerWindow {
         let playlist = self.playlist.clone();
         let stack = self.stack.clone();
         let toast = self.toast.clone();
+        let settings = self.settings.clone();
         let open_files = gio::SimpleAction::new("open-file", None);
         {
             let window = window.clone();
@@ -356,6 +370,32 @@ impl PlayerWindow {
         }
         window.add_action(&open_url_action);
 
+        let opensubtitles_action = gio::SimpleAction::new("opensubtitles", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let settings = settings.clone();
+            let toast = toast.clone();
+            opensubtitles_action.connect_activate(move |_, _| {
+                crate::ui::subtitles_dialog::present(
+                    &window,
+                    player.clone(),
+                    playlist.clone(),
+                    settings.clone(),
+                    toast.clone(),
+                );
+            });
+        }
+        window.add_action(&opensubtitles_action);
+
+        let video_options_action = gio::SimpleAction::new("video-options", None);
+        {
+            let button = self.video_button.clone();
+            video_options_action.connect_activate(move |_, _| button.popup());
+        }
+        window.add_action(&video_options_action);
+
         let history_action = gio::SimpleAction::new("history", None);
         {
             let window = window.clone();
@@ -392,9 +432,11 @@ impl PlayerWindow {
 
         let preferences = gio::SimpleAction::new("preferences", None);
         {
-            let toast = self.toast.clone();
+            let window = window.clone();
+            let player = player.clone();
+            let settings = settings.clone();
             preferences.connect_activate(move |_, _| {
-                toast.add_toast(adw::Toast::new("Preferences arrive with the next task"));
+                crate::ui::preferences::present(&window, player.clone(), settings.clone());
             });
         }
         window.add_action(&preferences);
@@ -504,6 +546,14 @@ impl PlayerWindow {
                 }
                 gdk::Key::s if !ctrl => {
                     subtitle_button.popup();
+                    Propagation::Stop
+                }
+                gdk::Key::z if !ctrl => {
+                    adjust_sub_delay(&player, -0.1);
+                    Propagation::Stop
+                }
+                gdk::Key::Z => {
+                    adjust_sub_delay(&player, 0.1);
                     Propagation::Stop
                 }
                 gdk::Key::a if !ctrl => {
@@ -868,6 +918,7 @@ struct Controls {
     seek_row: gtk::Box,
     subtitle_button: gtk::MenuButton,
     audio_button: gtk::MenuButton,
+    video_button: gtk::MenuButton,
     repeat_button: gtk::Button,
 }
 
@@ -1008,6 +1059,58 @@ fn build_controls(
             });
         }
         subtitle_actions.append(&generate);
+
+        let search_online = gtk::Button::with_label("Search OpenSubtitles…");
+        search_online.add_css_class("flat");
+        search_online.set_halign(gtk::Align::Fill);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let settings = settings.clone();
+            let toast = toast.clone();
+            let popover = subtitle_popover.clone();
+            search_online.connect_clicked(move |_| {
+                popover.popdown();
+                crate::ui::subtitles_dialog::present(
+                    &window,
+                    player.clone(),
+                    playlist.clone(),
+                    settings.clone(),
+                    toast.clone(),
+                );
+            });
+        }
+        subtitle_actions.append(&search_online);
+
+        let delay_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let minus = gtk::Button::with_label("−0.1s");
+        minus.add_css_class("flat");
+        let delay_label = gtk::Label::new(Some("0.0s"));
+        delay_label.add_css_class("caption");
+        delay_label.add_css_class("dim-label");
+        let plus = gtk::Button::with_label("+0.1s");
+        plus.add_css_class("flat");
+        {
+            let player = player.clone();
+            let delay_label = delay_label.clone();
+            minus.connect_clicked(move |_| {
+                adjust_sub_delay(&player, -0.1);
+                delay_label.set_text(&format!("{:.1}s", player.get_f64("sub-delay").unwrap_or(0.0)));
+            });
+        }
+        {
+            let player = player.clone();
+            let delay_label = delay_label.clone();
+            plus.connect_clicked(move |_| {
+                adjust_sub_delay(&player, 0.1);
+                delay_label.set_text(&format!("{:.1}s", player.get_f64("sub-delay").unwrap_or(0.0)));
+            });
+        }
+        delay_row.append(&minus);
+        delay_row.append(&delay_label);
+        delay_row.append(&plus);
+        subtitle_actions.append(&delay_row);
     }
     subtitle_button.set_popover(Some(&subtitle_popover));
     left.append(&subtitle_button);
@@ -1069,6 +1172,16 @@ fn build_controls(
     }
     right.append(&volume);
 
+    let video_button = gtk::MenuButton::new();
+    video_button.set_icon_name("video-display-symbolic");
+    video_button.set_tooltip_text(Some("Video adjustments"));
+    video_button.set_popover(Some(&build_video_popover(
+        player.clone(),
+        settings.clone(),
+        toast.clone(),
+    )));
+    right.append(&video_button);
+
     let repeat_button = gtk::Button::from_icon_name("media-playlist-repeat-symbolic");
     repeat_button.add_css_class("flat");
     repeat_button.set_tooltip_text(Some("Repeat: off / playlist / file"));
@@ -1111,6 +1224,7 @@ fn build_controls(
         seek_row,
         subtitle_button,
         audio_button,
+        video_button,
         repeat_button,
     }
 }
@@ -1313,6 +1427,176 @@ fn request_thumbnail(
     });
 
     let _ = popover;
+}
+
+#[allow(deprecated)]
+fn build_video_popover(
+    player: Rc<Player>,
+    settings: Rc<RefCell<Settings>>,
+    toast: adw::ToastOverlay,
+) -> gtk::Popover {
+    let popover = gtk::Popover::new();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(10);
+    content.set_margin_bottom(10);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    content.set_size_request(300, -1);
+
+    let heading = gtk::Label::new(Some("Picture"));
+    heading.add_css_class("heading");
+    heading.set_halign(gtk::Align::Start);
+    content.append(&heading);
+
+    let fields: [(&str, &str, f64); 5] = [
+        ("Brightness", "brightness", settings.borrow().video_brightness.unwrap_or(0.0)),
+        ("Contrast", "contrast", settings.borrow().video_contrast.unwrap_or(0.0)),
+        ("Gamma", "gamma", settings.borrow().video_gamma.unwrap_or(0.0)),
+        ("Saturation", "saturation", settings.borrow().video_saturation.unwrap_or(0.0)),
+        ("Zoom", "video-zoom", settings.borrow().video_zoom.unwrap_or(0.0)),
+    ];
+    for (label, property, value) in fields {
+        let row = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let name = gtk::Label::new(Some(label));
+        name.set_halign(gtk::Align::Start);
+        name.add_css_class("caption");
+        name.add_css_class("dim-label");
+        let (min, max) = if property == "video-zoom" {
+            (-1.0, 2.0)
+        } else {
+            (-100.0, 100.0)
+        };
+        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, min, max, 0.5);
+        scale.set_value(value);
+        scale.set_draw_value(true);
+        scale.set_hexpand(true);
+        {
+            let settings = settings.clone();
+            let player = player.clone();
+            scale.connect_value_changed(move |scale| {
+                let value = scale.value();
+                {
+                    let mut settings = settings.borrow_mut();
+                    match property {
+                        "brightness" => settings.video_brightness = Some(value),
+                        "contrast" => settings.video_contrast = Some(value),
+                        "gamma" => settings.video_gamma = Some(value),
+                        "saturation" => settings.video_saturation = Some(value),
+                        _ => settings.video_zoom = Some(value),
+                    }
+                    settings::save(&settings);
+                }
+                let _ = player.set_property_string(property, &value.to_string());
+            });
+        }
+        row.append(&name);
+        row.append(&scale);
+        content.append(&row);
+    }
+
+    let separator = gtk::Separator::new(gtk::Orientation::Horizontal);
+    content.append(&separator);
+
+    let geometry = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let rotate = gtk::Button::with_label("Rotate 90°");
+    rotate.add_css_class("flat");
+    {
+        let settings = settings.clone();
+        let player = player.clone();
+        rotate.connect_clicked(move |button| {
+            let next = (settings.borrow().video_rotate.unwrap_or(0) + 90) % 360;
+            settings.borrow_mut().video_rotate = Some(next);
+            settings::save(&settings.borrow());
+            let _ = player.set_property_string("video-rotate", &next.to_string());
+            button.set_label(&format!("Rotate {next}°"));
+        });
+    }
+    geometry.append(&rotate);
+
+    let flip_h = gtk::ToggleButton::with_label("H");
+    flip_h.set_tooltip_text(Some("Flip horizontally"));
+    flip_h.set_active(settings.borrow().flip_h.unwrap_or(false));
+    {
+        let settings = settings.clone();
+        let player = player.clone();
+        flip_h.connect_toggled(move |button| {
+            settings.borrow_mut().flip_h = Some(button.is_active());
+            settings::save(&settings.borrow());
+            apply_video_filters(&player, &settings.borrow());
+        });
+    }
+    geometry.append(&flip_h);
+
+    let flip_v = gtk::ToggleButton::with_label("V");
+    flip_v.set_tooltip_text(Some("Flip vertically"));
+    flip_v.set_active(settings.borrow().flip_v.unwrap_or(false));
+    {
+        let settings = settings.clone();
+        let player = player.clone();
+        flip_v.connect_toggled(move |button| {
+            settings.borrow_mut().flip_v = Some(button.is_active());
+            settings::save(&settings.borrow());
+            apply_video_filters(&player, &settings.borrow());
+        });
+    }
+    geometry.append(&flip_v);
+    content.append(&geometry);
+
+    let aspect = gtk::ComboBoxText::new();
+    for (value, label) in [
+        ("auto", "Auto aspect"),
+        ("16:9", "16:9"),
+        ("4:3", "4:3"),
+        ("21:9", "21:9"),
+        ("1:1", "1:1"),
+    ] {
+        aspect.append(Some(value), label);
+    }
+    aspect.set_active_id(Some(
+        &settings.borrow().video_aspect.clone().unwrap_or_else(|| "auto".into()),
+    ));
+    {
+        let settings = settings.clone();
+        let player = player.clone();
+        aspect.connect_changed(move |combo| {
+            let value = combo.active_id().unwrap_or_else(|| "auto".into());
+            settings.borrow_mut().video_aspect = Some(value.to_string());
+            settings::save(&settings.borrow());
+            let _ = player.set_property_string(
+                "video-aspect-override",
+                if value == "auto" { "no" } else { &value },
+            );
+        });
+    }
+    content.append(&aspect);
+
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let screenshot = gtk::Button::with_label("Screenshot");
+    screenshot.add_css_class("flat");
+    {
+        let player = player.clone();
+        let toast = toast.clone();
+        screenshot.connect_clicked(move |_| {
+            let _ = player.command(&["screenshot"]);
+            toast.add_toast(adw::Toast::new("Screenshot saved to Pictures/Vitral"));
+        });
+    }
+    actions.append(&screenshot);
+    content.append(&actions);
+
+    popover.set_child(Some(&content));
+    popover
+}
+
+fn apply_video_filters(player: &Player, settings: &Settings) {
+    let mut filters: Vec<&str> = Vec::new();
+    if settings.flip_h.unwrap_or(false) {
+        filters.push("hflip");
+    }
+    if settings.flip_v.unwrap_or(false) {
+        filters.push("vflip");
+    }
+    let _ = player.set_property_string("vf", &filters.join(","));
 }
 
 fn build_track_popover(
@@ -1949,6 +2233,12 @@ fn toggle_fullscreen(window: &adw::ApplicationWindow, header: &adw::HeaderBar, c
         header.set_visible(false);
         controls.set_visible(false);
     }
+}
+
+fn adjust_sub_delay(player: &Player, delta: f64) {
+    let current = player.get_f64("sub-delay").unwrap_or(0.0);
+    let next = (current + delta).clamp(-30.0, 30.0);
+    let _ = player.set_property_string("sub-delay", &format!("{next:.1}"));
 }
 
 fn repeat_icon(repeat: Repeat) -> &'static str {
