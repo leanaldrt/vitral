@@ -28,17 +28,41 @@ const SUBTITLE_LANGUAGES: &[(&str, &str)] = &[
     ("tr", "Turkish"),
 ];
 
+#[derive(Clone, Copy)]
+pub enum Page {
+    Playback,
+    Video,
+    Subtitles,
+}
+
 pub fn present(
     parent: &adw::ApplicationWindow,
     player: Rc<Player>,
     settings: Rc<RefCell<Settings>>,
 ) {
+    present_at(parent, player, settings, Page::Playback);
+}
+
+pub fn present_at(
+    parent: &adw::ApplicationWindow,
+    player: Rc<Player>,
+    settings: Rc<RefCell<Settings>>,
+    page: Page,
+) {
     let dialog = adw::PreferencesDialog::new();
     dialog.set_title("Preferences");
 
-    dialog.add(&playback_page(&player, &settings));
-    dialog.add(&video_page(&player, &settings));
-    dialog.add(&subtitles_page(parent, &player, &settings));
+    let playback = playback_page(&player, &settings);
+    let video = video_page(&player, &settings);
+    let subtitles = subtitles_page(parent, &player, &settings);
+    dialog.add(&playback);
+    dialog.add(&video);
+    dialog.add(&subtitles);
+    dialog.set_visible_page(match page {
+        Page::Playback => &playback,
+        Page::Video => &video,
+        Page::Subtitles => &subtitles,
+    });
 
     dialog.present(Some(parent));
 }

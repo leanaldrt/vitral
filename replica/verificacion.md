@@ -37,7 +37,9 @@
 
 ## Video, preferencias y subtítulos (2026-11-24)
 
-- [x] Preferencias reales (`Ctrl+,`): páginas Playback, Video y Subtitles.
+- [x] Preferencias reales (`Ctrl+,`, y accesos directos a Video/Subtitles desde el menú):
+      páginas Playback, Video y Subtitles. Capturas: `vitral-prefs.png`,
+      `vitral-prefs-video.png`, `vitral-prefs-subs.png`.
       Playback: hwdec, restaurar sesión, auto-búsqueda de subtítulos.
       Video: brillo/contraste/gamma/saturación/zoom, aspecto, rotación, flips.
       Subtitles: fuente, escala, color, fondo, borde, margen, idioma preferido,
@@ -47,7 +49,10 @@
 - [x] Aplicación real de ajustes verificada: con un `settings.json` de prueba
       (brillo 60, contraste 35, saturación 40, zoom 0.2, subtítulo rojo escala 2,
       borde 4, margen 60) el video se ve más brillante/zoom y el subtítulo rojo
-      grande con contorno (captura `vitral-style-test2.png`).
+      grande con contorno, cargado desde `long.srt` (captura
+      `vitral-style-test2.png`). La página Subtitles muestra fuente, escala,
+      color, fondo, borde, margen, idioma y API key (captura
+      `vitral-prefs-subs.png`).
 - [x] Sincronización de subtítulos: botones −0.1s / +0.1s en el menú de
       subtítulos y atajos `z` / `Z`.
 - [x] OpenSubtitles: diálogo con filtro de idioma, consulta precargada con el

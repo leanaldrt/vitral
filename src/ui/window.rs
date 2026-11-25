@@ -113,6 +113,8 @@ impl PlayerWindow {
         let main_menu = gio::Menu::new();
         main_menu.append(Some("History"), Some("win.history"));
         main_menu.append(Some("Preferences"), Some("win.preferences"));
+        main_menu.append(Some("Video Settings"), Some("win.preferences-video"));
+        main_menu.append(Some("Subtitle Settings"), Some("win.preferences-subtitles"));
         main_menu.append(Some("Keyboard Shortcuts"), Some("win.shortcuts"));
         main_menu.append(Some("About Vitral"), Some("win.about"));
         main_menu.append(Some("Quit"), Some("win.quit"));
@@ -440,6 +442,38 @@ impl PlayerWindow {
             });
         }
         window.add_action(&preferences);
+
+        let preferences_video = gio::SimpleAction::new("preferences-video", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let settings = settings.clone();
+            preferences_video.connect_activate(move |_, _| {
+                crate::ui::preferences::present_at(
+                    &window,
+                    player.clone(),
+                    settings.clone(),
+                    crate::ui::preferences::Page::Video,
+                );
+            });
+        }
+        window.add_action(&preferences_video);
+
+        let preferences_subtitles = gio::SimpleAction::new("preferences-subtitles", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let settings = settings.clone();
+            preferences_subtitles.connect_activate(move |_, _| {
+                crate::ui::preferences::present_at(
+                    &window,
+                    player.clone(),
+                    settings.clone(),
+                    crate::ui::preferences::Page::Subtitles,
+                );
+            });
+        }
+        window.add_action(&preferences_subtitles);
 
         let shortcuts = gio::SimpleAction::new("shortcuts", None);
         {
