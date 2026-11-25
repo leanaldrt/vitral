@@ -55,6 +55,8 @@
       `vitral-prefs-subs.png`).
 - [x] Sincronización de subtítulos: botones −0.1s / +0.1s en el menú de
       subtítulos y atajos `z` / `Z`.
+- [x] Captura de pantalla verificada: acción `win.screenshot` (Ctrl+Shift+P)
+      escribió `~/Pictures/Vitral/vitral_0001.jpg` (38 KB).
 - [x] OpenSubtitles: diálogo con filtro de idioma, consulta precargada con el
       título del elemento, búsqueda automática al abrir, resultados con
       release/idioma/descargas y descarga a `.opensubtitles.srt` + `sub-add`.

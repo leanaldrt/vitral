@@ -49,6 +49,9 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 
 ## Log
 
+- **L14** (captura, 2026-11-24): acción `win.screenshot` y verificación del
+  archivo `~/Pictures/Vitral/vitral_0001.jpg`. Páginas de preferencias Video y
+  Subtitles verificadas por captura; `present_at` permite abrirlas directo.
 - **L13** (video/prefs/subtítulos, 2026-11-24): preferencias con páginas
   Playback/Video/Subtitles; menú de video en vivo (brillo, contraste, gamma,
   saturación, zoom, aspecto, rotación, flips, screenshot); estilo y

@@ -310,6 +310,7 @@ impl PlayerWindow {
             app.set_accels_for_action("win.preferences", &["<primary>comma"]);
             app.set_accels_for_action("win.opensubtitles", &["<primary><shift>O"]);
             app.set_accels_for_action("win.video-options", &["<primary><shift>V"]);
+            app.set_accels_for_action("win.screenshot", &["<primary><shift>P"]);
             app.set_accels_for_action("win.fullscreen", &["F11"]);
             app.set_accels_for_action("win.quit", &["<primary>q"]);
         }
@@ -390,6 +391,17 @@ impl PlayerWindow {
             });
         }
         window.add_action(&opensubtitles_action);
+
+        let screenshot_action = gio::SimpleAction::new("screenshot", None);
+        {
+            let player = player.clone();
+            let toast = toast.clone();
+            screenshot_action.connect_activate(move |_, _| {
+                let _ = player.command(&["screenshot"]);
+                toast.add_toast(adw::Toast::new("Screenshot saved to Pictures/Vitral"));
+            });
+        }
+        window.add_action(&screenshot_action);
 
         let video_options_action = gio::SimpleAction::new("video-options", None);
         {
