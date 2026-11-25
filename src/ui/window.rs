@@ -7,6 +7,7 @@ use crate::media::{self, MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::mpris::{self, Command as MprisCommand, Snapshot as MprisSnapshot};
 use crate::media::Repeat;
 use crate::mpv::Player;
+use crate::opensubtitles;
 use crate::session;
 use crate::settings::{self, Settings};
 use crate::subs;
@@ -311,6 +312,7 @@ impl PlayerWindow {
             app.set_accels_for_action("win.opensubtitles", &["<primary><shift>O"]);
             app.set_accels_for_action("win.video-options", &["<primary><shift>V"]);
             app.set_accels_for_action("win.screenshot", &["<primary><shift>P"]);
+            app.set_accels_for_action("win.auto-subtitle", &["<primary><shift>A"]);
             app.set_accels_for_action("win.fullscreen", &["F11"]);
             app.set_accels_for_action("win.quit", &["<primary>q"]);
         }
@@ -391,6 +393,18 @@ impl PlayerWindow {
             });
         }
         window.add_action(&opensubtitles_action);
+
+        let auto_subtitle_action = gio::SimpleAction::new("auto-subtitle", None);
+        {
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let settings = settings.clone();
+            let toast = toast.clone();
+            auto_subtitle_action.connect_activate(move |_, _| {
+                auto_subtitle(&player, &playlist, &settings, &toast);
+            });
+        }
+        window.add_action(&auto_subtitle_action);
 
         let screenshot_action = gio::SimpleAction::new("screenshot", None);
         {
@@ -1128,6 +1142,22 @@ fn build_controls(
             });
         }
         subtitle_actions.append(&search_online);
+
+        let auto_online = gtk::Button::with_label("Download Best Match");
+        auto_online.add_css_class("flat");
+        auto_online.set_halign(gtk::Align::Fill);
+        {
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let settings = settings.clone();
+            let toast = toast.clone();
+            let popover = subtitle_popover.clone();
+            auto_online.connect_clicked(move |_| {
+                popover.popdown();
+                auto_subtitle(&player, &playlist, &settings, &toast);
+            });
+        }
+        subtitle_actions.append(&auto_online);
 
         let delay_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let minus = gtk::Button::with_label("−0.1s");
@@ -2279,6 +2309,89 @@ fn toggle_fullscreen(window: &adw::ApplicationWindow, header: &adw::HeaderBar, c
         header.set_visible(false);
         controls.set_visible(false);
     }
+}
+
+fn auto_subtitle(
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    settings: &Rc<RefCell<Settings>>,
+    toast: &adw::ToastOverlay,
+) {
+    let media = {
+        let state = playlist.borrow();
+        state
+            .current
+            .and_then(|index| state.items.get(index))
+            .filter(|item| item.kind == MediaKind::Video && !item.path.starts_with("http"))
+            .cloned()
+    };
+    let Some(media) = media else {
+        toast.add_toast(adw::Toast::new("Open a local video first"));
+        return;
+    };
+    let key = settings
+        .borrow()
+        .opensubtitles_key
+        .clone()
+        .filter(|key| !key.trim().is_empty())
+        .or_else(|| std::env::var("VITRAL_OPENSUBTITLES_API_KEY").ok());
+    let Some(key) = key else {
+        toast.add_toast(adw::Toast::new(
+            "Add your OpenSubtitles API key in Preferences → Subtitles",
+        ));
+        return;
+    };
+    let language = settings
+        .borrow()
+        .subtitle_language
+        .clone()
+        .unwrap_or_else(|| "es".into());
+    let path = std::path::PathBuf::from(&media.path);
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("subtitle");
+    let destination = path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join(format!("{stem}.{language}.opensubtitles.srt"));
+
+    toast.add_toast(adw::Toast::new("Searching OpenSubtitles…"));
+    let (sender, receiver) = mpsc::channel::<Result<(String, String), String>>();
+    let query = media.title.clone();
+    let destination_for_worker = destination.clone();
+    std::thread::spawn(move || {
+        let result = opensubtitles::download_best(
+            &key,
+            &query,
+            &language,
+            &destination_for_worker,
+        );
+        let _ = sender.send(result);
+    });
+
+    let player = player.clone();
+    let toast = toast.clone();
+    glib::timeout_add_local(Duration::from_millis(150), move || {
+        match receiver.try_recv() {
+            Ok(Ok((release, _language))) => {
+                let _ = player.command(&[
+                    "sub-add",
+                    &destination.to_string_lossy(),
+                    "select",
+                ]);
+                toast.add_toast(adw::Toast::new(&format!("Subtitle: {release}")));
+                glib::ControlFlow::Break
+            }
+            Ok(Err(err)) => {
+                eprintln!("Vitral: automatic subtitle failed: {err}");
+                toast.add_toast(adw::Toast::new(&format!("Subtitles: {err}")));
+                glib::ControlFlow::Break
+            }
+            Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+            Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+        }
+    });
 }
 
 fn adjust_sub_delay(player: &Player, delta: f64) {

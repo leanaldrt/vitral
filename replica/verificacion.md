@@ -61,10 +61,19 @@
       título del elemento, búsqueda automática al abrir, resultados con
       release/idioma/descargas y descarga a `.opensubtitles.srt` + `sub-add`.
       Sin API key muestra el mensaje para configurarla (captura
-      `vitral-opensubs.png`). La búsqueda/descarga real **no se pudo probar en
-      vivo** porque requiere una API key de OpenSubtitles que el usuario debe
-      proporcionar; el parseo de respuestas está cubierto por tests
-      (`parses_search_results`, `parses_download_links`).
+      `vitral-opensubs.png`).
+- [x] OpenSubtitles **en vivo** con la API key configurada:
+      búsqueda "Inception" en español devolvió 42 resultados; el diálogo con
+      "long" mostró **25 resultados** con idioma, descargas, release y botón
+      Download (captura `vitral-os-results.png`).
+- [x] Descarga automática: la acción `win.auto-subtitle` (Ctrl+Shift+A) buscó
+      el mejor resultado para `Inception.2010.1080p.mp4`, descargó
+      `Inception.2010.1080p.es.opensubtitles.srt` (111.723 bytes, SubRip UTF-8)
+      y lo cargó con `sub-add` (captura `vitral-live-sub.png`, pista
+      `es.opensubtitles.srt` seleccionada).
+- [x] Parseo cubierto por tests (`parses_search_results`,
+      `parses_download_links`). La API key queda en
+      `~/.config/vitral/settings.json` en texto plano.
 - [x] `cargo test`: 15/15. `cargo build` sin warnings.
 
 ## Historial, sesión, URL y MPRIS

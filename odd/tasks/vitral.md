@@ -49,6 +49,12 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 
 ## Log
 
+- **L15** (OpenSubtitles en vivo, 2026-11-24): con la API key del usuario, el
+  diálogo mostró 25 resultados en español para "long" y 42 para "Inception";
+  `win.auto-subtitle` descargó y cargó
+  `Inception.2010.1080p.es.opensubtitles.srt` (111.723 bytes). Se agregó `-L` a
+  curl porque la API redirige 301. La key queda en
+  `~/.config/vitral/settings.json` (texto plano).
 - **L14** (captura, 2026-11-24): acción `win.screenshot` y verificación del
   archivo `~/Pictures/Vitral/vitral_0001.jpg`. Páginas de preferencias Video y
   Subtitles verificadas por captura; `present_at` permite abrirlas directo.

@@ -75,7 +75,8 @@ cargo clippy --all-targets
 Subtitles → Search OpenSubtitles opens a language-filtered search for the
 current video. Add an API key in Preferences → Subtitles (opensubtitles.com,
 free consumer key). The search auto-fills from the item title and downloads the
-selected subtitle next to the video.
+selected subtitle next to the video, or download the best match directly from
+the subtitles menu / `Ctrl+Shift+A`.
 
 ## Automatic subtitles
 

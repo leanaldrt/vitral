@@ -140,6 +140,21 @@ pub fn parse_download(body: &str) -> Result<String, String> {
     Ok(response.link)
 }
 
+pub fn download_best(
+    api_key: &str,
+    query: &str,
+    language: &str,
+    destination: &Path,
+) -> Result<(String, String), String> {
+    let results = search(api_key, query, language)?;
+    let first = results
+        .first()
+        .ok_or_else(|| "no subtitles found for that language".to_string())?;
+    let link = download_link(api_key, first.file_id)?;
+    download_to(&link, destination)?;
+    Ok((first.release.clone(), first.language.clone()))
+}
+
 pub fn download_to(link: &str, destination: &Path) -> Result<(), String> {
     let output = Command::new("curl")
         .args(["-sS", "--fail", "-L", "-o"])
@@ -160,6 +175,7 @@ fn curl(arguments: &[String]) -> Result<String, String> {
     let output = Command::new("curl")
         .arg("-sS")
         .arg("--fail")
+        .arg("-L")
         .args(arguments)
         .output()
         .map_err(|err| format!("cannot run curl: {err}"))?;
