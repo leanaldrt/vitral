@@ -218,6 +218,7 @@ pub fn present(
         status.set_text("Open a local video first.");
     }
 
+    crate::ui::dismiss::register(&dialog);
     dialog.present(Some(parent));
 }
 

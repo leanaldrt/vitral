@@ -77,6 +77,7 @@ pub fn present(
         });
     }
 
+    crate::ui::dismiss::register(&dialog);
     dialog.present(Some(parent));
 }
 

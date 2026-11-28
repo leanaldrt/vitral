@@ -31,7 +31,6 @@ pub struct PlayerWindow {
     playlist: Rc<RefCell<PlaylistState>>,
     duration: Rc<Cell<f64>>,
     header: adw::HeaderBar,
-    controls: gtk::Box,
     title: adw::WindowTitle,
     stack: gtk::Stack,
     toast: adw::ToastOverlay,
@@ -41,6 +40,7 @@ pub struct PlayerWindow {
     audio_button: gtk::MenuButton,
     video_button: gtk::MenuButton,
     repeat_button: gtk::Button,
+    fullscreen_button: gtk::Button,
     settings: Rc<RefCell<Settings>>,
     last_history: Rc<RefCell<Option<String>>>,
     filter_ui: FilterUi,
@@ -94,8 +94,10 @@ impl PlayerWindow {
             .default_width(1100)
             .default_height(700)
             .build();
+        crate::ui::dismiss::install(&window);
 
         let toolbar = adw::ToolbarView::new();
+        toolbar.set_extend_content_to_top_edge(true);
         let header = adw::HeaderBar::new();
         let title = adw::WindowTitle::new("Vitral", "Video, audio and images");
         header.set_title_widget(Some(&title));
@@ -215,7 +217,6 @@ impl PlayerWindow {
             playlist: playlist.clone(),
             duration: duration.clone(),
             header: header.clone(),
-            controls: controls.widget.clone(),
             title: title.clone(),
             stack: stack.clone(),
             toast: toast.clone(),
@@ -225,6 +226,7 @@ impl PlayerWindow {
             audio_button: controls.audio_button.clone(),
             video_button: controls.video_button.clone(),
             repeat_button: controls.repeat_button.clone(),
+            fullscreen_button: controls.fullscreen_button.clone(),
             settings: settings.clone(),
             last_history: Rc::new(RefCell::new(None)),
             filter_ui: filter_ui.clone(),
@@ -297,7 +299,11 @@ impl PlayerWindow {
 
     pub fn open_path(&self, path: String) {
         self.stack.set_visible_child_name("video");
-        play_file(&self.player, &self.playlist, &path);
+        if std::path::Path::new(&path).is_dir() {
+            play_folder(&self.player, &self.playlist, &path, &self.toast);
+        } else {
+            play_file(&self.player, &self.playlist, &path);
+        }
     }
 
     fn set_accels(&self) {
@@ -357,8 +363,8 @@ impl PlayerWindow {
         {
             let window = window.clone();
             let header = self.header.clone();
-            let controls = self.controls.clone();
-            fullscreen.connect_activate(move |_, _| toggle_fullscreen(&window, &header, &controls));
+            let button = self.fullscreen_button.clone();
+            fullscreen.connect_activate(move |_, _| toggle_fullscreen(&window, &header, &button));
         }
         window.add_action(&fullscreen);
 
@@ -524,6 +530,7 @@ impl PlayerWindow {
                     .license_type(gtk::License::Gpl30)
                     .comments("Video, audio and images in one playlist")
                     .build();
+                crate::ui::dismiss::register(&dialog);
                 dialog.present(Some(&window));
             });
         }
@@ -581,14 +588,20 @@ impl PlayerWindow {
 
     fn connect_keys(&self) {
         let controller = gtk::EventControllerKey::new();
+        // Capture phase: a focused button or scale would otherwise eat Space
+        // before it reaches the window.
+        controller.set_propagation_phase(gtk::PropagationPhase::Capture);
         let window = self.window.clone();
         let header = self.header.clone();
-        let controls = self.controls.clone();
+        let fullscreen_button = self.fullscreen_button.clone();
         let player = self.player.clone();
         let playlist = self.playlist.clone();
         let subtitle_button = self.subtitle_button.clone();
         let audio_button = self.audio_button.clone();
         controller.connect_key_pressed(move |_, key, _code, state| {
+            if crate::ui::dismiss::any_open() || has_editable_focus(&window) {
+                return Propagation::Proceed;
+            }
             let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
             let is_image = {
                 let state = playlist.borrow();
@@ -677,14 +690,12 @@ impl PlayerWindow {
                     Propagation::Stop
                 }
                 gdk::Key::f | gdk::Key::F11 => {
-                    toggle_fullscreen(&window, &header, &controls);
+                    toggle_fullscreen(&window, &header, &fullscreen_button);
                     Propagation::Stop
                 }
                 gdk::Key::Escape => {
                     if window.is_fullscreen() {
-                        window.unfullscreen();
-                        header.set_visible(true);
-                        controls.set_visible(true);
+                        toggle_fullscreen(&window, &header, &fullscreen_button);
                         Propagation::Stop
                     } else {
                         Propagation::Proceed
@@ -719,6 +730,11 @@ impl PlayerWindow {
         let kind = self.kind.clone();
         let audio = self.audio.clone();
         let repeat_button = self.repeat_button.clone();
+        let audio_button = controls.audio_button.clone();
+        let subtitle_button = controls.subtitle_button.clone();
+        let video_button = controls.video_button.clone();
+        let volume = controls.volume.clone();
+        let image_mode = Rc::new(Cell::new(false));
         let last_history = self.last_history.clone();
         let filter_ui = self.filter_ui.clone();
         let mut last_snapshot = Instant::now();
@@ -848,6 +864,19 @@ impl PlayerWindow {
             }
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
+                // Images keep only navigation and fullscreen: no audio, no
+                // subtitles, no play/pause, no video adjustments.
+                let is_image = current_kind == MediaKind::Image;
+                if image_mode.get() != is_image {
+                    image_mode.set(is_image);
+                    let chrome = !is_image;
+                    audio_button.set_visible(chrome);
+                    subtitle_button.set_visible(chrome);
+                    play_button.set_visible(chrome);
+                    video_button.set_visible(chrome);
+                    repeat_button.set_visible(chrome);
+                    volume.set_visible(chrome);
+                }
                 match current_kind {
                     MediaKind::Audio => {
                         stack.set_visible_child_name("audio");
@@ -980,6 +1009,8 @@ struct Controls {
     audio_button: gtk::MenuButton,
     video_button: gtk::MenuButton,
     repeat_button: gtk::Button,
+    fullscreen_button: gtk::Button,
+    volume: gtk::ScaleButton,
 }
 
 #[derive(Clone)]
@@ -1302,6 +1333,8 @@ fn build_controls(
         audio_button,
         video_button,
         repeat_button,
+        fullscreen_button: fullscreen,
+        volume,
     }
 }
 
@@ -1321,7 +1354,7 @@ fn setup_scrub_preview(
 
     let picture = gtk::Picture::new();
     picture.set_content_fit(gtk::ContentFit::Contain);
-    picture.set_size_request(208, 117);
+    picture.set_size_request(160, 90);
     picture.set_can_shrink(true);
     let time = gtk::Label::new(Some("0:00"));
     time.add_css_class("scrub-time");
@@ -1453,7 +1486,7 @@ fn request_thumbnail(
                     "-frames:v",
                     "1",
                     "-vf",
-                    "scale=320:-2",
+                    "scale=160:-2",
                     "-f",
                     "image2pipe",
                     "-vcodec",
@@ -1800,6 +1833,7 @@ fn open_url_dialog(
         }
         open_url(&player, &playlist, url.trim());
     });
+    crate::ui::dismiss::register(&dialog);
     dialog.present(Some(window));
 }
 
@@ -2147,6 +2181,7 @@ fn start_subtitle_job(
                 run_subtitle_pipeline(&window_clone, &player, path.clone(), toast.clone(), true);
             }
         });
+        crate::ui::dismiss::register(&dialog);
         dialog.present(Some(window));
         return;
     }
@@ -2196,6 +2231,14 @@ fn run_subtitle_pipeline(
 
     let (sender, receiver) = mpsc::channel::<SubtitleEvent>();
     let worker_cancel = cancelled.clone();
+    {
+        // Dismissing the progress card (outside click included) also stops
+        // the worker instead of leaving it running in the background.
+        let cancelled = cancelled.clone();
+        dialog.connect_closed(move |_| {
+            cancelled.store(true, Ordering::Relaxed);
+        });
+    }
     std::thread::spawn(move || {
         let send = |event: SubtitleEvent| {
             let _ = sender.send(event);
@@ -2296,19 +2339,48 @@ fn run_subtitle_pipeline(
         }
     });
 
+    crate::ui::dismiss::register(&dialog);
     dialog.present(Some(window));
 }
 
-fn toggle_fullscreen(window: &adw::ApplicationWindow, header: &adw::HeaderBar, controls: &gtk::Box) {
-    if window.is_fullscreen() {
-        window.unfullscreen();
-        header.set_visible(true);
-        controls.set_visible(true);
-    } else {
-        window.fullscreen();
-        header.set_visible(false);
-        controls.set_visible(false);
+fn has_editable_focus(window: &adw::ApplicationWindow) -> bool {
+    let mut widget = gtk::prelude::GtkWindowExt::focus(window);
+    while let Some(current) = widget {
+        if current.is::<gtk::Editable>() {
+            return true;
+        }
+        if current.is::<gtk::Window>() {
+            break;
+        }
+        widget = current.parent();
     }
+    false
+}
+
+fn toggle_fullscreen(
+    window: &adw::ApplicationWindow,
+    header: &adw::HeaderBar,
+    button: &gtk::Button,
+) {
+    let enter = !window.is_fullscreen();
+    if enter {
+        window.fullscreen();
+    } else {
+        window.unfullscreen();
+    }
+    // The controls stay mounted so moving the pointer still reveals the
+    // playback bar; only the header goes away in fullscreen.
+    header.set_visible(!enter);
+    button.set_icon_name(if enter {
+        "view-restore-symbolic"
+    } else {
+        "view-fullscreen-symbolic"
+    });
+    button.set_tooltip_text(Some(if enter {
+        "Exit fullscreen (F11)"
+    } else {
+        "Fullscreen (F11)"
+    }));
 }
 
 fn auto_subtitle(

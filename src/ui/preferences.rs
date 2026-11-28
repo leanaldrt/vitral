@@ -64,6 +64,7 @@ pub fn present_at(
         Page::Subtitles => &subtitles,
     });
 
+    crate::ui::dismiss::register(&dialog);
     dialog.present(Some(parent));
 }
 

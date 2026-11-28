@@ -38,6 +38,7 @@ impl Player {
             ("audio-display", "embedded-first"),
             ("image-display-duration", "inf"),
             ("sub-auto", "fuzzy"),
+            ("sid", "no"),
             ("audio-file-auto", "fuzzy"),
             ("osd-level", "0"),
             ("volume-max", "150"),

@@ -1,7 +1,14 @@
-window,
-.background {
+window {
   background-color: alpha(@window_bg_color, 0.58);
   background-image: linear-gradient(160deg, alpha(@window_bg_color, 0.72), alpha(@window_bg_color, 0.38));
+}
+
+/* GTK gives popovers the .background class; without this the window gradient
+   paints a square behind the rounded card. */
+popover.background,
+.popover.background {
+  background-color: transparent;
+  background-image: none;
 }
 
 .toolbar-view,
@@ -15,19 +22,42 @@ toast-overlay {
 }
 
 headerbar {
-  background-color: alpha(@headerbar_bg_color, 0.32);
-  background-image: linear-gradient(to bottom, alpha(white, 0.06), alpha(white, 0.0));
-  border-bottom: 1px solid alpha(white, 0.09);
+  margin: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid alpha(white, 0.14);
+  background-color: alpha(@headerbar_bg_color, 0.52);
+  background-image: linear-gradient(to bottom, alpha(@headerbar_bg_color, 0.66), alpha(@headerbar_bg_color, 0.30));
+  box-shadow: 0 16px 40px alpha(black, 0.34), inset 0 1px 0 alpha(white, 0.10);
+}
+
+.top-bar,
+.bottom-bar {
+  background: none;
+  background-image: none;
   box-shadow: none;
 }
 
-.popover,
-.dialog,
+popover,
+.popover {
+  background: none;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+
+popover > contents,
 .popover > contents {
+  background-color: alpha(@popover_bg_color, 0.74);
+  background-image: linear-gradient(160deg, alpha(white, 0.06), alpha(white, 0.0));
+  border: 1px solid alpha(white, 0.12);
+  border-radius: 14px;
+  box-shadow: 0 14px 34px alpha(black, 0.32);
+}
+
+.dialog {
   background-color: alpha(@popover_bg_color, 0.82);
   background-image: linear-gradient(160deg, alpha(white, 0.05), alpha(white, 0.0));
   border: 1px solid alpha(white, 0.12);
-  box-shadow: 0 12px 34px alpha(black, 0.35);
 }
 
 .empty-state {
@@ -95,17 +125,24 @@ headerbar {
 }
 
 .scrub-frame {
-  border-radius: 10px;
+  border-radius: 8px;
   background-color: alpha(black, 0.82);
-  box-shadow: 0 10px 28px alpha(black, 0.45);
+  box-shadow: 0 8px 22px alpha(black, 0.40);
 }
 
 .scrub-time {
   background-color: alpha(black, 0.68);
   color: white;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-feature-settings: "tnum";
-  padding: 2px 7px;
-  border-radius: 7px;
-  margin: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  margin: 4px;
+}
+
+/* Playlist rows: real preview, icon as the placeholder. */
+.playlist-thumb {
+  border-radius: 6px;
+  background-color: alpha(white, 0.06);
+  border: 1px solid alpha(white, 0.08);
 }

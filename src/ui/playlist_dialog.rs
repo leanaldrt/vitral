@@ -138,7 +138,43 @@ pub fn present(
         }
     }
 
+    crate::ui::dismiss::register(&dialog);
     dialog.present(Some(parent));
+}
+
+/// Small preview: the real thumbnail when it can be decoded, the type icon
+/// while it loads or when the file has no preview.
+fn thumb(kind: MediaKind, path: &str) -> gtk::Widget {
+    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    frame.set_size_request(56, 32);
+    frame.set_valign(gtk::Align::Center);
+    frame.set_overflow(gtk::Overflow::Hidden);
+    frame.add_css_class("playlist-thumb");
+
+    let stack = gtk::Stack::new();
+    let icon = gtk::Image::from_icon_name(kind_icon(kind));
+    icon.set_pixel_size(16);
+    icon.add_css_class("dim-label");
+    let picture = gtk::Picture::new();
+    picture.set_content_fit(gtk::ContentFit::Cover);
+    stack.add_named(&icon, Some("icon"));
+    stack.add_named(&picture, Some("thumb"));
+    stack.set_visible_child_name("icon");
+    frame.append(&stack);
+
+    let stack_weak = stack.downgrade();
+    let picture_weak = picture.downgrade();
+    crate::ui::thumbs::load(path, kind, move |texture| {
+        let Some(texture) = texture else {
+            return;
+        };
+        let (Some(stack), Some(picture)) = (stack_weak.upgrade(), picture_weak.upgrade()) else {
+            return;
+        };
+        picture.set_paintable(Some(texture));
+        stack.set_visible_child_name("thumb");
+    });
+    frame.upcast()
 }
 
 fn remove_item(player: &Player, state: &Rc<RefCell<PlaylistState>>, index: usize) {
@@ -177,9 +213,7 @@ fn fill_list(
         row_box.set_margin_bottom(8);
         row_box.set_margin_start(10);
         row_box.set_margin_end(10);
-        let icon = gtk::Image::from_icon_name(kind_icon(item.kind));
-        icon.add_css_class("dim-label");
-        row_box.append(&icon);
+        row_box.append(&thumb(item.kind, &item.path));
         let labels = gtk::Box::new(gtk::Orientation::Vertical, 2);
         labels.set_hexpand(true);
         let name = gtk::Label::new(Some(&item.title));
