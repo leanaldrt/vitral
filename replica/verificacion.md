@@ -168,6 +168,51 @@ con FFmpeg y los verifica con `vitral --check-media`.
       contrato de CLI (`--json`, timestamps por palabra). Falta la prueba con el
       peso Ultra real.
 
+## Cambios de UI (2026-11-28)
+
+- [x] Preview de scrubbing reducido a la mitad: 160×90 (antes 320×180) y el
+      fotograma se extrae a 160 px de ancho. Verificado con captura: la tarjeta
+      aparece sobre la barra con el tiempo en una píldora.
+- [x] Barra superior con el mismo vidrio que los controles inferiores: el header
+      flota sobre el video (`extend-content-to-top-edge`), con margen, radio 18,
+      borde y brillo interno. Verificado con captura: el video se ve a través.
+- [x] Popovers sin la caja/sombra cuadrada externa. Causa raíz: la regla global
+      `window, .background` del CSS pintaba el gradiente de la ventana también
+      sobre los popovers (GTK les pone la clase `.background`) y los sheets de
+      diálogo. Ahora el fondo de ventana es solo `window` y los popovers quedan
+      transparentes; la tarjeta redondeada la aporta `popover > contents`.
+      Verificado con el menú principal y el popover de subtítulos: sin rectángulo
+      alrededor.
+- [x] Pantalla completa: los controles ya no se desmontan; al mover el mouse
+      reaparece la barra y el botón de la esquina cambia a “restaurar” (verificado
+      con captura en fullscreen).
+- [x] Miniaturas reales en la playlist: fotograma del video, carátula embebida del
+      audio y la imagen misma; un solo worker de ffmpeg para no lanzar un proceso
+      por fila, caché en memoria y fallback al icono. Verificado con capturas de
+      videos e imágenes.
+- [x] Abrir una carpeta por CLI ahora arma la playlist con su contenido (antes
+      quedaba la carpeta como único ítem). Verificado con `~/Downloads`.
+- [x] Espacio pausa/reanuda. Antes el widget con foco se comía la tecla: el
+      controlador de teclado de la ventana pasó a fase de captura, con guardas
+      para no robar la tecla mientras se escribe en un campo o hay un diálogo
+      abierto. Verificado por MPRIS: `Playing → Paused → Playing`.
+- [x] Click fuera del cartel lo cierra. Los diálogos flotantes se dibujan en una
+      superficie propia sobre el video, así que el observador se instala en el
+      `AdwFloatingSheet` de cada diálogo (y en el `AdwDialogHost` para los clics
+      sobre header/controles). Un clic sobre el área oscurecida equivale a la X;
+      un clic dentro de la tarjeta no cierra. Verificado con Playlist y
+      Preferencias: abrir → clic afuera → cerrado; clic en un switch → sigue
+      abierto y el switch responde.
+- [x] Con una imagen en pantalla la barra muestra solo anterior/siguiente y
+      pantalla completa: audio, subtítulos, play/pausa, volumen, ajustes de video
+      y repetir se ocultan. Verificado con captura de `el-hueson-hero.jpg`.
+- [x] Subtítulos inactivos por defecto aunque el archivo tenga pistas embebidas
+      (`sid=no` como opción de libmpv). Se activan a mano desde el menú de
+      subtítulos, con el transcript generado o con OpenSubtitles. Verificado:
+      con el video que antes mostraba subtítulos, el menú abre con
+      “No subtitles” marcado.
+- `cargo build` sin warnings; `cargo test` 15/15.
+
 ## Paridad con el original
 
 - `python3 replica/scripts/parity.py replica/funciones.csv --markdown`

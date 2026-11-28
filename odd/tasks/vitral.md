@@ -49,6 +49,20 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 
 ## Log
 
+- **L16** (UI, 2026-11-28): preview de scrubbing a 160×90; header flotante con
+  vidrio sobre el video (`extend-content-to-top-edge`); miniaturas en la playlist
+  (ffmpeg en un worker + caché + fallback al icono); abrir una carpeta por CLI
+  arma la playlist; controles que siguen apareciendo al mover el mouse en
+  fullscreen y botón “restaurar”. Segunda pasada: la sombra cuadrada de los
+  popovers era la regla global `.background` pintando el gradiente de ventana
+  sobre ellos (ahora solo `window`); espacio pausa/reanuda (controlador de teclas
+  en fase de captura con guardas); clic fuera del cartel cierra el diálogo
+  (observador en `AdwFloatingSheet` + `AdwDialogHost`, porque la superficie del
+  diálogo está encima del video); con imágenes la barra deja solo anterior,
+  siguiente y pantalla completa; subtítulos apagados por defecto (`sid=no`),
+  se activan a mano, por transcript o por OpenSubtitles. Todo verificado con
+  capturas y con clics sintéticos por `/dev/uinput`.
+
 - **L15** (OpenSubtitles en vivo, 2026-11-24): con la API key del usuario, el
   diálogo mostró 25 resultados en español para "long" y 42 para "Inception";
   `win.auto-subtitle` descargó y cargó

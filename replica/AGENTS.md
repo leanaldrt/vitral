@@ -16,7 +16,7 @@ source "$KIT/bin/activate"
 No instales nada globalmente: usá `"$KIT/bin/rea"`, `"$KIT/bin/ghidra"`,
 `"$KIT/bin/rust-anything"`, `"$KIT/bin/python3"` y `"$KIT/bin/node"`.
 
-**Todo el trabajo del proyecto vive en esta carpeta, nunca dentro del kit.**
+**Todo el trabajo del proyecto vive en esta carpeta.** No escribas en el resto del kit.
 
 ## Orden
 

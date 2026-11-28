@@ -16,7 +16,7 @@ source "$KIT/bin/activate"
 No instales nada globalmente: usá `"$KIT/bin/rea"`, `"$KIT/bin/ghidra"`,
 `"$KIT/bin/rust-anything"`, `"$KIT/bin/python3"` y `"$KIT/bin/node"`.
 
-**Todo el trabajo del proyecto vive en esta carpeta, nunca dentro del kit.**
+**Todo el trabajo del proyecto vive en esta carpeta.** No escribas en el resto del kit.
 
 ## Orden
 
@@ -43,7 +43,17 @@ python3 replica/scripts/imgdiff.py original.png tuversion.png --out diff.png
 python3 replica/scripts/sweep.py . --avoid "<original>" --domains "<dominio>"
 ```
 
+## Registro del pipeline
+
+`replica/PIPELINE.md` documenta las fases 0–7. Al cerrar una fase, actualizalo con
+estado, fecha y evidencia. Antes de cerrar:
+
+```bash
+"$(cat .kit)/bin/pipeline" check .
+```
+
 ## Entrega
 
-Al terminar cada etapa, actualizá `replica/PLAN.md` y `replica/verificacion.md` con
-lo hecho y lo que falta. El siguiente agente tiene que poder seguir sin adivinar.
+Al terminar cada etapa, actualizá `replica/PIPELINE.md`, `replica/PLAN.md` y
+`replica/verificacion.md` con lo hecho y lo que falta. El siguiente agente tiene que
+poder seguir sin adivinar.
