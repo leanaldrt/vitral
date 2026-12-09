@@ -61,6 +61,7 @@ jobs:
       - name: Test
         run: cargo test
       - name: Package portable bundle
+        shell: msys2 {0}
         run: bash scripts/package-windows.sh
       - name: Upload Windows bundle
         uses: actions/upload-artifact@v4
