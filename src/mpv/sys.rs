@@ -83,14 +83,4 @@ extern "C" {
     );
 }
 
-#[link(name = "EGL")]
-extern "C" {
-    pub fn eglGetProcAddress(name: *const c_char) -> *mut c_void;
-}
-
-#[link(name = "GL")]
-extern "C" {
-    pub fn glGetIntegerv(pname: u32, data: *mut c_int);
-}
-
 pub const GL_FRAMEBUFFER_BINDING: u32 = 0x8CA6;

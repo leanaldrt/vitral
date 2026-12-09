@@ -1,6 +1,7 @@
 // MPRIS D-Bus integration (org.mpris.MediaPlayer2).
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#[cfg(unix)]
 use mpris_server::{Metadata, PlaybackStatus, Player, Time};
 use std::sync::mpsc::Sender;
 
@@ -28,6 +29,16 @@ pub struct Snapshot {
     pub volume: f64,
 }
 
+/// Without D-Bus there is no media-key or desktop integration. The returned
+/// sender is accepted and dropped, so the rest of the app is unchanged.
+#[cfg(not(unix))]
+pub fn start(commands: Sender<Command>) -> tokio::sync::mpsc::UnboundedSender<Snapshot> {
+    let _ = commands;
+    let (snapshots, _updates) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
+    snapshots
+}
+
+#[cfg(unix)]
 pub fn start(commands: Sender<Command>) -> tokio::sync::mpsc::UnboundedSender<Snapshot> {
     let (snapshots, mut updates) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
     std::thread::spawn(move || {

@@ -46,13 +46,9 @@ impl VideoArea {
         {
             let render = render.clone();
             area.connect_render(move |area, _context| {
-                let mut fbo: i32 = 0;
-                unsafe {
-                    crate::mpv::sys::glGetIntegerv(
-                        crate::mpv::sys::GL_FRAMEBUFFER_BINDING,
-                        &mut fbo,
-                    );
-                }
+                let fbo = unsafe {
+                    crate::platform::gl::get_integer(crate::mpv::sys::GL_FRAMEBUFFER_BINDING)
+                };
                 if let Some(context) = render.borrow().as_ref() {
                     let scale = area.scale_factor();
                     let width = area.width() * scale;

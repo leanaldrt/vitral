@@ -49,6 +49,19 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 
 ## Log
 
+- **L17** (multiplataforma, 2026-12-09): el usuario pidió una sola aplicación para
+  Linux, Windows y macOS, sin ramas por sistema. Se agregó `src/platform/`
+  (rutas con GLib, `.exe`, locale por libc, cargador GL por SO: EGL en Linux,
+  WGL en Windows, OpenGL.framework en macOS). Se quitaron los `HOME`/`XDG` y el
+  fallback `"."` de settings/session/history/subs/capturas. Parakeet ahora baja
+  el asset correcto por SO (verificado con la API de GitHub: win `.zip`,
+  macOS `cpu-x64` y `metal-arm64`, Linux `cpu-x64`/`arm64`) y extrae con `tar -xf`
+  (bsdtar en Windows). MPRIS queda detrás de `cfg(unix)`. CI en
+  `.github/workflows/ci.yml`: Arch, macOS (brew) y Windows (MSYS2 UCRT64).
+  **No compilado ni probado todavía**: esta máquina no tiene toolchain y no se
+  instaló por decisión del usuario; la verificación real es el CI. Riesgo
+  abierto: que el cargador WGL funcione con el contexto de GTK en Windows, y que
+  `parakeet-cli.exe` esté dentro del zip con ese nombre.
 - **L16** (UI, 2026-11-28): preview de scrubbing a 160×90; header flotante con
   vidrio sobre el video (`extend-content-to-top-edge`); miniaturas en la playlist
   (ffmpeg en un worker + caché + fallback al icono); abrir una carpeta por CLI

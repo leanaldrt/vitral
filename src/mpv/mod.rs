@@ -23,6 +23,7 @@ impl Player {
     pub fn new_with(_gpu_next: bool) -> Result<Self, String> {
         // The embedded render API uses the OpenGL backend; the preference is
         // kept for a future "opengl-next" render path.
+        let screenshots = crate::platform::pictures_dir().to_string_lossy().into_owned();
         Self::with_options(&[
             ("vo", "libmpv"),
             ("osc", "no"),
@@ -43,7 +44,7 @@ impl Player {
             ("osd-level", "0"),
             ("volume-max", "150"),
             ("cursor-autohide", "no"),
-            ("screenshot-directory", "~/Pictures/Vitral"),
+            ("screenshot-directory", screenshots.as_str()),
             ("screenshot-template", "vitral_%n"),
         ])
     }
@@ -332,5 +333,5 @@ impl Drop for RenderContext {
 }
 
 unsafe extern "C" fn get_proc_address(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
-    unsafe { sys::eglGetProcAddress(name) }
+    unsafe { crate::platform::gl::get_proc_address(name) }
 }

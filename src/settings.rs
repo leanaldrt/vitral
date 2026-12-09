@@ -1,4 +1,4 @@
-// Persistent preferences in ~/.config/vitral/settings.json.
+// Persistent preferences in the per-user config folder (see platform::config_dir).
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use serde::{Deserialize, Serialize};
@@ -36,11 +36,7 @@ pub struct Settings {
 }
 
 pub fn path() -> PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("vitral").join("settings.json")
+    crate::platform::config_dir().join("settings.json")
 }
 
 pub fn load() -> Settings {

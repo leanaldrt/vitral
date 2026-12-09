@@ -11,7 +11,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const CLI_URL: &str = "https://github.com/mudler/parakeet.cpp/releases/download/v0.6.1/parakeet-v0.6.1-bin-linux-cpu-x64.tar.gz";
+/// Release asset of parakeet.cpp v0.6.1 for this platform (names checked
+/// against the GitHub release). Windows ships a zip; the others a tar.gz.
+pub fn cli_url() -> String {
+    // Only the CPU builds are wired up; CUDA and Vulkan need extra runtime libraries.
+    let asset = if cfg!(windows) {
+        "parakeet-v0.6.1-bin-win-cpu-x64.zip"
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "parakeet-v0.6.1-bin-macos-metal-arm64.tar.gz"
+        } else {
+            "parakeet-v0.6.1-bin-macos-cpu-x64.tar.gz"
+        }
+    } else if cfg!(target_arch = "aarch64") {
+        "parakeet-v0.6.1-bin-linux-cpu-arm64.tar.gz"
+    } else {
+        "parakeet-v0.6.1-bin-linux-cpu-x64.tar.gz"
+    };
+    format!("https://github.com/mudler/parakeet.cpp/releases/download/v0.6.1/{asset}")
+}
+
 pub const MODEL_URL: &str =
     "https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/main/ultra-q8_0.gguf";
 pub const MODEL_FILE: &str = "ultra-q8_0.gguf";
@@ -23,11 +42,7 @@ pub struct Pack {
 }
 
 pub fn data_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("vitral").join("parakeet")
+    crate::platform::data_dir().join("parakeet")
 }
 
 pub fn pack() -> Pack {
@@ -35,7 +50,7 @@ pub fn pack() -> Pack {
     Pack {
         cli: std::env::var_os("VITRAL_PARAKEET_CLI")
             .map(PathBuf::from)
-            .unwrap_or_else(|| dir.join("parakeet-cli")),
+            .unwrap_or_else(|| dir.join(crate::platform::exe_name("parakeet-cli"))),
         model: std::env::var_os("VITRAL_PARAKEET_MODEL")
             .map(PathBuf::from)
             .unwrap_or_else(|| dir.join(MODEL_FILE)),
@@ -58,11 +73,12 @@ pub fn download_pack(
 
     if !pack.cli.is_file() {
         progress(0.02, "Downloading parakeet-cli");
-        let archive = dir.join("parakeet-cli.tar.gz");
-        download(CLI_URL, &archive, &cancel, 0.02, 0.10, progress)?;
+        let archive = dir.join("parakeet-cli.download");
+        download(&cli_url(), &archive, &cancel, 0.02, 0.10, progress)?;
         progress(0.11, "Extracting parakeet-cli");
-        let status = Command::new("tar")
-            .arg("xzf")
+        // `tar -xf` detects gzip and zip itself (bsdtar on Windows and macOS).
+        let status = Command::new(system_tar())
+            .arg("-xf")
             .arg(&archive)
             .arg("-C")
             .arg(&dir)
@@ -71,7 +87,7 @@ pub fn download_pack(
         if !status.success() {
             return Err("tar failed to extract parakeet-cli".into());
         }
-        let found = find_file(&dir, "parakeet-cli")
+        let found = find_file(&dir, &crate::platform::exe_name("parakeet-cli"))
             .ok_or_else(|| "parakeet-cli not found in the archive".to_string())?;
         if found != pack.cli {
             fs::rename(&found, &pack.cli)
@@ -134,6 +150,20 @@ fn download(
     fs::rename(&partial, destination)
         .map_err(|err| format!("cannot move the download into place: {err}"))?;
     Ok(())
+}
+
+/// On Windows, Git for Windows can put GNU tar first on PATH, and GNU tar
+/// cannot read zip. Use the bsdtar that ships with Windows 10 and later.
+fn system_tar() -> PathBuf {
+    if cfg!(windows) {
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            let bsdtar = PathBuf::from(root).join("System32").join("tar.exe");
+            if bsdtar.is_file() {
+                return bsdtar;
+            }
+        }
+    }
+    PathBuf::from("tar")
 }
 
 fn content_length(url: &str) -> Option<u64> {

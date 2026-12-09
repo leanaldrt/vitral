@@ -1,0 +1,62 @@
+# Build and test Vitral on Linux, Windows and macOS from the same source tree.
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    name: linux (arch)
+    runs-on: ubuntu-latest
+    # Arch matches the package names in README.md. Ubuntu's GTK4 and libadwaita
+    # are older than the gtk4 v4_18 and libadwaita v1_6 features in Cargo.toml.
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: pacman -Syu --noconfirm --needed base-devel rust gtk4 libadwaita mpv
+      - name: Build
+        run: cargo build --release
+      - name: Test
+        run: cargo test
+
+  macos:
+    name: macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: brew install gtk4 libadwaita mpv pkgconf
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release
+      - name: Test
+        run: cargo test
+
+  windows:
+    name: windows (msys2 ucrt64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            base-devel
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-mpv
+      - name: Build
+        run: cargo build --release
+      - name: Test
+        run: cargo test

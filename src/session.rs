@@ -11,11 +11,7 @@ pub struct Session {
 }
 
 pub fn path() -> PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("vitral").join("session.json")
+    crate::platform::config_dir().join("session.json")
 }
 
 pub fn save(items: &[String], current: usize) {

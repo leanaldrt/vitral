@@ -57,13 +57,7 @@ impl PlayerWindow {
             }
         };
         settings::apply_to_player(&player, &settings.borrow());
-        if let Some(pictures) = std::env::var_os("HOME").map(|home| {
-            std::path::PathBuf::from(home)
-                .join("Pictures")
-                .join("Vitral")
-        }) {
-            let _ = std::fs::create_dir_all(pictures);
-        }
+        let _ = std::fs::create_dir_all(crate::platform::pictures_dir());
         let playlist = Rc::new(RefCell::new(PlaylistState::default()));
         let (mpris_commands, mpris_receiver) = mpsc::channel();
         let mpris_updates = mpris::start(mpris_commands);

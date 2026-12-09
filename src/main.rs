@@ -8,18 +8,17 @@ mod media;
 mod mpv;
 mod opensubtitles;
 mod mpris;
+mod platform;
 mod session;
 mod settings;
 mod subs;
 mod ui;
 
-use std::ffi::{c_char, c_int};
-
 fn main() -> glib::ExitCode {
     // libmpv refuses to start unless LC_NUMERIC is "C"; GTK may call
     // setlocale(LC_ALL, "") during init, so pin it in the environment too.
     std::env::set_var("LC_NUMERIC", "C");
-    init_locale();
+    platform::init_locale();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(position) = args.iter().position(|arg| arg == "--check-media") {
@@ -131,18 +130,4 @@ Transcribing with Parakeet Ultra…");
     }
     println!("{}", srt.display());
     glib::ExitCode::SUCCESS
-}
-
-/// libmpv requires `LC_NUMERIC=C`, while GTK wants the user locale for the
-/// rest of the categories. Set the user locale first and then pin LC_NUMERIC.
-fn init_locale() {
-    unsafe extern "C" {
-        fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
-    }
-    const LC_ALL: c_int = 6;
-    const LC_NUMERIC: c_int = 1;
-    unsafe {
-        setlocale(LC_ALL, c"".as_ptr());
-        setlocale(LC_NUMERIC, c"C".as_ptr());
-    }
 }
