@@ -60,3 +60,10 @@ jobs:
         run: cargo build --release
       - name: Test
         run: cargo test
+      - name: Package portable bundle
+        run: bash scripts/package-windows.sh
+      - name: Upload Windows bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitral-windows-x64
+          path: dist/vitral-windows-x64
