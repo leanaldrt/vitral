@@ -18,8 +18,9 @@ restore, URL/yt-dlp opening, MPRIS, automatic subtitles with Parakeet Ultra,
 and OpenSubtitles search with a language filter.
 
 Hovering the seek bar shows a tight frame preview (uses the `ffmpeg` binary).
-The controls float over the video as a glass panel and hide after 2.4 s of
-pointer inactivity; the window and dialogs are translucent.
+The header and the controls float over the video as glass panels and hide after
+2.4 s without mouse, keyboard or touch input; the window and dialogs are
+translucent.
 
 Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
 plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine

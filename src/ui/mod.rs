@@ -1,3 +1,4 @@
+pub mod autohide;
 pub mod dismiss;
 pub mod player_area;
 pub mod history_dialog;

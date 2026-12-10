@@ -11,6 +11,7 @@ use crate::opensubtitles;
 use crate::session;
 use crate::settings::{self, Settings};
 use crate::subs;
+use crate::ui::autohide::AutoHide;
 use crate::ui::player_area::VideoArea;
 use gio::prelude::*;
 use glib::Propagation;
@@ -170,40 +171,13 @@ impl PlayerWindow {
         toolbar.set_content(Some(&toast));
         window.set_content(Some(&toolbar));
 
-        let last_activity = Rc::new(Cell::new(Instant::now()));
-        let pointer_over_controls = Rc::new(Cell::new(false));
-        {
-            let pointer_over = pointer_over_controls.clone();
-            let last_activity_enter = last_activity.clone();
-            let motion = gtk::EventControllerMotion::new();
-            motion.connect_enter(move |_, _x, _y| {
-                pointer_over.set(true);
-                last_activity_enter.set(Instant::now());
-            });
-            let pointer_over = pointer_over_controls.clone();
-            let last_activity_leave = last_activity.clone();
-            motion.connect_leave(move |_| {
-                pointer_over.set(false);
-                last_activity_leave.set(Instant::now());
-            });
-            controls.widget.add_controller(motion);
-        }
-        {
-            let motion = gtk::EventControllerMotion::new();
-            let revealer = controls_revealer.clone();
-            let last_activity = last_activity.clone();
-            let last_position = Rc::new(Cell::new((-1.0_f64, -1.0_f64)));
-            motion.connect_motion(move |_, x, y| {
-                // Some compositors/engines emit repeated motion at the same
-                // coordinates; only real movement keeps the controls alive.
-                if last_position.get() != (x, y) {
-                    last_position.set((x, y));
-                    last_activity.set(Instant::now());
-                    revealer.set_reveal_child(true);
-                }
-            });
-            window.add_controller(motion);
-        }
+        let bars = AutoHide::install(
+            &window,
+            &toolbar,
+            &header,
+            &controls_revealer,
+            &[&open_button, &menu_button, &filter_button],
+        );
 
         let this = Self {
             window: window.clone(),
@@ -229,14 +203,7 @@ impl PlayerWindow {
         this.connect_actions(&empty.open_file, &empty.open_folder);
         this.connect_playback(&controls);
         this.connect_keys();
-        this.start_timer(
-            &controls,
-            mpris_receiver,
-            mpris_updates,
-            controls_revealer,
-            last_activity,
-            pointer_over_controls,
-        );
+        this.start_timer(&controls, mpris_receiver, mpris_updates, bars);
         this.set_accels();
 
         {
@@ -707,9 +674,7 @@ impl PlayerWindow {
         controls: &Controls,
         mpris_receiver: mpsc::Receiver<MprisCommand>,
         mpris_updates: tokio::sync::mpsc::UnboundedSender<MprisSnapshot>,
-        controls_revealer: gtk::Revealer,
-        last_activity: Rc<Cell<Instant>>,
-        pointer_over_controls: Rc<Cell<bool>>,
+        bars: Rc<AutoHide>,
     ) {
         let player = self.player.clone();
         let playlist = self.playlist.clone();
@@ -776,12 +741,9 @@ impl PlayerWindow {
             }
             seek_row.set_visible(length > 0.0);
             let paused = player.get_flag("pause").unwrap_or(false);
-            let idle = last_activity.get().elapsed();
-            if pointer_over_controls.get() {
-                controls_revealer.set_reveal_child(true);
-            } else if idle.as_millis() > 2400 {
-                controls_revealer.set_reveal_child(false);
-            }
+            let over_media = stack.visible_child_name().as_deref() == Some("video")
+                && playlist.borrow().current.is_some();
+            bars.tick(over_media);
             play_button.set_icon_name(if paused {
                 "media-playback-start-symbolic"
             } else {

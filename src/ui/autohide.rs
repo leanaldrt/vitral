@@ -1,0 +1,143 @@
+// Auto-hide for the header and the playback bar: both go away after a short
+// time without input and come back as soon as the user does something.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use gtk::prelude::*;
+use libadwaita as adw;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+const IDLE_HIDE: Duration = Duration::from_millis(2400);
+
+pub struct AutoHide {
+    toolbar: adw::ToolbarView,
+    controls: gtk::Revealer,
+    menus: Vec<gtk::MenuButton>,
+    last_activity: Cell<Instant>,
+    pointer_on_bar: Cell<bool>,
+}
+
+impl AutoHide {
+    /// Watches the window for activity and both bars for a resting pointer.
+    /// `menus` are the header buttons whose open menu must keep the header.
+    pub fn install(
+        window: &adw::ApplicationWindow,
+        toolbar: &adw::ToolbarView,
+        header: &adw::HeaderBar,
+        controls: &gtk::Revealer,
+        menus: &[&gtk::MenuButton],
+    ) -> Rc<Self> {
+        let this = Rc::new(Self {
+            toolbar: toolbar.clone(),
+            controls: controls.clone(),
+            menus: menus.iter().map(|menu| (*menu).clone()).collect(),
+            last_activity: Cell::new(Instant::now()),
+            pointer_on_bar: Cell::new(false),
+        });
+        this.watch_bar(header);
+        this.watch_bar(controls);
+        this.watch_window(window);
+        this
+    }
+
+    /// Periodic check, driven by the playback timer. `over_media` is true while
+    /// the picture of a loaded file is on screen: only then may the header go,
+    /// because elsewhere it is how files are opened and the window is closed.
+    pub fn tick(&self, over_media: bool) {
+        let menu_open = self
+            .menus
+            .iter()
+            .any(|menu| menu.popover().is_some_and(|popover| popover.is_visible()));
+        let held = self.pointer_on_bar.get() || menu_open;
+        let idle = self.last_activity.get().elapsed();
+        if let Some((controls, header)) = bars_after(idle, held, over_media) {
+            self.show(controls, header);
+        }
+    }
+
+    fn wake(&self) {
+        self.last_activity.set(Instant::now());
+        self.show(true, true);
+    }
+
+    fn show(&self, controls: bool, header: bool) {
+        self.controls.set_reveal_child(controls);
+        self.toolbar.set_reveal_top_bars(header);
+    }
+
+    fn watch_bar(self: &Rc<Self>, bar: &impl IsA<gtk::Widget>) {
+        let motion = gtk::EventControllerMotion::new();
+        let this = self.clone();
+        motion.connect_enter(move |_, _, _| {
+            this.pointer_on_bar.set(true);
+            this.last_activity.set(Instant::now());
+        });
+        let this = self.clone();
+        motion.connect_leave(move |_| {
+            this.pointer_on_bar.set(false);
+            this.last_activity.set(Instant::now());
+        });
+        bar.add_controller(motion);
+    }
+
+    fn watch_window(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+        let motion = gtk::EventControllerMotion::new();
+        let this = self.clone();
+        let last_position = Cell::new((-1.0_f64, -1.0_f64));
+        motion.connect_motion(move |_, x, y| {
+            // Some compositors/engines emit repeated motion at the same
+            // coordinates; only real movement keeps the bars alive.
+            if last_position.get() != (x, y) {
+                last_position.set((x, y));
+                this.wake();
+            }
+        });
+        window.add_controller(motion);
+
+        // Clicks, keys, scrolling and touch count as activity too.
+        let input = gtk::EventControllerLegacy::new();
+        input.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let this = self.clone();
+        input.connect_event(move |_, event| {
+            if matches!(
+                event.event_type(),
+                gdk::EventType::ButtonPress
+                    | gdk::EventType::KeyPress
+                    | gdk::EventType::Scroll
+                    | gdk::EventType::TouchBegin
+            ) {
+                this.wake();
+            }
+            glib::Propagation::Proceed
+        });
+        window.add_controller(input);
+    }
+}
+
+/// Visibility of (playback bar, header) after `idle` without input, or `None`
+/// to leave both as they are. `held` means the pointer rests on a bar or a
+/// header menu is open.
+fn bars_after(idle: Duration, held: bool, over_media: bool) -> Option<(bool, bool)> {
+    if held {
+        Some((true, true))
+    } else if idle > IDLE_HIDE {
+        Some((false, !over_media))
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_bars_leave_the_picture_but_keep_the_header_elsewhere() {
+        let idle = IDLE_HIDE + Duration::from_millis(1);
+        assert_eq!(bars_after(idle, false, true), Some((false, false)));
+        assert_eq!(bars_after(idle, false, false), Some((false, true)));
+        assert_eq!(bars_after(idle, true, true), Some((true, true)));
+        assert_eq!(bars_after(IDLE_HIDE, false, true), None);
+    }
+}
