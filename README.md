@@ -26,16 +26,21 @@ Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
 plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine
 parity matrix (67.6 overall). DRM-protected services are out of scope.
 Still pending: chapters, speed, video adjustments, screenshots, playlist drag &
-drop, packaging (AppImage, macOS, Windows). See `replica/verificacion.md`.
+drop, packaging (AppImage, macOS, a Windows installer). See
+`replica/verificacion.md`.
 
 ## Packaging
 
 Linux: AppImage is the target; it must bundle GTK4, libadwaita, libmpv and the
 FFmpeg libraries.
 
-macOS (.app/.dmg) and Windows (.zip/.msi) need native runners and bundling of
-the GTK stack; cross-compiling from Linux is not realistic. Code signing on both
-platforms needs the respective certificates.
+Windows: CI runs `scripts/package-windows.sh` and publishes a portable folder,
+`vitral-windows-x64`. Unzip it and double-click `vitral.exe`; nothing needs to
+be installed. An installer (.msi) is still pending.
+
+macOS (.app/.dmg) needs a native runner and bundling of the GTK stack;
+cross-compiling from Linux is not realistic. Code signing on Windows and macOS
+needs the respective certificates.
 
 ## Build
 

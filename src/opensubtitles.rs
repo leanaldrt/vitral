@@ -3,7 +3,6 @@
 
 use serde::Deserialize;
 use std::path::Path;
-use std::process::Command;
 
 pub const LANGUAGES: &[(&str, &str)] = &[
     ("es", "Spanish"),
@@ -156,7 +155,7 @@ pub fn download_best(
 }
 
 pub fn download_to(link: &str, destination: &Path) -> Result<(), String> {
-    let output = Command::new("curl")
+    let output = crate::platform::command("curl")
         .args(["-sS", "--fail", "-L", "-o"])
         .arg(destination)
         .arg(link)
@@ -172,7 +171,7 @@ pub fn download_to(link: &str, destination: &Path) -> Result<(), String> {
 }
 
 fn curl(arguments: &[String]) -> Result<String, String> {
-    let output = Command::new("curl")
+    let output = crate::platform::command("curl")
         .arg("-sS")
         .arg("--fail")
         .arg("-L")

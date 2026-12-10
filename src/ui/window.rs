@@ -1430,7 +1430,7 @@ fn request_thumbnail(
         let path = path.clone();
         let timestamp = format!("{:.2}", seconds.max(0.0));
         std::thread::spawn(move || {
-            let output = std::process::Command::new("ffmpeg")
+            let output = crate::platform::command("ffmpeg")
                 .args([
                     "-hide_banner",
                     "-loglevel",

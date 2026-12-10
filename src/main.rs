@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Vitral contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// A desktop app, not a console program: Windows must not open a terminal.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod app;
 mod history;
 mod media;
@@ -15,6 +18,8 @@ mod subs;
 mod ui;
 
 fn main() -> glib::ExitCode {
+    platform::attach_parent_console();
+
     // libmpv refuses to start unless LC_NUMERIC is "C"; GTK may call
     // setlocale(LC_ALL, "") during init, so pin it in the environment too.
     std::env::set_var("LC_NUMERIC", "C");

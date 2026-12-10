@@ -6,7 +6,7 @@ use serde::Deserialize;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -77,7 +77,7 @@ pub fn download_pack(
         download(&cli_url(), &archive, &cancel, 0.02, 0.10, progress)?;
         progress(0.11, "Extracting parakeet-cli");
         // `tar -xf` detects gzip and zip itself (bsdtar on Windows and macOS).
-        let status = Command::new(system_tar())
+        let status = crate::platform::command(system_tar())
             .arg("-xf")
             .arg(&archive)
             .arg("-C")
@@ -114,7 +114,7 @@ fn download(
     progress: &dyn Fn(f64, &str),
 ) -> Result<(), String> {
     let partial = destination.with_extension("part");
-    let mut child = Command::new("curl")
+    let mut child = crate::platform::command("curl")
         .args(["-L", "--fail", "--silent", "--show-error", "-o"])
         .arg(&partial)
         .arg(url)
@@ -167,7 +167,7 @@ fn system_tar() -> PathBuf {
 }
 
 fn content_length(url: &str) -> Option<u64> {
-    let output = Command::new("curl")
+    let output = crate::platform::command("curl")
         .args(["-sIL", "--fail"])
         .arg(url)
         .output()
@@ -244,7 +244,7 @@ pub fn transcribe(
     cancel: &AtomicBool,
     progress: &dyn Fn(f64),
 ) -> Result<Vec<Word>, String> {
-    let mut child = Command::new(&pack.cli)
+    let mut child = crate::platform::command(&pack.cli)
         .arg("transcribe")
         .arg("--model")
         .arg(&pack.model)

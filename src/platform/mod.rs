@@ -4,8 +4,9 @@
 
 pub mod gl;
 
-use std::ffi::{c_char, c_int};
+use std::ffi::{c_char, c_int, OsStr};
 use std::path::PathBuf;
+use std::process::Command;
 
 /// Per-user configuration folder for Vitral (settings, session, history).
 /// The base directory comes from GLib, which follows each platform's convention
@@ -32,6 +33,39 @@ pub fn exe_name(name: &str) -> String {
         format!("{name}.exe")
     } else {
         name.to_string()
+    }
+}
+
+/// A `Command` for a helper program (ffmpeg, curl, tar, parakeet-cli). Windows
+/// opens a terminal for each console program started by a windowed app unless
+/// told not to.
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+/// Windows builds use the GUI subsystem, so no terminal opens with the app.
+/// When it is started from one, join it so the command line modes and the
+/// diagnostics are still printed there. Redirected output is left alone.
+pub fn attach_parent_console() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn AttachConsole(process_id: u32) -> i32;
+        }
+        const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+        // Fails when there is no parent terminal, which is the normal case.
+        unsafe {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
     }
 }
 
