@@ -18,7 +18,7 @@ use glib::Propagation;
 use gtk::prelude::*;
 use libadwaita::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -87,8 +87,8 @@ impl PlayerWindow {
             .application(app)
             .title("Vitral")
             .icon_name(crate::app::APP_ID)
-            .default_width(1100)
-            .default_height(700)
+            .default_width(980)
+            .default_height(640)
             .build();
         crate::ui::dismiss::install(&window);
 
@@ -1342,31 +1342,19 @@ fn setup_scrub_preview(
     content.append(&frame);
     popover.set_child(Some(&content));
 
-    let cache: Rc<RefCell<HashMap<(String, i64), gdk::Texture>>> =
-        Rc::new(RefCell::new(HashMap::new()));
-    let pending: Rc<RefCell<HashSet<(String, i64)>>> = Rc::new(RefCell::new(HashSet::new()));
-    let generation = Rc::new(Cell::new(0u64));
+    let scrub = Rc::new(RefCell::new(Scrub::default()));
 
     let motion = gtk::EventControllerMotion::new();
     {
         let popover = popover.clone();
         let picture = picture.clone();
         let time = time.clone();
-        let cache = cache.clone();
-        let pending = pending.clone();
-        let generation = generation.clone();
+        let scrub = scrub.clone();
         let player = player.clone();
         let playlist = playlist.clone();
         let seek = seek.clone();
         motion.connect_motion(move |_, x, _y| {
             let duration = player.get_f64("duration").unwrap_or(0.0);
-            if duration <= 0.0 {
-                popover.popdown();
-                return;
-            }
-            let width = seek.width().max(1) as f64;
-            let fraction = (x / width).clamp(0.0, 1.0);
-            let seconds = duration * fraction;
             let current = {
                 let state = playlist.borrow();
                 state
@@ -1378,69 +1366,80 @@ fn setup_scrub_preview(
                 popover.popdown();
                 return;
             };
-            if kind != MediaKind::Video || path.starts_with("http") {
+            if duration <= 0.0 || kind != MediaKind::Video || path.starts_with("http") {
+                scrub.borrow_mut().wanted = None;
                 popover.popdown();
                 return;
             }
+            let width = seek.width().max(1) as f64;
+            let seconds = duration * (x / width).clamp(0.0, 1.0);
             time.set_text(&format_time(seconds));
             let rect = gdk::Rectangle::new(x as i32, 0, 1, 1);
             popover.set_pointing_to(Some(&rect));
             popover.popup();
 
-            let ticket = generation.get().wrapping_add(1);
-            generation.set(ticket);
-            let generation_after = generation.clone();
-            let popover_after = popover.clone();
-            let picture_after = picture.clone();
-            let cache_after = cache.clone();
-            let pending_after = pending.clone();
-            glib::timeout_add_local_once(Duration::from_millis(110), move || {
-                if generation_after.get() != ticket {
-                    return;
-                }
-                request_thumbnail(
-                    path,
-                    seconds,
-                    &popover_after,
-                    &picture_after,
-                    &cache_after,
-                    &pending_after,
-                );
-            });
+            // Only the newest position is kept: while the pointer moves, each
+            // decode finishes and the next one starts from wherever it is now.
+            scrub.borrow_mut().wanted = Some(Frame { path, seconds });
+            fetch_next(&scrub, &picture);
         });
     }
     {
         let popover = popover.clone();
-        let generation = generation.clone();
+        let scrub = scrub.clone();
         motion.connect_leave(move |_| {
-            generation.set(generation.get().wrapping_add(1));
+            scrub.borrow_mut().wanted = None;
             popover.popdown();
         });
     }
     seek.add_controller(motion);
 }
 
-fn request_thumbnail(
+/// A position under the pointer. Frames are keyed by half a second, so
+/// neighbouring pixels share one decoded picture.
+struct Frame {
     path: String,
     seconds: f64,
-    popover: &gtk::Popover,
-    picture: &gtk::Picture,
-    cache: &Rc<RefCell<HashMap<(String, i64), gdk::Texture>>>,
-    pending: &Rc<RefCell<HashSet<(String, i64)>>>,
-) {
-    let key = (path.clone(), seconds.round() as i64);
-    if let Some(texture) = cache.borrow().get(&key) {
-        picture.set_paintable(Some(texture));
+}
+
+#[derive(Default)]
+struct Scrub {
+    cache: HashMap<(String, i64), gdk::Texture>,
+    wanted: Option<Frame>,
+    busy: bool,
+}
+
+impl Scrub {
+    fn wanted_key(&self) -> Option<(String, i64)> {
+        self.wanted
+            .as_ref()
+            .map(|frame| (frame.path.clone(), (frame.seconds * 2.0).round() as i64))
+    }
+}
+
+/// Shows the wanted frame, decoding it when it is not cached. At most one
+/// ffmpeg runs at a time; when it finishes, the newest wanted frame starts.
+fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture) {
+    let key = {
+        let state = scrub.borrow();
+        if state.busy {
+            return;
+        }
+        match state.wanted_key() {
+            Some(key) => key,
+            None => return,
+        }
+    };
+    if let Some(texture) = scrub.borrow().cache.get(&key).cloned() {
+        picture.set_paintable(Some(&texture));
         return;
     }
-    if pending.borrow().contains(&key) {
-        return;
-    }
-    pending.borrow_mut().insert(key.clone());
+
+    scrub.borrow_mut().busy = true;
     let (sender, receiver) = mpsc::channel::<Option<Vec<u8>>>();
     {
-        let path = path.clone();
-        let timestamp = format!("{:.2}", seconds.max(0.0));
+        let path = key.0.clone();
+        let timestamp = format!("{:.2}", key.1 as f64 / 2.0);
         std::thread::spawn(move || {
             let output = crate::platform::command("ffmpeg")
                 .args([
@@ -1471,39 +1470,36 @@ fn request_thumbnail(
         });
     }
 
+    let scrub = scrub.clone();
     let picture = picture.clone();
-    let popover = popover.clone();
-    let cache = cache.clone();
-    let pending = pending.clone();
-    let mut waited = 0u64;
-    glib::timeout_add_local(Duration::from_millis(60), move || match receiver.try_recv() {
-        Ok(Some(bytes)) => {
-            let data = glib::Bytes::from(&bytes);
-            if let Ok(texture) = gdk::Texture::from_bytes(&data) {
-                if cache.borrow().len() > 180 {
-                    cache.borrow_mut().clear();
+    glib::timeout_add_local(Duration::from_millis(8), move || {
+        let bytes = match receiver.try_recv() {
+            Ok(bytes) => bytes,
+            Err(mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        let texture = bytes.and_then(|bytes| {
+            gdk::Texture::from_bytes(&glib::Bytes::from(&bytes)).ok()
+        });
+        let stale = {
+            let mut state = scrub.borrow_mut();
+            state.busy = false;
+            if let Some(texture) = &texture {
+                if state.cache.len() > 240 {
+                    state.cache.clear();
                 }
-                cache.borrow_mut().insert(key.clone(), texture.clone());
-                picture.set_paintable(Some(&texture));
+                state.cache.insert(key.clone(), texture.clone());
             }
-            pending.borrow_mut().remove(&key);
-            glib::ControlFlow::Break
+            state.wanted_key().as_ref() != Some(&key)
+        };
+        if stale {
+            // The pointer moved on while this frame decoded: fetch the newest.
+            fetch_next(&scrub, &picture);
+        } else if let Some(texture) = texture {
+            picture.set_paintable(Some(&texture));
         }
-        Ok(None) | Err(mpsc::TryRecvError::Disconnected) => {
-            pending.borrow_mut().remove(&key);
-            glib::ControlFlow::Break
-        }
-        Err(mpsc::TryRecvError::Empty) => {
-            waited += 60;
-            if waited > 4000 {
-                pending.borrow_mut().remove(&key);
-                return glib::ControlFlow::Break;
-            }
-            glib::ControlFlow::Continue
-        }
+        glib::ControlFlow::Break
     });
-
-    let _ = popover;
 }
 
 #[allow(deprecated)]

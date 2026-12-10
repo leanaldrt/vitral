@@ -2,6 +2,9 @@
 // data/icons/hicolor/scalable/apps/io.github.vitral.Vitral.svg.
 1 ICON "vitral.ico"
 
+// RT_MANIFEST: per-monitor DPI awareness (see vitral.manifest).
+1 24 "vitral.manifest"
+
 1 VERSIONINFO
 BEGIN
   BLOCK "StringFileInfo"
