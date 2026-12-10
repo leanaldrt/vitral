@@ -177,7 +177,14 @@ impl PlayerWindow {
             &toolbar,
             &header,
             &controls_revealer,
-            &[&open_button, &menu_button, &filter_button],
+            &[
+                &open_button,
+                &menu_button,
+                &filter_button,
+                &controls.audio_button,
+                &controls.subtitle_button,
+                &controls.video_button,
+            ],
         );
 
         let this = Self {

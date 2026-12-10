@@ -20,7 +20,7 @@ pub struct AutoHide {
 
 impl AutoHide {
     /// Watches the window for activity and both bars for a resting pointer.
-    /// `menus` are the header buttons whose open menu must keep the header.
+    /// `menus` are the buttons in either bar whose open menu must keep the bars.
     pub fn install(
         window: &adw::ApplicationWindow,
         toolbar: &adw::ToolbarView,
@@ -36,7 +36,11 @@ impl AutoHide {
             pointer_on_bar: Cell::new(false),
         });
         this.watch_bar(header);
-        this.watch_bar(controls);
+        // The panel and not the revealer around it: the revealer also covers
+        // the panel's margins, where a resting pointer must not hold the bars.
+        if let Some(panel) = controls.child() {
+            this.watch_bar(&panel);
+        }
         this.watch_window(window);
         this
     }
@@ -116,8 +120,8 @@ impl AutoHide {
 }
 
 /// Visibility of (playback bar, header) after `idle` without input, or `None`
-/// to leave both as they are. `held` means the pointer rests on a bar or a
-/// header menu is open.
+/// to leave both as they are. `held` means the pointer rests on a bar or one
+/// of their menus is open.
 fn bars_after(idle: Duration, held: bool, over_media: bool) -> Option<(bool, bool)> {
     if held {
         Some((true, true))
