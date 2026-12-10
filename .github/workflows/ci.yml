@@ -16,8 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install system dependencies
-        # cmake and the Vulkan tools let transcribe.cpp build its GPU backend.
-        run: pacman -Syu --noconfirm --needed base-devel rust gtk4 libadwaita mpv cmake vulkan-headers vulkan-icd-loader shaderc
+        # cmake, the Vulkan tools and SPIRV-Headers let transcribe.cpp build its GPU backend.
+        run: pacman -Syu --noconfirm --needed base-devel rust gtk4 libadwaita mpv cmake vulkan-headers vulkan-icd-loader shaderc spirv-headers
       - name: Build
         run: cargo build --release
       - name: Test
@@ -62,6 +62,7 @@ jobs:
             mingw-w64-ucrt-x86_64-vulkan-headers
             mingw-w64-ucrt-x86_64-vulkan-loader
             mingw-w64-ucrt-x86_64-shaderc
+            mingw-w64-ucrt-x86_64-spirv-headers
       - name: Build
         run: cargo build --release
       - name: Test
