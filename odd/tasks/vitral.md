@@ -31,6 +31,18 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 - **S8** — Paridad con el original en lo imprescindible de `replica/funciones.csv`
   (abrir archivo/carpeta, pistas, subtítulos, capítulos, historial, sesión, MPRIS,
   CLI, preferencias). Sin regresiones de comportamiento.
+- **S9** — Barra superior: *“la barra de arriba cuando dejo el video sin usar se
+  debería esconder también, igual que la de abajo, al menos que mueve mouse o cosas
+  así”* (L18). Acepta: tras 2.4 s sin mouse/teclado/touch sobre un video o imagen
+  cargada se ocultan header y barra, y vuelven con actividad. El header queda en la
+  pantalla vacía, en audio, con el puntero encima o con un menú abierto.
+- **S10** — Reproducción: *“no me está reproduciendo los videos”* (L18). Acepta: el
+  video restaurado de la sesión anterior se ve, igual que el abierto a mano.
+- **S11** — App de Windows: *“me parece que es un ejecutable determinal, no es la
+  aplicación exe original”* (L18). Acepta: `vitral.exe` abre con doble clic, sin
+  consola ni `.bat`, con ícono propio; los programas auxiliares no abren ventanas.
+- **S12** — Entrega: *“cada vez que hagas una prueba, lánzalo para ello poder
+  revisarlo”* (L18).
 
 ## Tasks
 
@@ -46,8 +58,22 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 | T8 | Subtítulos automáticos Parakeet Ultra (pack, extracción, SRT, sub-add) | S7 | inline | hecho, probado con 110M; falta prueba con Ultra real |
 | T9 | URL + yt-dlp, MPRIS, CLI/abrir-con | S8 | inline | hecho: URL, MPRIS, CLI; yt-dlp habilitado |
 | T10 | Verificación: matriz de formatos, paridad, sweep, recorrido real | S1-S8 | inline | parcial: matriz 28/28, APE/DSF/HEIC, paridad 67.6; falta sweep |
+| T11 | Video negro al restaurar la sesión | S10 | inline | implementado; falta probar el build |
+| T12 | Auto-ocultado del header junto con la barra | S9 | inline | implementado; falta probar el build |
+| T13 | App de Windows sin consola ni `.bat`, con ícono | S11 | inline | implementado; falta probar el build |
 
 ## Log
+
+- **L18** (usuario, 2026-12-09, verbatim): “La interfaz está medianamente bien, pero
+  ¿qué pasa? Que la barra de arriba cuando dejo el video sin usar se debería
+  esconder también, igual que la de abajo, al menos que mueve mouse o cosas así. Y
+  lo otro es que no me está reproduciendo los videos y me parece que es un
+  ejecutable determinal, no es la aplicación exe original. Entonces quiero que
+  solucione todo eso y vamos a ver cómo sigue. El proyecto y cada vez que hagas una
+  prueba, lánzalo para ello poder revisarlo.”
+  Causa del video negro (reproducida con una sesión aislada y un video sintético):
+  `restore_session()` cargaba el archivo antes de `present()`, sin contexto de
+  render de mpv todavía. El mismo archivo abierto por línea de comandos se veía.
 
 - **L17** (multiplataforma, 2026-12-09): el usuario pidió una sola aplicación para
   Linux, Windows y macOS, sin ramas por sistema. Se agregó `src/platform/`
