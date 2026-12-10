@@ -296,11 +296,14 @@ pub fn transcribe(
         .arg(&pack.model)
         .arg(wav)
         .arg(&out)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|err| format!("cannot start the transcription engine: {err}"))?;
+    // The engine exits when this end of its stdin closes, which happens when the app
+    // exits for any reason, so the engine never outlives the app (see `exit_with_app`).
+    let _app_end = child.stdin.take();
     let status = supervise(&mut child, cancel, progress)?;
     let text = fs::read_to_string(&out).unwrap_or_default();
     let _ = fs::remove_file(&out);
@@ -392,10 +395,21 @@ fn next_pulse(pulse: f64) -> f64 {
     }
 }
 
+/// The app keeps the write end of this engine's stdin open and never writes to it.
+/// When the app goes away, for any reason, that end closes and this read returns, so
+/// the engine exits too and no orphaned model stays in memory.
+fn exit_with_app() {
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        std::process::exit(1);
+    });
+}
+
 /// Runs the engine for `vitral --transcribe-engine <model> <wav> <out>`: loads the
 /// model, transcribes the WAV and writes the answer to `out`. The app kills this
 /// process on cancel, and a crash here cannot take the window down with it.
 pub fn run_engine(model: &Path, wav: &Path, out: &Path) -> i32 {
+    exit_with_app();
     let result = panic::catch_unwind(AssertUnwindSafe(|| -> Result<Vec<Word>, String> {
         let samples = read_samples(wav)?;
         run_model(model, &samples)
@@ -953,5 +967,42 @@ mod tests {
         );
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(child.try_wait().unwrap().is_some(), "the engine was reaped");
+    }
+
+    /// The engine must not outlive the app: it keeps running while the app holds the
+    /// write end of its stdin, and exits at once when that end closes. The test binary
+    /// runs this test again as the engine stand-in, which waits where a model would load.
+    #[test]
+    fn engine_exits_when_the_app_goes_away() {
+        if std::env::var_os(HELPER_ENV).is_some() {
+            exit_with_app();
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut child = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "subs::tests::engine_exits_when_the_app_goes_away",
+                "--nocapture",
+            ])
+            .env(HELPER_ENV, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let app_end = child.stdin.take();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(child.try_wait().unwrap().is_none(), "the engine stopped early");
+        drop(app_end);
+        let started = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the engine outlived the app"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
