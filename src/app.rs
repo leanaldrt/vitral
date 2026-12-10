@@ -18,8 +18,11 @@ pub fn run() -> glib::ExitCode {
     });
     app.connect_activate(|app| {
         let window = crate::ui::window::PlayerWindow::new(app);
-        window.restore_session();
+        // Present before loading anything: libmpv can only open its video
+        // output once the video area is realized, and a file loaded earlier
+        // plays with a black picture.
         window.present();
+        window.restore_session();
     });
     app.connect_open(|app, files, _hint| {
         let window = crate::ui::window::PlayerWindow::new(app);
