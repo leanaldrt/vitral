@@ -36,7 +36,13 @@ FFmpeg libraries.
 
 Windows: CI runs `scripts/package-windows.sh` and publishes a portable folder,
 `vitral-windows-x64`. Unzip it and double-click `vitral.exe`; nothing needs to
-be installed. An installer (.msi) is still pending.
+be installed to play. Thumbnails and the seek-bar preview also need `ffmpeg` on
+the `PATH`, which the bundle does not include yet. An installer (.msi) is still
+pending.
+
+Because `vitral.exe` opens no terminal, PowerShell does not wait for it. Pipe the
+command line modes (`.\vitral.exe --check-media file.mp4 | Out-String`) to see
+their result in order; batch files wait on their own.
 
 macOS (.app/.dmg) needs a native runner and bundling of the GTK stack;
 cross-compiling from Linux is not realistic. Code signing on Windows and macOS

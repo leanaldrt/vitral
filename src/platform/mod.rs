@@ -53,18 +53,38 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 
 /// Windows builds use the GUI subsystem, so no terminal opens with the app.
 /// When it is started from one, join it so the command line modes and the
-/// diagnostics are still printed there. Redirected output is left alone.
+/// diagnostics are still printed there. Attaching replaces the standard
+/// handles, so output already sent to a file or a pipe is put back.
 pub fn attach_parent_console() {
     #[cfg(windows)]
     {
+        use std::ffi::c_void;
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn AttachConsole(process_id: u32) -> i32;
+            fn GetStdHandle(which: u32) -> *mut c_void;
+            fn SetStdHandle(which: u32, handle: *mut c_void) -> i32;
+            fn GetFileType(handle: *mut c_void) -> u32;
         }
         const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
-        // Fails when there is no parent terminal, which is the normal case.
+        const STD_OUTPUT_HANDLE: u32 = -11_i32 as u32;
+        const STD_ERROR_HANDLE: u32 = -12_i32 as u32;
+        const FILE_TYPE_DISK: u32 = 1;
+        const FILE_TYPE_PIPE: u32 = 3;
+
+        // SAFETY: plain kernel32 calls; the handles are only handed back.
         unsafe {
-            AttachConsole(ATTACH_PARENT_PROCESS);
+            let redirected = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| {
+                let handle = GetStdHandle(which);
+                let kept = matches!(GetFileType(handle), FILE_TYPE_DISK | FILE_TYPE_PIPE);
+                kept.then_some((which, handle))
+            });
+            // Fails when there is no parent terminal, which is the normal case.
+            if AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+                for (which, handle) in redirected.into_iter().flatten() {
+                    SetStdHandle(which, handle);
+                }
+            }
         }
     }
 }
