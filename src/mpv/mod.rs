@@ -83,6 +83,8 @@ impl Player {
     }
 
     fn with_options(options: &[(&str, &str)]) -> Result<Self, String> {
+        // Startup code pins LC_NUMERIC, but GUI initialization can reset it first.
+        crate::platform::pin_numeric_locale();
         unsafe {
             let handle = sys::mpv_create();
             if handle.is_null() {
