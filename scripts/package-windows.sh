@@ -32,5 +32,12 @@ ldd "$DIST/vitral.exe" "$DIST/ffmpeg.exe" "${LOADERS[@]}" \
 grep -q '^"lib' "$DIST"/lib/gdk-pixbuf-2.0/*/loaders.cache \
   || { echo "loaders.cache does not use relative paths" >&2; exit 1; }
 
+# Licenses: ffmpeg's license and build flags are read from the bundled binary, so
+# the notice matches what ships. transcribe.cpp (MIT) needs its notice with the app.
+mkdir -p "$DIST/licenses"
+"$DIST/ffmpeg.exe" -hide_banner -L > "$DIST/licenses/ffmpeg-LICENSE.txt"
+"$DIST/ffmpeg.exe" -hide_banner -buildconf > "$DIST/licenses/ffmpeg-buildconf.txt"
+cp "$ROOT/licenses/THIRD-PARTY.txt" "$ROOT/licenses/transcribe-cpp-MIT.txt" "$DIST/licenses/"
+
 echo "Bundle ready: $DIST"
 ls "$DIST" | head -50

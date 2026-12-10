@@ -18,6 +18,20 @@ mod subs;
 mod ui;
 
 fn main() -> glib::ExitCode {
+    // The subtitle engine runs as its own process, so a cancel can kill it (see
+    // subs::transcribe). It answers before any window or console setup.
+    let raw: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if raw.get(1).and_then(|arg| arg.to_str()) == Some(subs::ENGINE_FLAG) {
+        if let [_, _, model, wav, out] = raw.as_slice() {
+            std::process::exit(subs::run_engine(
+                std::path::Path::new(model),
+                std::path::Path::new(wav),
+                std::path::Path::new(out),
+            ));
+        }
+        std::process::exit(2);
+    }
+
     platform::attach_parent_console();
 
     // libmpv refuses to start unless LC_NUMERIC is "C"; GTK may call
@@ -93,6 +107,10 @@ fn generate_subtitles(media: &str) -> glib::ExitCode {
     use std::sync::atomic::AtomicBool;
     let pack = subs::pack();
     if !subs::pack_ready(&pack) {
+        if let Some(err) = subs::missing_unmanaged_error(&pack) {
+            eprintln!("{err}");
+            return glib::ExitCode::FAILURE;
+        }
         eprintln!(
             "Parakeet model not found.
   model: {}

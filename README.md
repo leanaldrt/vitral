@@ -94,7 +94,8 @@ the subtitles menu / `Ctrl+Shift+A`.
 
 Local-only transcription with **Parakeet Ultra** through **transcribe.cpp**
 (MIT), the engine Hex uses. Audio is extracted with mpv to 16 kHz mono WAV,
-transcribed in-process with word timestamps, grouped into subtitle lines,
+transcribed by a separate engine process with word timestamps (cancelling kills
+it at once), grouped into subtitle lines,
 written next to the video and loaded as an external track. Nothing is uploaded.
 
 The model is downloaded on demand from Hugging Face (about 740 MB, checked with
@@ -113,6 +114,10 @@ Vitral is licensed under the **GNU General Public License v3.0 or later**
 Third-party components keep their own licenses:
 
 - libmpv / mpv — GPL/LGPL; `python-mpv`'s binding informed the FFI shape.
-- `transcribe.cpp` (Rust binding `transcribe-cpp`) — MIT.
+- `transcribe.cpp` (Rust binding `transcribe-cpp`) — MIT; the notice is in
+  `licenses/transcribe-cpp-MIT.txt` and ships with the Windows bundle.
+- `ffmpeg.exe` in the Windows bundle — its license and build flags are written to
+  `ffmpeg-LICENSE.txt` and `ffmpeg-buildconf.txt` when the bundle is built. The
+  summary is in `licenses/THIRD-PARTY.txt`.
 - Parakeet Ultra weights — CC-BY-4.0 (credit Moondream and NVIDIA; the GGUF file
   is a Q8_0 conversion by handy-computer, not a retrained model).

@@ -2127,6 +2127,10 @@ fn start_subtitle_job(
 
     let pack = subs::pack();
     if !subs::pack_ready(&pack) {
+        if let Some(err) = subs::missing_unmanaged_error(&pack) {
+            toast.add_toast(adw::Toast::new(&err));
+            return;
+        }
         let dialog = adw::AlertDialog::builder()
             .heading("Download the Parakeet Ultra pack?")
             .body("Subtitles run locally: nothing is uploaded. The app needs the Parakeet Ultra model (about 740 MB), downloaded once and checked with SHA-256.")

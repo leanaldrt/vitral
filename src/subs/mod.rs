@@ -5,15 +5,16 @@
 use crate::mpv::Player;
 use sha2::{Digest, Sha256};
 use std::any::Any;
+use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use transcribe_cpp::{Backend, CancelToken, Model, ModelOptions, RunOptions, TimestampKind};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, SystemTime};
+use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, TimestampKind};
 
 /// Hex's Parakeet Ultra: Moondream's post-trained Parakeet TDT 0.6B v3
 /// (CC-BY-4.0), converted to GGUF and quantized to Q8_0 by handy-computer.
@@ -36,7 +37,12 @@ pub fn data_dir() -> PathBuf {
 }
 
 pub fn pack() -> Pack {
-    match std::env::var_os("VITRAL_PARAKEET_MODEL") {
+    pack_from_env(std::env::var_os("VITRAL_PARAKEET_MODEL"))
+}
+
+/// An empty VITRAL_PARAKEET_MODEL counts as unset.
+fn pack_from_env(path: Option<OsString>) -> Pack {
+    match path.filter(|path| !path.is_empty()) {
         Some(path) => Pack {
             model: PathBuf::from(path),
             managed: false,
@@ -46,6 +52,18 @@ pub fn pack() -> Pack {
             managed: true,
         },
     }
+}
+
+/// A model path from VITRAL_PARAKEET_MODEL is never downloaded, so a missing one is
+/// reported with this error instead of being offered for download.
+pub fn missing_unmanaged_error(pack: &Pack) -> Option<String> {
+    if pack.managed || pack_ready(pack) {
+        return None;
+    }
+    Some(format!(
+        "the model set in VITRAL_PARAKEET_MODEL does not exist: {}",
+        pack.model.display()
+    ))
 }
 
 pub fn pack_ready(pack: &Pack) -> bool {
@@ -65,11 +83,8 @@ pub fn download_pack(
     let pack = pack();
 
     if !pack_ready(&pack) {
-        if !pack.managed {
-            return Err(format!(
-                "the model set in VITRAL_PARAKEET_MODEL does not exist: {}",
-                pack.model.display()
-            ));
+        if let Some(err) = missing_unmanaged_error(&pack) {
+            return Err(err);
         }
         let partial = pack.model.with_extension("part");
         progress(0.02, "Downloading the Parakeet Ultra model (about 740 MB)");
@@ -78,6 +93,7 @@ pub fn download_pack(
         check_sha256(&partial, MODEL_SHA256)?;
         fs::rename(&partial, &pack.model)
             .map_err(|err| format!("cannot move the download into place: {err}"))?;
+        remember_verified(&pack.model);
     }
 
     progress(1.0, "Parakeet model ready");
@@ -92,6 +108,46 @@ fn check_sha256(path: &Path, expected: &str) -> Result<(), String> {
     }
     let _ = fs::remove_file(path);
     Err("the model failed its SHA-256 check and was removed; run the subtitles again".into())
+}
+
+/// What identifies a model file that passed SHA-256: its path, size and modification time.
+type ModelStamp = (PathBuf, u64, Option<SystemTime>);
+
+/// The last model that passed SHA-256. Hashing ~740 MB takes seconds, so a model whose
+/// stamp still matches is not hashed again.
+static VERIFIED_MODEL: Mutex<Option<ModelStamp>> = Mutex::new(None);
+
+fn verified_model() -> MutexGuard<'static, Option<ModelStamp>> {
+    VERIFIED_MODEL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn model_stamp(path: &Path) -> Result<ModelStamp, String> {
+    let metadata =
+        fs::metadata(path).map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+    Ok((path.to_path_buf(), metadata.len(), metadata.modified().ok()))
+}
+
+/// Checks the managed model before it is loaded. A copy that fails is removed by
+/// `check_sha256`, so the next run downloads it again.
+fn verify_model(path: &Path) -> Result<(), String> {
+    let stamp = model_stamp(path)?;
+    let mut verified = verified_model();
+    if verified.as_ref() == Some(&stamp) {
+        return Ok(());
+    }
+    check_sha256(path, MODEL_SHA256)?;
+    *verified = Some(stamp);
+    Ok(())
+}
+
+/// Records a file that was just verified, so the first run after a download does not
+/// hash it a second time.
+fn remember_verified(path: &Path) {
+    if let Ok(stamp) = model_stamp(path) {
+        *verified_model() = Some(stamp);
+    }
 }
 
 fn file_sha256(path: &Path) -> Result<String, String> {
@@ -216,63 +272,205 @@ pub struct Word {
     pub end: f64,
 }
 
-/// Transcribes a 16 kHz mono WAV in-process and returns its words with their
-/// timings. The engine runs on its own thread, so this one keeps the progress
-/// pulse going and honors the cancel flag even while the model is still loading.
+/// Transcribes a 16 kHz mono WAV and returns its words with their timings. The engine
+/// runs in a child process of this same executable (see `run_engine`), so a cancel
+/// kills it and frees its model even when the load has hung. This call keeps the
+/// progress pulse going and honors the cancel flag while it waits for the engine slot
+/// and while the engine runs.
 pub fn transcribe(
     pack: &Pack,
     wav: &Path,
     cancel: &AtomicBool,
     progress: &dyn Fn(f64),
 ) -> Result<Vec<Word>, String> {
-    let samples = read_samples(wav)?;
-    let token = CancelToken::new();
-    let (sender, receiver) = mpsc::channel::<Result<Vec<Word>, String>>();
-    let model_path = pack.model.clone();
-    let managed = pack.managed;
-    let worker_token = token.clone();
-    std::thread::spawn(move || {
-        let _engine = ENGINE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-            run_model(&model_path, managed, &samples, &worker_token)
-        }));
-        let result = outcome.unwrap_or_else(|payload| {
-            Err(format!(
-                "the transcription engine stopped: {}",
-                panic_message(&*payload)
-            ))
-        });
-        // After a cancel nobody receives the result, and that is fine.
-        let _ = sender.send(result);
-    });
-
-    let mut pulse = 0.0;
-    let words = loop {
-        match receiver.recv_timeout(Duration::from_millis(200)) {
-            Ok(result) => break result?,
-            Err(RecvTimeoutError::Timeout) => {
-                if cancel.load(Ordering::Relaxed) {
-                    token.cancel();
-                    return Err("cancelled".into());
-                }
-                // The engine has no progress channel; report an indeterminate pulse.
-                pulse = if pulse >= 1.0 { 0.0 } else { pulse + 0.02 };
-                progress(pulse);
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err("the transcription thread stopped unexpectedly".into());
-            }
-        }
-    };
+    let _slot = lock_engine(cancel, progress)?;
+    if pack.managed {
+        verify_model(&pack.model)?;
+    }
+    let exe = std::env::current_exe()
+        .map_err(|err| format!("cannot find the app to run the engine: {err}"))?;
+    let out = wav.with_extension("words.txt");
+    let _ = fs::remove_file(&out);
+    let mut child = crate::platform::command(&exe)
+        .arg(ENGINE_FLAG)
+        .arg(&pack.model)
+        .arg(wav)
+        .arg(&out)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("cannot start the transcription engine: {err}"))?;
+    let status = supervise(&mut child, cancel, progress)?;
+    let text = fs::read_to_string(&out).unwrap_or_default();
+    let _ = fs::remove_file(&out);
+    if text.is_empty() {
+        let code = match status.code() {
+            Some(code) => format!("exit code {code}"),
+            None => "no exit code".to_string(),
+        };
+        return Err(format!(
+            "the transcription engine stopped unexpectedly ({code})"
+        ));
+    }
+    let words = decode_engine_output(&text)?;
     if words.is_empty() {
         return Err("no words recognized".into());
     }
     Ok(words)
 }
 
-/// Serializes engine runs. A cancelled run can still be loading its model in the
-/// background; a new run waits for it instead of holding two models at once.
+/// One engine process at a time: a second run waits until the first has finished or
+/// has been killed, so two models are never in memory together.
 static ENGINE_LOCK: Mutex<()> = Mutex::new(());
+
+/// The argument that makes `vitral` run the engine instead of the app (see `run_engine`).
+pub const ENGINE_FLAG: &str = "--transcribe-engine";
+
+/// How often a waiting caller checks the cancel flag and moves the progress bar.
+const ENGINE_POLL: Duration = Duration::from_millis(200);
+
+/// Waits for the engine slot, honoring the cancel flag while it waits.
+fn lock_engine(
+    cancel: &AtomicBool,
+    progress: &dyn Fn(f64),
+) -> Result<MutexGuard<'static, ()>, String> {
+    let mut pulse = 0.0;
+    loop {
+        match ENGINE_LOCK.try_lock() {
+            Ok(slot) => return Ok(slot),
+            Err(TryLockError::Poisoned(poisoned)) => return Ok(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => {}
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        pulse = next_pulse(pulse);
+        progress(pulse);
+        std::thread::sleep(ENGINE_POLL);
+    }
+}
+
+/// Watches the engine process until it exits. A cancel kills it and waits for it, so
+/// when this returns nothing is left running, a hung model load included.
+fn supervise(
+    child: &mut Child,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(f64),
+) -> Result<ExitStatus, String> {
+    let mut pulse = 0.0;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => {}
+            Err(err) => {
+                stop(child);
+                return Err(format!("cannot watch the transcription engine: {err}"));
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            stop(child);
+            return Err("cancelled".into());
+        }
+        pulse = next_pulse(pulse);
+        progress(pulse);
+        std::thread::sleep(ENGINE_POLL);
+    }
+}
+
+fn stop(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The engine has no progress channel, so the bar pulses from 0 to 1 and starts over.
+fn next_pulse(pulse: f64) -> f64 {
+    if pulse >= 1.0 {
+        0.0
+    } else {
+        pulse + 0.02
+    }
+}
+
+/// Runs the engine for `vitral --transcribe-engine <model> <wav> <out>`: loads the
+/// model, transcribes the WAV and writes the answer to `out`. The app kills this
+/// process on cancel, and a crash here cannot take the window down with it.
+pub fn run_engine(model: &Path, wav: &Path, out: &Path) -> i32 {
+    let result = panic::catch_unwind(AssertUnwindSafe(|| -> Result<Vec<Word>, String> {
+        let samples = read_samples(wav)?;
+        run_model(model, &samples)
+    }))
+    .unwrap_or_else(|payload| {
+        Err(format!(
+            "the transcription engine stopped: {}",
+            panic_message(&*payload)
+        ))
+    });
+    match fs::write(out, encode_engine_output(&result)) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+const UNREADABLE_OUTPUT: &str = "the transcription engine returned unreadable output";
+
+/// The engine's answer, one record per line: `ok`, then `start<TAB>end<TAB>word` for
+/// each word; or `error<TAB>message`. Tabs and line breaks in text become spaces.
+fn encode_engine_output(result: &Result<Vec<Word>, String>) -> String {
+    match result {
+        Ok(words) => {
+            let mut output = String::from("ok\n");
+            for word in words {
+                output.push_str(&format!(
+                    "{}\t{}\t{}\n",
+                    word.start,
+                    word.end,
+                    one_line(&word.w)
+                ));
+            }
+            output
+        }
+        Err(message) => format!("error\t{}\n", one_line(message)),
+    }
+}
+
+fn decode_engine_output(text: &str) -> Result<Vec<Word>, String> {
+    let mut lines = text.lines();
+    match lines.next() {
+        Some("ok") => {}
+        Some(first) => {
+            return Err(match first.strip_prefix("error\t") {
+                Some(message) => message.to_string(),
+                None => UNREADABLE_OUTPUT.to_string(),
+            });
+        }
+        None => return Err(UNREADABLE_OUTPUT.to_string()),
+    }
+    let mut words = Vec::new();
+    for line in lines {
+        let mut fields = line.splitn(3, '\t');
+        let (Some(start), Some(end), Some(label)) = (fields.next(), fields.next(), fields.next())
+        else {
+            return Err(UNREADABLE_OUTPUT.to_string());
+        };
+        let (Ok(start), Ok(end)) = (start.parse::<f64>(), end.parse::<f64>()) else {
+            return Err(UNREADABLE_OUTPUT.to_string());
+        };
+        words.push(Word {
+            w: label.to_string(),
+            start,
+            end,
+        });
+    }
+    Ok(words)
+}
+
+/// Keeps one record per line: tabs and line breaks become spaces.
+fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|c| if matches!(c, '\t' | '\r' | '\n') { ' ' } else { c })
+        .collect()
+}
 
 fn panic_message(payload: &(dyn Any + Send)) -> String {
     if let Some(text) = payload.downcast_ref::<&str>() {
@@ -284,24 +482,10 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
     "unknown panic".to_string()
 }
 
-/// Checks the managed model against MODEL_SHA256 right before it is parsed, then
-/// loads it and runs it over `samples`. `Backend::Auto` is what Hex uses by
-/// default: Metal on macOS, Vulkan when a GPU is present, CPU otherwise.
-fn run_model(
-    model_path: &Path,
-    managed: bool,
-    samples: &[f32],
-    token: &CancelToken,
-) -> Result<Vec<Word>, String> {
-    if token.is_cancelled() {
-        return Err("cancelled".into());
-    }
-    if managed {
-        check_sha256(model_path, MODEL_SHA256)?;
-    }
-    if token.is_cancelled() {
-        return Err("cancelled".into());
-    }
+/// Loads the model and transcribes `samples`. `Backend::Auto` is what Hex uses by
+/// default: Metal on macOS, Vulkan when a GPU is present, CPU otherwise. The caller
+/// has already checked the model, and a cancel kills this process instead.
+fn run_model(model_path: &Path, samples: &[f32]) -> Result<Vec<Word>, String> {
     let model = Model::load_with(
         model_path,
         &ModelOptions {
@@ -317,13 +501,9 @@ fn run_model(
         TimestampKind::Word | TimestampKind::Token => TimestampKind::Word,
         _ => return Err("this model does not return word timings".into()),
     };
-    if token.is_cancelled() {
-        return Err("cancelled".into());
-    }
     let mut session = model
         .session()
         .map_err(|err| format!("cannot start the transcription session: {err}"))?;
-    session.set_cancel_token(token);
     let transcript = session
         .run(
             samples,
@@ -332,13 +512,7 @@ fn run_model(
                 ..Default::default()
             },
         )
-        .map_err(|err| {
-            if token.is_cancelled() {
-                "cancelled".to_string()
-            } else {
-                format!("transcription failed: {err}")
-            }
-        })?;
+        .map_err(|err| format!("transcription failed: {err}"))?;
     Ok(transcript
         .words
         .iter()
@@ -605,5 +779,179 @@ mod tests {
         assert_eq!(panic_message(&*text), "engine aborted");
         let owned: Box<dyn Any + Send> = Box::new(String::from("out of memory"));
         assert_eq!(panic_message(&*owned), "out of memory");
+    }
+
+    fn temp_wav(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("vitral-subs-{}-{name}.wav", std::process::id()))
+    }
+
+    fn write_pcm16(name: &str, channels: u16, sample_rate: u32, samples: &[i16]) -> PathBuf {
+        let path = temp_wav(name);
+        let spec = hound::WavSpec {
+            channels,
+            sample_rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        for sample in samples {
+            writer.write_sample(*sample).unwrap();
+        }
+        writer.finalize().unwrap();
+        path
+    }
+
+    #[test]
+    fn reads_16khz_mono_pcm_scaled_to_unit_range() {
+        let path = write_pcm16("mono", 1, 16_000, &[0, 16_384, -32_768]);
+        let samples = read_samples(&path);
+        let _ = fs::remove_file(&path);
+        assert_eq!(samples.unwrap(), vec![0.0, 0.5, -1.0]);
+    }
+
+    #[test]
+    fn mixes_stereo_down_to_mono() {
+        let path = write_pcm16("stereo", 2, 16_000, &[16_384, 0, -16_384, 16_384]);
+        let samples = read_samples(&path);
+        let _ = fs::remove_file(&path);
+        assert_eq!(samples.unwrap(), vec![0.25, 0.0]);
+    }
+
+    #[test]
+    fn rejects_audio_that_is_not_16khz() {
+        let path = write_pcm16("rate", 1, 8_000, &[0, 0]);
+        let err = read_samples(&path).unwrap_err();
+        let _ = fs::remove_file(&path);
+        assert!(err.contains("expected 16 kHz"), "{err}");
+    }
+
+    #[test]
+    fn reads_float_samples_unchanged() {
+        let path = temp_wav("float");
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 16_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        writer.write_sample(0.25f32).unwrap();
+        writer.write_sample(-0.5f32).unwrap();
+        writer.finalize().unwrap();
+        let samples = read_samples(&path);
+        let _ = fs::remove_file(&path);
+        assert_eq!(samples.unwrap(), vec![0.25, -0.5]);
+    }
+
+    #[test]
+    fn rejects_sample_formats_it_does_not_read() {
+        let path = temp_wav("pcm24");
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 16_000,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        writer.write_sample(1i32).unwrap();
+        writer.finalize().unwrap();
+        let err = read_samples(&path).unwrap_err();
+        let _ = fs::remove_file(&path);
+        assert_eq!(err, "unsupported WAV sample format");
+    }
+
+    #[test]
+    fn an_unset_model_path_means_the_managed_copy() {
+        assert!(pack_from_env(None).managed);
+        assert!(pack_from_env(Some(OsString::new())).managed);
+        let custom = pack_from_env(Some(OsString::from("custom/model.gguf")));
+        assert!(!custom.managed);
+        assert_eq!(custom.model, PathBuf::from("custom/model.gguf"));
+    }
+
+    #[test]
+    fn a_missing_custom_model_is_an_error_not_a_download() {
+        let absent = PathBuf::from("no-such-dir/absent.gguf");
+        let custom = Pack {
+            model: absent.clone(),
+            managed: false,
+        };
+        let err = missing_unmanaged_error(&custom).expect("a missing custom model is an error");
+        assert!(err.contains("absent.gguf"), "{err}");
+        let managed = Pack {
+            model: absent,
+            managed: true,
+        };
+        assert!(missing_unmanaged_error(&managed).is_none());
+    }
+
+    #[test]
+    fn engine_output_round_trips_words_and_errors() {
+        let words: Result<Vec<Word>, String> =
+            Ok(vec![word("tab\there", 0.25, 0.75), word("end.", 1.5, 2.0)]);
+        let decoded = decode_engine_output(&encode_engine_output(&words)).unwrap();
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded[0].w, "tab here");
+        assert_eq!((decoded[0].start, decoded[0].end), (0.25, 0.75));
+        assert_eq!(decoded[1].w, "end.");
+        let failed: Result<Vec<Word>, String> = Err("boom\nagain".into());
+        let message = decode_engine_output(&encode_engine_output(&failed)).unwrap_err();
+        assert_eq!(message, "boom again");
+        assert!(decode_engine_output("garbage").is_err());
+    }
+
+    #[test]
+    fn engine_reports_a_missing_recording_in_its_output() {
+        let out = std::env::temp_dir().join(format!("vitral-subs-{}-engine.txt", std::process::id()));
+        let code = run_engine(
+            Path::new("no-such-model.gguf"),
+            &temp_wav("absent"),
+            &out,
+        );
+        let text = fs::read_to_string(&out).unwrap_or_default();
+        let _ = fs::remove_file(&out);
+        assert_eq!(code, 0);
+        let message = decode_engine_output(&text).unwrap_err();
+        assert!(message.contains("cannot read"), "{message}");
+    }
+
+    const HELPER_ENV: &str = "VITRAL_SUBS_TEST_ENGINE";
+
+    /// Starts an engine process and cancels it: it must stop at once and leave nothing
+    /// running. The test binary runs this same test again as the engine stand-in, and
+    /// the stand-in sleeps where a real engine would be loading its model.
+    #[test]
+    fn cancel_stops_the_engine_process() {
+        if std::env::var_os(HELPER_ENV).is_some() {
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut child = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "subs::tests::cancel_stops_the_engine_process",
+                "--nocapture",
+            ])
+            .env(HELPER_ENV, "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let started = std::time::Instant::now();
+        let outcome = supervise(&mut child, &cancel, &|_| {});
+        assert!(
+            matches!(outcome, Err(ref err) if err == "cancelled"),
+            "{outcome:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(child.try_wait().unwrap().is_some(), "the engine was reaped");
     }
 }

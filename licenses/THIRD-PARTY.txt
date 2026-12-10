@@ -1,0 +1,14 @@
+Vitral is free software under the GNU General Public License, version 3 or later.
+Its source code and license are in the project repository.
+
+Bundled third-party components:
+
+- ffmpeg.exe, for seek previews and playlist thumbnails. Its license and build
+  flags are in ffmpeg-LICENSE.txt and ffmpeg-buildconf.txt, read from the bundled
+  binary when this folder was built. Source: https://ffmpeg.org/ and the MSYS2
+  package recipe for mingw-w64-ucrt-x86_64-ffmpeg.
+- transcribe.cpp, linked into vitral.exe under the MIT license (see
+  transcribe-cpp-MIT.txt).
+
+Not bundled: the Parakeet Ultra model weights (CC-BY-4.0; credit Moondream and
+NVIDIA; GGUF file by handy-computer). The app downloads them on first use.
