@@ -34,6 +34,7 @@ pub struct PlayerWindow {
     header: adw::HeaderBar,
     title: adw::WindowTitle,
     stack: gtk::Stack,
+    video_area: gtk::GLArea,
     toast: adw::ToastOverlay,
     kind: Rc<Cell<MediaKind>>,
     audio: AudioPage,
@@ -187,6 +188,7 @@ impl PlayerWindow {
             header: header.clone(),
             title: title.clone(),
             stack: stack.clone(),
+            video_area: video.widget.clone(),
             toast: toast.clone(),
             kind: Rc::new(Cell::new(MediaKind::Video)),
             audio: audio.clone(),
@@ -256,6 +258,9 @@ impl PlayerWindow {
 
     pub fn present(&self) {
         self.window.present();
+        // The stack realizes a page only once it shows it, and libmpv gives up
+        // on the picture of a file loaded before its render context exists.
+        self.video_area.realize();
     }
 
     pub fn open_path(&self, path: String) {
