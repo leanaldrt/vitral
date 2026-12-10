@@ -22,8 +22,9 @@ toast-overlay {
 }
 
 headerbar {
-  margin: 12px 14px;
-  border-radius: 18px;
+  margin: 6px 10px;
+  min-height: 34px;
+  border-radius: 14px;
   border: 1px solid alpha(white, 0.14);
   background-color: alpha(@headerbar_bg_color, 0.52);
   background-image: linear-gradient(to bottom, alpha(@headerbar_bg_color, 0.66), alpha(@headerbar_bg_color, 0.30));
@@ -74,9 +75,9 @@ popover > contents,
 }
 
 .controls {
-  margin: 14px;
-  padding: 12px 16px;
-  border-radius: 18px;
+  margin: 6px 10px;
+  padding: 4px 10px;
+  border-radius: 14px;
   border: 1px solid alpha(white, 0.14);
   background-color: alpha(@headerbar_bg_color, 0.52);
   background-image: linear-gradient(to top, alpha(@headerbar_bg_color, 0.72), alpha(@headerbar_bg_color, 0.34));
@@ -84,7 +85,19 @@ popover > contents,
 }
 
 .controls revealer > box {
-  padding: 4px 0;
+  padding: 0;
+}
+
+/* Compact bars: smaller icon buttons so the header and the controls take less of the picture. */
+headerbar button,
+.controls button {
+  min-height: 26px;
+  min-width: 26px;
+  padding: 2px 6px;
+}
+
+.controls scale {
+  min-height: 18px;
 }
 
 .time-label {

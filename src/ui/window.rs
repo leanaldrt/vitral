@@ -1441,7 +1441,7 @@ fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture) {
         let path = key.0.clone();
         let timestamp = format!("{:.2}", key.1 as f64 / 2.0);
         std::thread::spawn(move || {
-            let output = crate::platform::command("ffmpeg")
+            let output = crate::platform::command(crate::platform::helper_program("ffmpeg"))
                 .args([
                     "-hide_banner",
                     "-loglevel",
@@ -2129,7 +2129,7 @@ fn start_subtitle_job(
     if !subs::pack_ready(&pack) {
         let dialog = adw::AlertDialog::builder()
             .heading("Download the Parakeet Ultra pack?")
-            .body("Subtitles run locally: nothing is uploaded. The app needs parakeet-cli (about 3 MB) and the Ultra model (about 900 MB), downloaded once.")
+            .body("Subtitles run locally: nothing is uploaded. The app needs the Parakeet Ultra model (about 740 MB), downloaded once and checked with SHA-256.")
             .build();
         dialog.add_response("cancel", "Cancel");
         dialog.add_response("download", "Download");

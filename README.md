@@ -36,9 +36,9 @@ FFmpeg libraries.
 
 Windows: CI runs `scripts/package-windows.sh` and publishes a portable folder,
 `vitral-windows-x64`. Unzip it and double-click `vitral.exe`; nothing needs to
-be installed to play. Thumbnails and the seek-bar preview also need `ffmpeg` on
-the `PATH`, which the bundle does not include yet. An installer (.msi) is still
-pending.
+be installed to play. The bundle includes `ffmpeg.exe`, which the playlist
+thumbnails and the seek-bar preview use. On Linux and macOS those two features
+need `ffmpeg` on the `PATH`. An installer (.msi) is still pending.
 
 Because `vitral.exe` opens no terminal, PowerShell does not wait for it. Pipe the
 command line modes (`.\vitral.exe --check-media file.mp4 | Out-String`) to see
@@ -92,12 +92,13 @@ the subtitles menu / `Ctrl+Shift+A`.
 
 ## Automatic subtitles
 
-Local-only transcription with **Parakeet Ultra** (`moondream/parakeet-ultra`,
-CC-BY-4.0) through `parakeet.cpp`'s CLI (MIT). Audio is extracted with mpv to
-16 kHz mono WAV, transcribed with word timestamps, grouped into subtitle lines,
+Local-only transcription with **Parakeet Ultra** through **transcribe.cpp**
+(MIT), the engine Hex uses. Audio is extracted with mpv to 16 kHz mono WAV,
+transcribed in-process with word timestamps, grouped into subtitle lines,
 written next to the video and loaded as an external track. Nothing is uploaded.
 
-Model and CLI are downloaded on demand; they are not part of this repository.
+The model is downloaded on demand from Hugging Face (about 740 MB, checked with
+SHA-256); it is not part of this repository.
 
 ## License and attribution
 
@@ -112,6 +113,6 @@ Vitral is licensed under the **GNU General Public License v3.0 or later**
 Third-party components keep their own licenses:
 
 - libmpv / mpv — GPL/LGPL; `python-mpv`'s binding informed the FFI shape.
-- `parakeet.cpp` — MIT.
-- Moondream Parakeet Ultra weights — CC-BY-4.0 (credit Moondream and NVIDIA;
-  GGUF files are converted copies, not retrained models).
+- `transcribe.cpp` (Rust binding `transcribe-cpp`) — MIT.
+- Parakeet Ultra weights — CC-BY-4.0 (credit Moondream and NVIDIA; the GGUF file
+  is a Q8_0 conversion by handy-computer, not a retrained model).

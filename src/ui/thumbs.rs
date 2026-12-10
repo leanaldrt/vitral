@@ -160,7 +160,7 @@ fn extract(path: &str) -> Option<Vec<u8>> {
     let scale = format!("scale={THUMB_WIDTH}:-2");
     let attempts: [&[&str]; 2] = [&["-ss", "1.5"], &[]];
     for seek in attempts {
-        let mut command = crate::platform::command("ffmpeg");
+        let mut command = crate::platform::command(crate::platform::helper_program("ffmpeg"));
         command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
         command.args(seek);
         command.args(["-i", path, "-frames:v", "1", "-vf", &scale]);

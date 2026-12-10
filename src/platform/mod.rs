@@ -36,7 +36,21 @@ pub fn exe_name(name: &str) -> String {
     }
 }
 
-/// A `Command` for a helper program (ffmpeg, curl, tar, parakeet-cli). Windows
+/// Path of a helper program. Windows builds ship ffmpeg.exe next to vitral.exe,
+/// so that copy is preferred; otherwise the name is looked up on PATH.
+pub fn helper_program(name: &str) -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let bundled = dir.join(exe_name(name));
+            if bundled.is_file() {
+                return bundled;
+            }
+        }
+    }
+    PathBuf::from(exe_name(name))
+}
+
+/// A `Command` for a helper program (ffmpeg, curl). Windows
 /// opens a terminal for each console program started by a windowed app unless
 /// told not to.
 pub fn command(program: impl AsRef<OsStr>) -> Command {

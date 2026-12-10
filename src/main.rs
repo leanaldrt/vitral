@@ -94,11 +94,9 @@ fn generate_subtitles(media: &str) -> glib::ExitCode {
     let pack = subs::pack();
     if !subs::pack_ready(&pack) {
         eprintln!(
-            "Parakeet pack not found.
-  cli:   {}
+            "Parakeet model not found.
   model: {}
-Run the app and download it, or set VITRAL_PARAKEET_CLI and VITRAL_PARAKEET_MODEL.",
-            pack.cli.display(),
+Run the app and download it, or set VITRAL_PARAKEET_MODEL.",
             pack.model.display()
         );
         return glib::ExitCode::FAILURE;

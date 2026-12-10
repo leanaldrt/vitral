@@ -16,7 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install system dependencies
-        run: pacman -Syu --noconfirm --needed base-devel rust gtk4 libadwaita mpv
+        # cmake and the Vulkan tools let transcribe.cpp build its GPU backend.
+        run: pacman -Syu --noconfirm --needed base-devel rust gtk4 libadwaita mpv cmake vulkan-headers vulkan-icd-loader shaderc
       - name: Build
         run: cargo build --release
       - name: Test
@@ -28,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install system dependencies
-        run: brew install gtk4 libadwaita mpv pkgconf
+        run: brew install gtk4 libadwaita mpv pkgconf cmake
       - uses: dtolnay/rust-toolchain@stable
       - name: Build
         run: cargo build --release
@@ -56,6 +57,11 @@ jobs:
             mingw-w64-ucrt-x86_64-gtk4
             mingw-w64-ucrt-x86_64-libadwaita
             mingw-w64-ucrt-x86_64-mpv
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-vulkan-headers
+            mingw-w64-ucrt-x86_64-vulkan-loader
+            mingw-w64-ucrt-x86_64-shaderc
       - name: Build
         run: cargo build --release
       - name: Test
