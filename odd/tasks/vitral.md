@@ -58,11 +58,31 @@ Test runner: `cargo test` + `cargo clippy` + pruebas manuales en `replica/verifi
 | T8 | Subtítulos automáticos Parakeet Ultra (pack, extracción, SRT, sub-add) | S7 | inline | hecho, probado con 110M; falta prueba con Ultra real |
 | T9 | URL + yt-dlp, MPRIS, CLI/abrir-con | S8 | inline | hecho: URL, MPRIS, CLI; yt-dlp habilitado |
 | T10 | Verificación: matriz de formatos, paridad, sweep, recorrido real | S1-S8 | inline | parcial: matriz 28/28, APE/DSF/HEIC, paridad 67.6; falta sweep |
-| T11 | Video negro al restaurar la sesión | S10 | inline | implementado; falta probar el build |
-| T12 | Auto-ocultado del header junto con la barra | S9 | inline | implementado; falta probar el build |
-| T13 | App de Windows sin consola ni `.bat`, con ícono | S11 | inline | implementado; falta probar el build |
+| T11 | Video negro al restaurar la sesión y al abrir desde la ventana vacía | S10 | inline | probado en 2d504bc (`9cdf305`): imagen al restaurar y al abrir a mano |
+| T12 | Auto-ocultado del header junto con la barra | S9 | inline | probado en 2d504bc (`3eadbda`): ocultan con puntero fuera, vuelven al mover |
+| T13 | App de Windows sin consola ni `.bat`, con ícono | S11 | inline | probado en 2d504bc (`2d504bc`): subsystem ventana, ícono, redirección |
 
 ## Log
+
+- **L19** (verificación, 2026-12-09): un verificador independiente encontró tres
+  bloqueos sobre `512ebb3`; se corrigieron en una sola tanda.
+  - S10: abrir a mano desde la ventana vacía dejaba la imagen negra, porque la
+    página de video no estaba realizada y `loadfile` corría sin contexto de
+    render. Reproducido en el exe de `512ebb3` con el botón “Open Files”.
+    `present()` ahora realiza el área de video (`9cdf305`).
+  - S9: las barras no se ocultaban con el puntero junto al borde inferior, porque
+    la zona de retención era el revealer, que incluye el margen del panel. Ahora
+    es el panel, y los menús de la barra cuentan como abiertos (`3eadbda`).
+  - S8: la salida redirigida o por tubería se perdía en `cmd.exe`, porque
+    `AttachConsole` reemplazaba los handles. Reproducido contra el exe de
+    `512ebb3` (0 bytes). Se guardan y reponen, con `tests/windows_redirect.rs`
+    (`2d504bc`).
+  - Auto-ocultado medido en `512ebb3`: con el puntero fuera de la ventana no
+    quedan header ni barra. Las capturas con barras visibles eran con el puntero
+    apoyado en la ventana.
+  - Pendientes que no bloquean (revisión nativa): el paquete de Windows no trae
+    `ffmpeg`; `ls | head` bajo `pipefail` en `package-windows.sh`; sin consola, los
+    errores de arranque no se ven.
 
 - **L18** (usuario, 2026-12-09, verbatim): “La interfaz está medianamente bien, pero
   ¿qué pasa? Que la barra de arriba cuando dejo el video sin usar se debería
