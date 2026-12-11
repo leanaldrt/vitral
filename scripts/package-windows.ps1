@@ -25,6 +25,7 @@ foreach ($candidate in $candidates) {
     if (Test-Path (Join-Path $candidate 'ucrt64\bin\ffmpeg.exe')) { $bash = $tryBash; break }
 }
 if (-not $bash) { $bash = $fallbackBash }
+Write-Host "Using MSYS2 bash: $bash"
 if (-not $bash) {
     throw "MSYS2 bash not found (tried: $($candidates -join ', ')). Install MSYS2 (https://www.msys2.org) or pass -Msys2Root."
 }
