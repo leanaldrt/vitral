@@ -11,7 +11,7 @@ use std::io::Read;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, SystemTime};
 use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, TimestampKind};
@@ -23,6 +23,9 @@ use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, TimestampKind};
 pub const MODEL_URL: &str = "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/85ac09ea12fc4b1112fa76810059364bc6adc9de/parakeet-tdt-0.6b-v3-Q8_0.gguf";
 pub const MODEL_FILE: &str = "parakeet-tdt-0.6b-v3-Q8_0.gguf";
 pub const MODEL_SHA256: &str = "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7";
+/// Byte size of that same pinned artifact in Hex's catalog. A managed copy
+/// with a different size can never pass the hash, so it is replaced up front.
+pub const MODEL_BYTES: u64 = 739_508_576;
 
 #[derive(Clone, Debug)]
 pub struct Pack {
@@ -83,6 +86,15 @@ pub fn download_pack(
     fs::create_dir_all(&dir).map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
     let pack = pack();
 
+    // A managed copy with the wrong size can never pass the pinned hash; remove
+    // it up front so this run downloads a fresh one instead of failing later.
+    if pack.managed {
+        if let Ok(meta) = fs::metadata(&pack.model) {
+            if meta.len() != MODEL_BYTES {
+                let _ = fs::remove_file(&pack.model);
+            }
+        }
+    }
     if !pack_ready(&pack) {
         if let Some(err) = missing_unmanaged_error(&pack) {
             return Err(err);
@@ -91,7 +103,7 @@ pub fn download_pack(
         progress(0.02, "Downloading the Parakeet v3 model (about 740 MB)");
         download(MODEL_URL, &partial, &cancel, 0.02, 0.97, progress)?;
         progress(0.98, "Checking the model");
-        check_sha256(&partial, MODEL_SHA256)?;
+        check_sha256_cancellable(&partial, MODEL_SHA256, Some(&cancel))?;
         fs::rename(&partial, &pack.model)
             .map_err(|err| format!("cannot move the download into place: {err}"))?;
         remember_verified(&pack.model);
@@ -103,12 +115,26 @@ pub fn download_pack(
 
 /// Hashes `path` and compares it with `expected`. A file that does not match is
 /// removed, so the next run downloads a fresh copy instead of retrying the bad one.
+#[cfg(test)]
 fn check_sha256(path: &Path, expected: &str) -> Result<(), String> {
-    if file_sha256(path)? == expected {
-        return Ok(());
+    check_sha256_cancellable(path, expected, None)
+}
+
+/// `check_sha256` that stops between chunks when `cancel` is set. A cancelled
+/// check leaves the file in place: nothing was proven wrong with it.
+fn check_sha256_cancellable(
+    path: &Path,
+    expected: &str,
+    cancel: Option<&AtomicBool>,
+) -> Result<(), String> {
+    match file_sha256_cancellable(path, cancel) {
+        Ok(hash) if hash == expected => Ok(()),
+        Ok(_) => {
+            let _ = fs::remove_file(path);
+            Err("the model failed its SHA-256 check and was removed; run the subtitles again".into())
+        }
+        Err(err) => Err(err),
     }
-    let _ = fs::remove_file(path);
-    Err("the model failed its SHA-256 check and was removed; run the subtitles again".into())
 }
 
 /// What identifies a model file that passed SHA-256: its path, size and modification time.
@@ -132,13 +158,20 @@ fn model_stamp(path: &Path) -> Result<ModelStamp, String> {
 
 /// Checks the managed model before it is loaded. A copy that fails is removed by
 /// `check_sha256`, so the next run downloads it again.
-fn verify_model(path: &Path) -> Result<(), String> {
+fn verify_model(path: &Path, cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
     let stamp = model_stamp(path)?;
+    if stamp.1 != MODEL_BYTES {
+        let _ = fs::remove_file(path);
+        return Err("the model failed its SHA-256 check and was removed; run the subtitles again".into());
+    }
     let mut verified = verified_model();
     if verified.as_ref() == Some(&stamp) {
         return Ok(());
     }
-    check_sha256(path, MODEL_SHA256)?;
+    check_sha256_cancellable(path, MODEL_SHA256, Some(cancel))?;
     *verified = Some(stamp);
     Ok(())
 }
@@ -151,12 +184,22 @@ fn remember_verified(path: &Path) {
     }
 }
 
+#[cfg(test)]
 fn file_sha256(path: &Path) -> Result<String, String> {
+    file_sha256_cancellable(path, None)
+}
+
+/// Streams the file through SHA-256 in 1 MiB chunks (never held whole in
+/// memory), checking the cancel flag between chunks.
+fn file_sha256_cancellable(path: &Path, cancel: Option<&AtomicBool>) -> Result<String, String> {
     let mut file =
         fs::File::open(path).map_err(|err| format!("cannot read {}: {err}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
     loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return Err("cancelled".into());
+        }
         let read = file
             .read(&mut buffer)
             .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
@@ -286,12 +329,14 @@ pub fn transcribe(
 ) -> Result<Vec<Word>, String> {
     let _slot = lock_engine(cancel, progress)?;
     if pack.managed {
-        verify_model(&pack.model)?;
+        verify_model(&pack.model, cancel)?;
     }
     let exe = std::env::current_exe()
         .map_err(|err| format!("cannot find the app to run the engine: {err}"))?;
-    let out = wav.with_extension("words.txt");
-    let _ = fs::remove_file(&out);
+    // The engine writes its answer to a unique temp path, never beside the
+    // user's media: a fixed name there could be pre-created or substituted,
+    // and writing it could clobber an unrelated file with the same name.
+    let out = engine_output_path();
     let mut child = crate::platform::command(&exe)
         .arg(ENGINE_FLAG)
         .arg(&pack.model)
@@ -299,27 +344,78 @@ pub fn transcribe(
         .arg(&out)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| format!("cannot start the transcription engine: {err}"))?;
+    // Drain the engine's stderr on a thread (bounded tail) so a full pipe can
+    // never stall it and its last words reach the error message.
+    let stderr_thread = child
+        .stderr
+        .take()
+        .map(|mut pipe| std::thread::spawn(move || read_stderr_tail(&mut pipe)));
     // The engine exits when this end of its stdin closes, which happens when the app
     // exits for any reason, so the engine never outlives the app (see `exit_with_app`).
     let _app_end = child.stdin.take();
     let status = supervise(&mut child, cancel, progress)?;
+    let stderr_text = stderr_thread
+        .map(|handle| handle.join().unwrap_or_default())
+        .unwrap_or_default();
     let text = fs::read_to_string(&out).unwrap_or_default();
     let _ = fs::remove_file(&out);
-    if text.is_empty() {
-        let code = match status.code() {
-            Some(code) => format!("exit code {code}"),
-            None => "no exit code".to_string(),
-        };
+    engine_result(status.success(), status.code(), &text, &stderr_text)
+}
+
+/// Unique temp path for one engine run's answer file (see `transcribe`).
+fn engine_output_path() -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    std::env::temp_dir().join(format!(
+        "vitral-engine-{}-{}.txt",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+/// Reads the engine's stderr to EOF, keeping only the last 64 KiB.
+fn read_stderr_tail(pipe: &mut impl Read) -> String {
+    const CAP: usize = 64 * 1024;
+    let mut buf: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match pipe.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => {
+                buf.extend_from_slice(&chunk[..read]);
+                if buf.len() > CAP {
+                    buf.drain(..buf.len() - CAP);
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(&buf).trim().to_string()
+}
+
+/// Turns one finished engine run into words or an error. A failed engine's
+/// partial output is never trusted, and whatever it said on stderr is kept.
+fn engine_result(
+    success: bool,
+    code: Option<i32>,
+    text: &str,
+    stderr: &str,
+) -> Result<Vec<Word>, String> {
+    let detail = if stderr.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\nengine said: {}", stderr.trim())
+    };
+    let code_text = code.map_or_else(|| "none".to_string(), |value| value.to_string());
+    if !success || text.is_empty() {
         return Err(format!(
-            "the transcription engine stopped unexpectedly ({code})"
+            "the transcription engine stopped unexpectedly (exit code {code_text}){detail}"
         ));
     }
-    let words = decode_engine_output(&text)?;
+    let words = decode_engine_output(text)?;
     if words.is_empty() {
-        return Err("no words recognized".into());
+        return Err(format!("no words recognized{detail}"));
     }
     Ok(words)
 }
@@ -551,6 +647,10 @@ fn run_model(model_path: &Path, samples: &[f32]) -> Result<Vec<Word>, String> {
 
 /// Reads the extracted WAV as mono f32 samples in [-1, 1]. `extract_wav` writes
 /// 16 kHz audio; other layouts are mixed down or rejected.
+///
+/// The whole file is held in memory (about 0.23 MB per second of audio):
+/// transcribe.cpp takes one slice, and splitting audio at the app level would
+/// risk losing words at the seams. Accepted trade-off (plan E04).
 fn read_samples(wav: &Path) -> Result<Vec<f32>, String> {
     let mut reader = hound::WavReader::open(wav)
         .map_err(|err| format!("cannot read {}: {err}", wav.display()))?;
@@ -982,6 +1082,54 @@ mod tests {
     /// The engine must not outlive the app: it keeps running while the app holds the
     /// write end of its stdin, and exits at once when that end closes. The test binary
     /// runs this test again as the engine stand-in, which waits where a model would load.
+    #[test]
+    fn engine_result_rejects_partial_output_from_a_failed_engine() {
+        let result: Result<Vec<Word>, String> = Ok(vec![Word {
+            w: "hola".into(),
+            start: 0.0,
+            end: 0.5,
+        }]);
+        let text = encode_engine_output(&result);
+        let err = engine_result(false, Some(3), &text, "model exploded\n").unwrap_err();
+        assert!(err.contains("exit code 3"), "{err}");
+        assert!(err.contains("model exploded"), "{err}");
+    }
+
+    #[test]
+    fn engine_result_rejects_empty_output_even_on_success() {
+        let err = engine_result(true, Some(0), "", "").unwrap_err();
+        assert!(err.contains("stopped unexpectedly"), "{err}");
+    }
+
+    #[test]
+    fn engine_result_surfaces_the_engine_error_record() {
+        let failed: Result<Vec<Word>, String> = Err("cannot read /nope.wav".into());
+        let text = encode_engine_output(&failed);
+        let err = engine_result(true, Some(0), &text, "").unwrap_err();
+        assert!(err.contains("cannot read"), "{err}");
+    }
+
+    #[test]
+    fn engine_output_path_is_unique_and_not_beside_the_media() {
+        let wav = temp_wav("outpath");
+        let first = engine_output_path();
+        let second = engine_output_path();
+        assert_ne!(first, second);
+        assert_ne!(first, wav.with_extension("words.txt"));
+        let name = first.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("vitral-engine-"), "{name}");
+    }
+
+    #[test]
+    fn cancelled_hash_check_keeps_the_file() {
+        let path = temp_wav("hashcancel");
+        let cancel = AtomicBool::new(true);
+        let err = check_sha256_cancellable(&path, "00", Some(&cancel)).unwrap_err();
+        assert_eq!(err, "cancelled");
+        assert!(path.is_file());
+        let _ = fs::remove_file(&path);
+    }
+
     #[test]
     fn engine_exits_when_the_app_goes_away() {
         if std::env::var_os(HELPER_ENV).is_some() {
