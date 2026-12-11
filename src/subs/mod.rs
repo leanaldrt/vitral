@@ -184,14 +184,12 @@ fn remember_verified(path: &Path) {
     }
 }
 
-#[cfg(test)]
-fn file_sha256(path: &Path) -> Result<String, String> {
-    file_sha256_cancellable(path, None)
-}
-
 /// Streams the file through SHA-256 in 1 MiB chunks (never held whole in
 /// memory), checking the cancel flag between chunks.
 fn file_sha256_cancellable(path: &Path, cancel: Option<&AtomicBool>) -> Result<String, String> {
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err("cancelled".into());
+    }
     let mut file =
         fs::File::open(path).map_err(|err| format!("cannot read {}: {err}", path.display()))?;
     let mut hasher = Sha256::new();
@@ -1123,6 +1121,7 @@ mod tests {
     #[test]
     fn cancelled_hash_check_keeps_the_file() {
         let path = temp_wav("hashcancel");
+        fs::write(&path, b"model-bytes").unwrap();
         let cancel = AtomicBool::new(true);
         let err = check_sha256_cancellable(&path, "00", Some(&cancel)).unwrap_err();
         assert_eq!(err, "cancelled");
