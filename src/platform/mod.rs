@@ -132,6 +132,26 @@ pub fn init_locale() {
 /// it once, but library initialization that runs later (GTK, most likely) can
 /// reset the locale, and on Windows the LC_NUMERIC environment variable does
 /// not prevent that. Call this right before creating a libmpv handle.
+/// Points GSettings at the schemas bundled inside the macOS app bundle
+/// (`Contents/Resources/share/glib-2.0/schemas`, exe in `Contents/MacOS`).
+/// No-op on other systems, when the environment already sets the directory,
+/// or when the bundled directory is absent (dev builds use system schemas).
+pub fn init_bundled_resources() {
+    #[cfg(target_os = "macos")]
+    {
+        if std::env::var_os("GSETTINGS_SCHEMA_DIR").is_none() {
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(mac_os_dir) = exe.parent() {
+                    let schemas = mac_os_dir.join("../Resources/share/glib-2.0/schemas");
+                    if schemas.is_dir() {
+                        std::env::set_var("GSETTINGS_SCHEMA_DIR", schemas);
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn pin_numeric_locale() {
     unsafe {
         setlocale(LC_NUMERIC, c"C".as_ptr());

@@ -1,0 +1,25 @@
+# Regenerates Cargo.lock in CI (no local Rust toolchain on the dev machine)
+# and publishes it as the Cargo-lock artifact. Maintainer downloads the
+# artifact and commits the lockfile; builds do not use --locked until then.
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: gen-lock
+
+on:
+  workflow_dispatch:
+
+jobs:
+  lock:
+    name: generate Cargo.lock
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: pacman -Syu --noconfirm --needed rust
+      - name: Generate lockfile
+        run: cargo generate-lockfile
+      - name: Upload lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cargo-lock
+          path: Cargo.lock

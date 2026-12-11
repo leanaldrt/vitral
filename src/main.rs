@@ -38,6 +38,7 @@ fn main() -> glib::ExitCode {
     // setlocale(LC_ALL, "") during init, so pin it in the environment too.
     std::env::set_var("LC_NUMERIC", "C");
     platform::init_locale();
+    platform::init_bundled_resources();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(position) = args.iter().position(|arg| arg == "--check-media") {

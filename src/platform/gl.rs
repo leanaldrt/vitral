@@ -110,3 +110,8 @@ mod imp {
         unsafe { glGetIntegerv(pname, data) }
     }
 }
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+mod imp {
+    compile_error!("Vitral supports Linux, Windows and macOS only");
+}
