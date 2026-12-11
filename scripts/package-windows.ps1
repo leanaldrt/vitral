@@ -5,12 +5,20 @@
 # First run `cargo build --release` in the MSYS2 UCRT64 shell (as in CI).
 # SPDX-License-Identifier: GPL-3.0-or-later
 [CmdletBinding()]
-param([string]$Msys2Root = 'C:\msys64')
+param([string]$Msys2Root = '')
 
 $ErrorActionPreference = 'Stop'
-$bash = Join-Path $Msys2Root 'usr\bin\bash.exe'
-if (-not (Test-Path $bash)) {
-    throw "MSYS2 bash not found at $bash. Install MSYS2 (https://www.msys2.org) or pass -Msys2Root."
+$candidates = @()
+if ($Msys2Root) { $candidates += $Msys2Root }
+if ($env:MSYS2_ROOT) { $candidates += $env:MSYS2_ROOT }
+$candidates += @('C:\msys64', 'D:\a\msys64')
+$bash = $null
+foreach ($candidate in $candidates) {
+    $tryBash = Join-Path $candidate 'usr\bin\bash.exe'
+    if (Test-Path $tryBash) { $bash = $tryBash; break }
+}
+if (-not $bash) {
+    throw "MSYS2 bash not found (tried: $($candidates -join ', ')). Install MSYS2 (https://www.msys2.org) or pass -Msys2Root."
 }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not (Test-Path (Join-Path $root 'target\release\vitral.exe'))) {
