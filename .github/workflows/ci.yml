@@ -19,9 +19,9 @@ jobs:
         # cmake, the Vulkan tools and SPIRV-Headers let transcribe.cpp build its GPU backend.
         run: pacman -Syu --noconfirm --needed base-devel rust gtk4 libadwaita mpv cmake vulkan-headers vulkan-icd-loader shaderc spirv-headers ffmpeg curl
       - name: Build
-        run: cargo build --release
+        run: cargo build --release --locked
       - name: Test
-        run: cargo test
+        run: cargo test --locked
       - name: Package AppImage
         run: bash scripts/package-linux.sh
       - name: Upload AppImage
@@ -39,9 +39,9 @@ jobs:
         run: brew install gtk4 libadwaita mpv pkgconf cmake ffmpeg
       - uses: dtolnay/rust-toolchain@stable
       - name: Build
-        run: cargo build --release
+        run: cargo build --release --locked
       - name: Test
-        run: cargo test
+        run: cargo test --locked
       - name: Package app bundle
         run: bash scripts/package-macos.sh
       - name: Upload macOS bundle
@@ -79,9 +79,9 @@ jobs:
             mingw-w64-ucrt-x86_64-shaderc
             mingw-w64-ucrt-x86_64-spirv-headers
       - name: Build
-        run: cargo build --release
+        run: cargo build --release --locked
       - name: Test
-        run: cargo test
+        run: cargo test --locked
       - name: Package portable bundle
         shell: msys2 {0}
         run: bash scripts/package-windows.sh
