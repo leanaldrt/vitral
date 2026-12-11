@@ -1,6 +1,6 @@
 # Vitral
 
-A GTK4 media player for Linux that plays **video, audio and images** with one
+A GTK4 media player for Linux, Windows and macOS that plays **video, audio and images** with one
 engine (libmpv) and one folder playlist. Open any file inside a folder and the
 rest of the playable siblings become the playlist, filtered by media type:
 Video, Audio and Images, each switchable.
@@ -14,7 +14,8 @@ Working end to end: embedded playback (video, audio, images), seek, volume,
 play/pause, previous/next, fullscreen, track selection, repeat modes, a
 filtered playlist dialog with search/remove/clear, a preferences dialog with
 live video adjustments, subtitle styling and sync, playback history, session
-restore, URL/yt-dlp opening, MPRIS, automatic subtitles with Parakeet v3,
+restore, URL/yt-dlp opening, MPRIS (Linux; stubbed elsewhere), automatic
+subtitles with Parakeet v3,
 and OpenSubtitles search with a language filter.
 
 Hovering the seek bar shows a tight frame preview (uses the `ffmpeg` binary).
@@ -24,29 +25,32 @@ translucent.
 
 Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
 plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine
-parity matrix (67.6 overall). DRM-protected services are out of scope.
+parity matrix (77.8 overall). DRM-protected services are out of scope.
 Still pending: chapters, speed, video adjustments, screenshots, playlist drag &
-drop, packaging (AppImage, macOS, a Windows installer). See
+drop, and installers/code signing (.msi, .dmg). See
 `replica/verificacion.md`.
 
 ## Packaging
 
-Linux: AppImage is the target; it must bundle GTK4, libadwaita, libmpv and the
-FFmpeg libraries.
+Linux: CI builds `vitral-x86_64.AppImage` with GTK4, libadwaita, libmpv,
+ffmpeg and curl bundled (`scripts/package-linux.sh`). Download it,
+`chmod +x` it and run it; nothing needs to be installed.
 
-Windows: CI runs `scripts/package-windows.sh` and publishes a portable folder,
+Windows: CI runs `scripts/package-windows.ps1` (which drives
+`scripts/package-windows.sh` inside MSYS2) and publishes a portable folder,
 `vitral-windows-x64`. Unzip it and double-click `vitral.exe`; nothing needs to
-be installed to play. The bundle includes `ffmpeg.exe`, which the playlist
-thumbnails and the seek-bar preview use. On Linux and macOS those two features
-need `ffmpeg` on the `PATH`. An installer (.msi) is still pending.
+be installed to play. The bundle includes `ffmpeg.exe` (playlist thumbnails
+and seek-bar preview) and `curl.exe` (model download and OpenSubtitles).
+An installer (.msi) is still pending.
 
 Because `vitral.exe` opens no terminal, PowerShell does not wait for it. Pipe the
 command line modes (`.\vitral.exe --check-media file.mp4 | Out-String`) to see
 their result in order; batch files wait on their own.
 
-macOS (.app/.dmg) needs a native runner and bundling of the GTK stack;
-cross-compiling from Linux is not realistic. Code signing on Windows and macOS
-needs the respective certificates.
+macOS: CI builds the `Vitral.app` bundle (published zipped as `vitral-macos`)
+with its dylibs, ffmpeg and curl inside (`scripts/package-macos.sh`). It is
+not sandboxed, notarized or signed. A .dmg installer, a Windows installer and
+code signing on both systems are still pending and need certificates.
 
 ## Build
 
@@ -65,10 +69,19 @@ Run it:
 
 or open files from the window.
 
+Windows: MSYS2 UCRT64 is the supported toolchain. Install MSYS2, then in
+its UCRT64 shell install the packages listed under the windows job in
+`.github/workflows/ci.yml` and run `cargo build --release`. From
+PowerShell, `.\scripts\package-windows.ps1` builds the portable bundle.
+
+macOS: install the Homebrew packages from the CI macos job, then
+`cargo build --release` builds the binary and
+`bash scripts/package-macos.sh` turns it into the .app bundle.
+
 ## Tests
 
 ```sh
-cargo test
+cargo test --locked
 cargo clippy --all-targets
 ```
 

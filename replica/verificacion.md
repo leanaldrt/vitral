@@ -216,7 +216,7 @@ con FFmpeg y los verifica con `vitral --check-media`.
 ## Paridad con el original
 
 - `python3 replica/scripts/parity.py replica/funciones.csv --markdown`
-  → **57.4 / 100**, **18/18 imprescindibles** hechas.
+  → **77.8 / 100**, **18/18 imprescindibles** hechas (recalculado 2026-12-11 con `python replica/scripts/parity.py replica/funciones.csv --markdown`).
 - Ver `replica/parecido.md` para el detalle por zona y lo que falta.
 
 ## Marca
@@ -227,14 +227,19 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - [ ] `sweep` de marca sobre capturas — pendiente de la etapa de empaquetado.
 - Licencia GPL-3.0-or-later incluida; crédito al original en README.
 
+## CI tri-OS y paquetes nativos (2026-12-11)
+
+- Build y tests con `--locked` verdes en Linux (Arch), macOS y Windows (MSYS2 UCRT64): runs 48767177764, 48877507864 y, para Linux/macOS con smoke, 48883460029 y 48894475484. Total de tests en el run 48838718201: 34 passed / 1 failed; el fallo era un test nuevo mal armado (archivo no creado), corregido en `499d7a5` y verde desde el run siguiente.
+- Artefactos por push (run 48877507864): `vitral-windows-x64` (104,5 MB, con ffmpeg.exe y curl.exe), `vitral-linux-x86_64-appimage` (107,5 MB) y `vitral-macos` (38,3 MB, el `.app` zippeado con sus dylibs adentro).
+- Smoke dentro del paquete: el AppImage y la `.app` ejecutan `--check-media` en sus runners de CI (verdes en 48883460029 y 48894475484); en la `.app` se aserta además que no queden referencias a Homebrew en binarios ni dylibs. El bundle de Windows se probó vía el script bash de MSYS2 (verde en 48877507864); la vía PowerShell (`scripts/package-windows.ps1`, hoy el paso de CI) falló dos veces eligiendo la raíz MSYS2 de stock en vez de la de `setup-msys2`, y quedó corregida pasando el output oficial `msys2-location` (`c4d7ec7`). Esa corrección no pudo verificarse en CI: los runs 48897573503 y su rerun no arrancaron ningún job por límite de facturación de la cuenta de GitHub Actions ("The job was not started because recent account payments have failed"). Pendiente: rerun al restablecer el billing.
+- Modelo de subtítulos vigente: Parakeet TDT 0.6B v3 oficial (el default de Hex), fijado por SHA-256 en `src/subs/mod.rs`; reemplaza al Ultra de las secciones históricas de este documento. Detalle: `odd/tasks/vitral-native-error-resolution.md`.
+- Recorrido principal en local: verificado históricamente en Linux (matriz de 28 formatos, secciones anteriores). En esta oleada, la evidencia nueva es de CI (build/test/smoke en runners limpios); el smoke en una Mac y un Windows físicos sin toolchain del proyecto sigue pendiente.
+
 ## Pendiente / incógnitas
 
 - Drag & drop dentro de la playlist y agregar carpeta sin reemplazar.
 - Capítulos, velocidad, ajustes de video, capturas y miniaturas.
-- Empaquetado: AppImage para Linux (verificable acá) y CI nativo para macOS
-  (.app/.dmg) y Windows (.zip/.msi). No se puede compilar GTK/libadwaita/libmpv
-  para esas plataformas desde este Linux; requiere runners nativos y firma.
-- Prueba de Ultra con GPU (CUDA/Vulkan) — no disponible en este equipo.
-- El preview de scrubbing usa el binario `ffmpeg`; si falta, la barra sigue
-  funcionando pero sin miniatura. Para AppImage hay que empaquetarlo.
+- Empaquetado nativo por CI: hecho (AppImage, `.app` macOS zippeada y carpeta Windows; ver § CI tri-OS). Pendiente: instaladores `.msi`/`.dmg`, firma de código y notarización (requieren certificados), la prueba en CI del wrapper PowerShell de Windows (bloqueada por billing de Actions, ver arriba) y el smoke en máquinas físicas limpias.
+- Prueba del modelo v3 con GPU dedicada (Vulkan/Metal) en hardware real — no disponible en este equipo; en CI el backend se compila pero no se ejercita con GPU real.
+- El preview de scrubbing y las miniaturas usan el binario `ffmpeg`, hoy incluido en los tres paquetes (Windows, AppImage y `.app`); sin él, la barra sigue funcionando pero sin miniatura.
 - yt-dlp contra YouTube (depende de cambios del sitio).

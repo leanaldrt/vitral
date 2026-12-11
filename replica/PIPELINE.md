@@ -6,7 +6,7 @@
 > mínima; las observaciones de la auditoría quedan en `Notas`. F5–F7 quedan
 > incompletas a propósito.
 >
-> Verificación: `./bin/pipeline check "projects/Clon de Cine"`.
+> Verificación actual: runs de CI en `leanaldrt/vitral` (ver `replica/verificacion.md` § CI tri-OS) y `parity.py`. El `./bin/pipeline check` del kit no aplica en este clon: no hay `.kit` ni `bin/` en el repo (la ruta del kit registrada era de la máquina Linux original).
 
 Proyecto: Vitral (Clon de Cine)
 Kit: /home/cachyos-boot/Projects/kit_craft_anything
@@ -66,9 +66,10 @@ Inicio: 2026-11-21
 - imgdiff.py: no hay comparaciones guardadas en `replica/comparaciones/`
 - sweep.py: pendiente según `replica/verificacion.md`
 - Prueba real: sí; recorrido principal y matriz de 28 formatos documentados
-- verificacion.md: sí, pero con cifras desincronizadas (57,4 en el texto, 67,6 en el README)
+- verificacion.md: sincronizado el 2026-12-11 (paridad 77,8 en verificacion.md, README y este registro, recalculada con `parity.py`)
 - Límites: sin capturas del clon, sin `imgdiff`, sweep pendiente, HDR/hwdec no verificados
 - Notas: la auditoría 2026-11-25 marcó esta fase como parcial. La verificación funcional es fuerte; falta la evidencia visual y el candado de marca.
+- Actualización 2026-12-11: build+tests `--locked` y paquetes verdes en CI tri-OS (runs 48877507864, 48883460029 y 48894475484, estos dos con smoke dentro del AppImage y de la `.app` en Linux/macOS). La fase sigue en curso porque la evidencia visual (`imgdiff`/capturas del clon y `sweep` de marca) continúa pendiente.
 
 ## Fase 6 · CLI nativo (opcional)
 
@@ -89,5 +90,6 @@ Inicio: 2026-11-21
 - Fecha: 2026-11-24
 - Informe de cierre: parcial, ver `replica/verificacion.md`
 - Publicación: no
-- Pendientes: sweep de marca, `imgdiff`/capturas del clon, empaquetado, sincronizar cifras de paridad
+- Pendientes: sweep de marca, `imgdiff`/capturas del clon, firma/instaladores (certificados), prueba en CI del wrapper PowerShell de empaquetado Windows (bloqueada por billing de GitHub Actions: run 48897573503 sin jobs arrancados) y smoke en máquinas físicas limpias
 - Notas: no hay cierre formal; el proyecto quedó con pendientes documentados.
+- Actualización 2026-12-11: empaquetado y paridad cerrados (ver Fase 5 y `replica/verificacion.md` § CI tri-OS). Publicación en VPS: no iniciada (opcional, sin pedido explícito). Plan de resolución de errores: `odd/tasks/vitral-native-error-resolution.md`.

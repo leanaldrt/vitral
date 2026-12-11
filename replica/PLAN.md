@@ -174,6 +174,8 @@ modelo **Parakeet Ultra**.
 - **Fuera de alcance**: traducción, diarización, etiquetado de sonidos y cualquier
   otra función de IA. No se agregan.
 
+> **Actualización 2026-12-11**: por decisión del usuario, el modelo vigente es el Parakeet TDT 0.6B v3 oficial que Hex trae por defecto (`parakeet-tdt-0.6b-v3-Q8_0.gguf`, SHA-256 fijado en `src/subs/mod.rs`), no el Ultra de esta sección; y el runtime es transcribe.cpp en proceso propio, no `parakeet-cli`. Detalle: `odd/tasks/vitral-native-error-resolution.md` (S3/D1) y `odd/tasks/vitral-hex-transcription.md` (S4/L15).
+
 ## 10. Verificación
 
 - `python3 replica/scripts/parity.py replica/funciones.csv --markdown`.
@@ -190,3 +192,4 @@ modelo **Parakeet Ultra**.
   existe, que los tiempos caen dentro del audio, que se carga como pista externa y
   que el texto coincide con lo hablado (comparación manual acotada).
 - Evidencia en `replica/verificacion.md`, con comando y resultado observado.
+- **Multiplataforma (2026-12-11)**: CI nativo en Linux/macOS/Windows con build `--locked`, tests, paquetes por OS (carpeta Windows, `.app` macOS, AppImage) y smoke `--check-media` dentro del AppImage y de la `.app`. Pendientes externos: firma/instaladores (certificados), smoke en máquinas físicas limpias y la prueba en CI del wrapper PowerShell de Windows, bloqueada por el billing de GitHub Actions (run 48897573503). Detalle: `replica/verificacion.md` § CI tri-OS y `odd/tasks/vitral-native-error-resolution.md`.
