@@ -91,7 +91,21 @@ cp "$ROOT/data/io.github.vitral.Vitral.desktop" "$APPDIR/usr/share/applications/
 cp "$ROOT/data/io.github.vitral.Vitral.desktop" "$APPDIR/"
 cp "$ROOT/data/icons/hicolor/scalable/apps/io.github.vitral.Vitral.svg" \
   "$APPDIR/usr/share/icons/hicolor/scalable/apps/"
-cp "$ROOT/data/icons/hicolor/scalable/apps/io.github.vitral.Vitral.svg" "$APPDIR/.DirIcon"
+# appimagetool requires a PNG .DirIcon (newer builds refuse SVG); render one
+# from the SVG with ffmpeg when it can, otherwise keep the SVG fallback.
+if command -v ffmpeg >/dev/null 2>&1 && ffmpeg -y -loglevel error \
+    -i "$ROOT/data/icons/hicolor/scalable/apps/io.github.vitral.Vitral.svg" \
+    -vf scale=256:256 "$APPDIR/.DirIcon.png" 2>/dev/null; then
+  mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+  cp "$APPDIR/.DirIcon.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/io.github.vitral.Vitral.png"
+  cp "$APPDIR/.DirIcon.png" "$APPDIR/.DirIcon"
+  rm "$APPDIR/.DirIcon.png"
+else
+  echo "warning: could not render PNG icon with ffmpeg; keeping SVG .DirIcon" >&2
+  cp "$ROOT/data/icons/hicolor/scalable/apps/io.github.vitral.Vitral.svg" "$APPDIR/.DirIcon"
+fi
+mkdir -p "$APPDIR/usr/share/metainfo"
+cp "$ROOT/data/io.github.vitral.Vitral.appdata.xml" "$APPDIR/usr/share/metainfo/"
 
 # AppRun is the AppImage entry point. $APPDIR is set by the AppImage runtime
 # to the mount point, so it expands when the AppImage runs, not here; the

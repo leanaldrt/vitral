@@ -11,12 +11,20 @@ $ErrorActionPreference = 'Stop'
 $candidates = @()
 if ($Msys2Root) { $candidates += $Msys2Root }
 if ($env:MSYS2_ROOT) { $candidates += $env:MSYS2_ROOT }
+if ($env:MSYS2_LOCATION) { $candidates += $env:MSYS2_LOCATION }
 $candidates += @('C:\msys64', 'D:\a\msys64')
+# Prefer a root that actually has the UCRT64 packages installed (ffmpeg
+# present): stock MSYS2 installs shipped with the OS image have an empty
+# ucrt64 tree, while CI's setup-msys2 root may live at another path.
 $bash = $null
+$fallbackBash = $null
 foreach ($candidate in $candidates) {
     $tryBash = Join-Path $candidate 'usr\bin\bash.exe'
-    if (Test-Path $tryBash) { $bash = $tryBash; break }
+    if (-not (Test-Path $tryBash)) { continue }
+    if (-not $fallbackBash) { $fallbackBash = $tryBash }
+    if (Test-Path (Join-Path $candidate 'ucrt64\bin\ffmpeg.exe')) { $bash = $tryBash; break }
 }
+if (-not $bash) { $bash = $fallbackBash }
 if (-not $bash) {
     throw "MSYS2 bash not found (tried: $($candidates -join ', ')). Install MSYS2 (https://www.msys2.org) or pass -Msys2Root."
 }
