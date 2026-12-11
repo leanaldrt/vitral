@@ -410,6 +410,15 @@ fn exit_with_app() {
 /// process on cancel, and a crash here cannot take the window down with it.
 pub fn run_engine(model: &Path, wav: &Path, out: &Path) -> i32 {
     exit_with_app();
+    run_engine_inner(model, wav, out)
+}
+
+/// The engine body without the app-exit watcher. The watcher exits the whole
+/// process when stdin reaches EOF, which is exactly right for the detached
+/// engine process but would kill the test harness that calls the engine
+/// in-process (CI stdin is at EOF right away). Unit tests use this entry
+/// point; supervision on app exit is covered by the stand-in tests below.
+fn run_engine_inner(model: &Path, wav: &Path, out: &Path) -> i32 {
     let result = panic::catch_unwind(AssertUnwindSafe(|| -> Result<Vec<Word>, String> {
         let samples = read_samples(wav)?;
         run_model(model, &samples)
@@ -917,7 +926,7 @@ mod tests {
     #[test]
     fn engine_reports_a_missing_recording_in_its_output() {
         let out = std::env::temp_dir().join(format!("vitral-subs-{}-engine.txt", std::process::id()));
-        let code = run_engine(
+        let code = run_engine_inner(
             Path::new("no-such-model.gguf"),
             &temp_wav("absent"),
             &out,
@@ -941,7 +950,7 @@ mod tests {
             return;
         }
         let exe = std::env::current_exe().unwrap();
-        let mut child = std::process::Command::new(exe)
+        let mut child = crate::platform::command(exe)
             .args([
                 "--exact",
                 "subs::tests::cancel_stops_the_engine_process",
@@ -980,7 +989,7 @@ mod tests {
             return;
         }
         let exe = std::env::current_exe().unwrap();
-        let mut child = std::process::Command::new(exe)
+        let mut child = crate::platform::command(exe)
             .args([
                 "--exact",
                 "subs::tests::engine_exits_when_the_app_goes_away",
