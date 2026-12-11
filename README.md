@@ -14,7 +14,7 @@ Working end to end: embedded playback (video, audio, images), seek, volume,
 play/pause, previous/next, fullscreen, track selection, repeat modes, a
 filtered playlist dialog with search/remove/clear, a preferences dialog with
 live video adjustments, subtitle styling and sync, playback history, session
-restore, URL/yt-dlp opening, MPRIS, automatic subtitles with Parakeet Ultra,
+restore, URL/yt-dlp opening, MPRIS, automatic subtitles with Parakeet v3,
 and OpenSubtitles search with a language filter.
 
 Hovering the seek bar shows a tight frame preview (uses the `ffmpeg` binary).
@@ -92,7 +92,7 @@ the subtitles menu / `Ctrl+Shift+A`.
 
 ## Automatic subtitles
 
-Local-only transcription with **Parakeet Ultra** through **transcribe.cpp**
+Local-only transcription with **Parakeet v3** through **transcribe.cpp**
 (MIT), the engine Hex uses. Audio is extracted with mpv to 16 kHz mono WAV,
 transcribed by a separate engine process with word timestamps (cancelling kills
 it at once), grouped into subtitle lines,
@@ -119,5 +119,6 @@ Third-party components keep their own licenses:
 - `ffmpeg.exe` in the Windows bundle — its license and build flags are written to
   `ffmpeg-LICENSE.txt` and `ffmpeg-buildconf.txt` when the bundle is built. The
   summary is in `licenses/THIRD-PARTY.txt`.
-- Parakeet Ultra weights — CC-BY-4.0 (credit Moondream and NVIDIA; the GGUF file
-  is a Q8_0 conversion by handy-computer, not a retrained model).
+- Parakeet TDT 0.6B v3 weights — CC-BY-4.0 (NVIDIA; the GGUF file is a Q8_0
+  conversion by handy-computer, not a retrained model). Same pinned file Hex
+  ships by default.

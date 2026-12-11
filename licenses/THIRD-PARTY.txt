@@ -10,5 +10,5 @@ Bundled third-party components:
 - transcribe.cpp, linked into vitral.exe under the MIT license (see
   transcribe-cpp-MIT.txt).
 
-Not bundled: the Parakeet Ultra model weights (CC-BY-4.0; credit Moondream and
-NVIDIA; GGUF file by handy-computer). The app downloads them on first use.
+Not bundled: the Parakeet TDT 0.6B v3 model weights (CC-BY-4.0; NVIDIA;
+GGUF file by handy-computer). The app downloads them on first use.

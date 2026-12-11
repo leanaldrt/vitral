@@ -1103,7 +1103,7 @@ fn build_controls(
         }
         subtitle_actions.append(&add);
 
-        let generate = gtk::Button::with_label("Generate Subtitles (Parakeet Ultra)");
+        let generate = gtk::Button::with_label("Generate Subtitles (Parakeet v3)");
         generate.add_css_class("flat");
         generate.set_halign(gtk::Align::Fill);
         {
@@ -2132,8 +2132,8 @@ fn start_subtitle_job(
             return;
         }
         let dialog = adw::AlertDialog::builder()
-            .heading("Download the Parakeet Ultra pack?")
-            .body("Subtitles run locally: nothing is uploaded. The app needs the Parakeet Ultra model (about 740 MB), downloaded once and checked with SHA-256.")
+            .heading("Download the Parakeet v3 pack?")
+            .body("Subtitles run locally: nothing is uploaded. The app needs the Parakeet v3 model (about 740 MB), downloaded once and checked with SHA-256.")
             .build();
         dialog.add_response("cancel", "Cancel");
         dialog.add_response("download", "Download");
@@ -2250,7 +2250,7 @@ fn run_subtitle_pipeline(
             let progress = move |fraction: f64| {
                 let _ = sender.send(SubtitleEvent::Progress(
                     0.35 + fraction * 0.60,
-                    "Transcribing with Parakeet Ultra".into(),
+                    "Transcribing with Parakeet v3".into(),
                 ));
             };
             match subs::transcribe(&pack, &wav, &worker_cancel, &progress) {

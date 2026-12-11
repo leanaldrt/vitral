@@ -1,4 +1,4 @@
-// Automatic subtitles with Parakeet Ultra (local, in-process via transcribe.cpp,
+// Automatic subtitles with Parakeet v3 (local, in-process via transcribe.cpp,
 // the engine Hex uses).
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -16,12 +16,13 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, SystemTime};
 use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, TimestampKind};
 
-/// Hex's Parakeet Ultra: Moondream's post-trained Parakeet TDT 0.6B v3
-/// (CC-BY-4.0), converted to GGUF and quantized to Q8_0 by handy-computer.
-/// Pinned to the same revision and checksum that Hex uses.
-pub const MODEL_URL: &str = "https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/a1539be1b849ea7463b88343e5277b373d0c4ea9/parakeet-ultra-Q8_0.gguf";
-pub const MODEL_FILE: &str = "parakeet-ultra-Q8_0.gguf";
-pub const MODEL_SHA256: &str = "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59";
+/// NVIDIA's Parakeet TDT 0.6B v3 (CC-BY-4.0), converted to GGUF and
+/// quantized to Q8_0 by handy-computer: the model Hex ships by default.
+/// Pinned to the same revision and checksum Hex uses
+/// (`PARAKEET_V3_ARTIFACT` in Hex's transcription catalog).
+pub const MODEL_URL: &str = "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/85ac09ea12fc4b1112fa76810059364bc6adc9de/parakeet-tdt-0.6b-v3-Q8_0.gguf";
+pub const MODEL_FILE: &str = "parakeet-tdt-0.6b-v3-Q8_0.gguf";
+pub const MODEL_SHA256: &str = "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7";
 
 #[derive(Clone, Debug)]
 pub struct Pack {
@@ -70,7 +71,7 @@ pub fn pack_ready(pack: &Pack) -> bool {
     pack.model.is_file()
 }
 
-/// Downloads the Parakeet Ultra model. The bytes go to a partial file, are checked
+/// Downloads the Parakeet v3 model. The bytes go to a partial file, are checked
 /// against MODEL_SHA256, and only then take the model's name, so the model path
 /// never holds an unverified download. Progress is an approximate fraction plus
 /// a status line.
@@ -87,7 +88,7 @@ pub fn download_pack(
             return Err(err);
         }
         let partial = pack.model.with_extension("part");
-        progress(0.02, "Downloading the Parakeet Ultra model (about 740 MB)");
+        progress(0.02, "Downloading the Parakeet v3 model (about 740 MB)");
         download(MODEL_URL, &partial, &cancel, 0.02, 0.97, progress)?;
         progress(0.98, "Checking the model");
         check_sha256(&partial, MODEL_SHA256)?;

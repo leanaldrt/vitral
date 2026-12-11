@@ -133,7 +133,7 @@ Run the app and download it, or set VITRAL_PARAKEET_MODEL.",
         return glib::ExitCode::FAILURE;
     }
     eprintln!("
-Transcribing with Parakeet Ultra…");
+Transcribing with Parakeet v3…");
     let words = match subs::transcribe(&pack, &wav, &cancel, &|_| {}) {
         Ok(words) => words,
         Err(err) => {
