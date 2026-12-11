@@ -29,8 +29,14 @@ mpris-server = { version = "0.11", features = ["tokio"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 transcribe-cpp = "=0.6.0"
 
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+[target.'cfg(all(not(target_os = "macos"), not(windows)))'.dependencies]
 transcribe-cpp = { version = "=0.6.0", features = ["vulkan"] }
+
+# On Windows (msys2 GNU) transcribe.cpp links as DLLs. On MinGW, ggml drops the `lib`
+# prefix from its static libraries, so the static link cannot find libggml.a. The
+# shared build links libtranscribe.dll.a instead, and package-windows.sh ships the DLLs.
+[target.'cfg(windows)'.dependencies]
+transcribe-cpp = { version = "=0.6.0", features = ["vulkan", "shared"] }
 
 [profile.release]
 opt-level = 3

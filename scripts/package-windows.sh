@@ -18,6 +18,10 @@ cp -r "$PREFIX/lib/gdk-pixbuf-2.0" "$DIST/lib/"
 cp "$PREFIX/share/glib-2.0/schemas/gschemas.compiled" "$DIST/share/glib-2.0/schemas/"
 cp -r "$PREFIX/share/icons/Adwaita" "$DIST/share/icons/"
 
+# transcribe.cpp is linked as DLLs on Windows (see Cargo.toml). Cargo stages them next
+# to vitral.exe; copy them first so ldd also finds the MinGW runtime they depend on.
+cp "$ROOT"/target/release/*.dll "$DIST/"
+
 # Copy every DLL that the app or the image loaders need, taken from the MSYS2
 # prefix. ldd resolves the dependencies recursively.
 LOADERS=("$DIST"/lib/gdk-pixbuf-2.0/*/loaders/*.dll)
