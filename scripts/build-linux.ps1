@@ -18,7 +18,7 @@ function Get-ArchDistro {
     $list = wsl --list --quiet 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     foreach ($line in $list) {
-        $name = $line.Trim()
+        $name = ($line -replace "`0", '').Trim()
         if ($name -match 'arch') { return $name }
     }
     return $null
@@ -40,8 +40,13 @@ Write-Host "Using WSL distro: $Distro"
 # let the real build below surface any actual problem.
 wsl -d $Distro -- bash -lc 'pacman -Sy --noconfirm archlinux-keyring >/dev/null 2>&1 || true'
 
-$script = 'cd "$(wslpath "$1")" && bash scripts/bootstrap-linux.sh'
-& wsl -d $Distro -- bash -lc $script 'vitral-build-linux' $root
+# Invoke the bootstrap by its WSL path (it locates the repo root from $0).
+# Avoid bash -lc command strings: PowerShell 5.1 mangles embedded quotes
+# when passing arguments to native executables (see build-windows.ps1).
+$drive = $root.Substring(0, 1).ToLower()
+$rest = $root.Substring(2) -replace '\\', '/'
+$wslScript = "/mnt/$drive/$rest/scripts/bootstrap-linux.sh"
+& wsl -d $Distro -- bash $wslScript
 if ($LASTEXITCODE -ne 0) { throw "local Linux build failed with exit code $LASTEXITCODE" }
 
 Write-Host "AppImage ready: $root\dist\vitral-x86_64.AppImage"
