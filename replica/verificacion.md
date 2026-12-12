@@ -224,7 +224,7 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - [x] Icono propio `data/icons/hicolor/scalable/apps/io.github.vitral.Vitral.svg`
       y `data/io.github.vitral.Vitral.desktop`; registrado en el IconTheme y usado
       por la ventana y el diálogo About. Sin assets del original.
-- [ ] `sweep` de marca sobre capturas — pendiente de la etapa de empaquetado.
+- [x] `sweep.py . --avoid "Cine"` corrido el 2026-12-12: 7 coincidencias, todas documentación/atribución (README: crédito GPL al autor de Cine y "Cine parity matrix"; documentos de planificación en `odd/`). **Cero** en `src/`, `data/` y textos de la app empaquetada. Las capturas del clon como superficie visual siguen sin hacerse (Fase 5).
 - Licencia GPL-3.0-or-later incluida; crédito al original en README.
 
 ## CI tri-OS y paquetes nativos (2026-12-11)

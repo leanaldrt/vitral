@@ -14,7 +14,7 @@ jobs:
     # are older than the gtk4 v4_18 and libadwaita v1_6 features in Cargo.toml.
     container: archlinux:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install system dependencies
         # cmake, the Vulkan tools and SPIRV-Headers let transcribe.cpp build its GPU backend.
         run: pacman -Syu --noconfirm --needed base-devel rust gtk4 libadwaita mpv cmake vulkan-headers vulkan-icd-loader shaderc spirv-headers ffmpeg curl
@@ -25,7 +25,7 @@ jobs:
       - name: Package AppImage
         run: bash scripts/package-linux.sh
       - name: Upload AppImage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: vitral-linux-x86_64-appimage
           path: dist/vitral-x86_64.AppImage
@@ -38,7 +38,7 @@ jobs:
     name: macos
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install system dependencies
         run: brew install gtk4 libadwaita mpv pkgconf cmake ffmpeg
       - uses: dtolnay/rust-toolchain@stable
@@ -49,7 +49,7 @@ jobs:
       - name: Package app bundle
         run: bash scripts/package-macos.sh
       - name: Upload macOS bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: vitral-macos
           path: dist/Vitral-macos.zip
@@ -66,7 +66,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:
@@ -96,7 +96,7 @@ jobs:
         shell: pwsh
         run: ./scripts/package-windows.ps1 -Msys2Root "${{ steps.msys2.outputs.msys2-location }}"
       - name: Upload Windows bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: vitral-windows-x64
           path: dist/vitral-windows-x64
