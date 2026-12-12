@@ -32,12 +32,14 @@ drop, and installers/code signing (.msi, .dmg). See
 
 ## Packaging
 
-Linux: CI builds `vitral-x86_64.AppImage` with GTK4, libadwaita, libmpv,
-ffmpeg and curl bundled (`scripts/package-linux.sh`). Download it,
+Linux: build the AppImage locally with `bash scripts/package-linux.sh`
+(one-command WSL2 path: `.\scripts\build-linux.ps1` from PowerShell); it
+bundles GTK4, libadwaita, libmpv, ffmpeg and curl. Download it,
 `chmod +x` it and run it; nothing needs to be installed.
 
-Windows: CI runs `scripts/package-windows.ps1` (which drives
-`scripts/package-windows.sh` inside MSYS2) and publishes a portable folder,
+Windows: build the portable folder locally with
+`scripts/package-windows.ps1` (which drives `scripts/package-windows.sh`
+inside MSYS2), or the one-command `.\scripts\build-windows.ps1`:
 `vitral-windows-x64`. Unzip it and double-click `vitral.exe`; nothing needs to
 be installed to play. The bundle includes `ffmpeg.exe` (playlist thumbnails
 and seek-bar preview) and `curl.exe` (model download and OpenSubtitles).
@@ -47,8 +49,8 @@ Because `vitral.exe` opens no terminal, PowerShell does not wait for it. Pipe th
 command line modes (`.\vitral.exe --check-media file.mp4 | Out-String`) to see
 their result in order; batch files wait on their own.
 
-macOS: CI builds the `Vitral.app` bundle (published zipped as `vitral-macos`)
-with its dylibs, ffmpeg and curl inside (`scripts/package-macos.sh`). It is
+macOS: on a Mac, `bash scripts/package-macos.sh` builds the `Vitral.app`
+bundle (zipped with ditto) with its dylibs, ffmpeg and curl inside. It is
 not sandboxed, notarized or signed. A .dmg installer, a Windows installer and
 code signing on both systems are still pending and need certificates.
 
@@ -69,6 +71,9 @@ Run it:
 
 or open files from the window.
 
+Windows (one command, installs MSYS2 if missing):
+`.\scripts\build-windows.ps1`
+
 Windows: MSYS2 UCRT64 is the supported toolchain. Install MSYS2, then in
 its UCRT64 shell install the packages listed under the windows job in
 `.github/workflows/ci.yml` and run `cargo build --release`. From
@@ -77,6 +82,10 @@ PowerShell, `.\scripts\package-windows.ps1` builds the portable bundle.
 macOS: install the Homebrew packages from the CI macos job, then
 `cargo build --release` builds the binary and
 `bash scripts/package-macos.sh` turns it into the .app bundle.
+
+Linux (Arch/WSL2): from PowerShell on Windows, `.\scripts\build-linux.ps1`
+registers an Arch WSL2 distro if needed and runs the full build inside it;
+on an Arch machine, run `bash scripts/bootstrap-linux.sh` directly.
 
 ## Tests
 
