@@ -15,7 +15,10 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 function Get-ArchDistro {
-    $list = wsl --list --quiet 2>$null
+    # wsl.exe errors (and PowerShell raises NativeCommandError) when WSL is
+    # not installed at all; that just means "no distro yet", not a failure.
+    $list = $null
+    try { $list = wsl --list --quiet 2>$null } catch { $list = $null }
     if ($LASTEXITCODE -ne 0) { return $null }
     foreach ($line in $list) {
         $name = ($line -replace "`0", '').Trim()
