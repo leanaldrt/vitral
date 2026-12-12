@@ -40,46 +40,17 @@ if (-not $bash) {
 }
 Write-Host "Using MSYS2 bash: $bash (root: $Msys2Root)"
 
-# One bash session for the whole build: first-time skeleton setup, two
-# self-update passes (MSYS2's update procedure), packages mirroring the
-# windows job in .github/workflows/ci.yml, then build/test/package/smoke.
-$packages = @(
-    'git', 'base-devel',
-    'mingw-w64-ucrt-x86_64-toolchain',
-    'mingw-w64-ucrt-x86_64-rust',
-    'mingw-w64-ucrt-x86_64-pkgconf',
-    'mingw-w64-ucrt-x86_64-gtk4',
-    'mingw-w64-ucrt-x86_64-libadwaita',
-    'mingw-w64-ucrt-x86_64-mpv',
-    'mingw-w64-ucrt-x86_64-ffmpeg',
-    'mingw-w64-ucrt-x86_64-curl',
-    'mingw-w64-ucrt-x86_64-cmake',
-    'mingw-w64-ucrt-x86_64-vulkan-headers',
-    'mingw-w64-ucrt-x86_64-vulkan-loader',
-    'mingw-w64-ucrt-x86_64-shaderc',
-    'mingw-w64-ucrt-x86_64-spirv-headers'
-) -join ' '
-
-$script = @"
-export CHERE_INVOKING=1
-export MSYSTEM=UCRT64
-source /etc/profile
-set -e
-cd "`$(cygpath -u "`$1")"
-pacman -Syu --noconfirm || true
-pacman -Su --noconfirm
-pacman -S --needed --noconfirm $packages
-cargo build --release --locked
-cargo test --locked
-bash scripts/package-windows.sh
-./dist/vitral-windows-x64/ffmpeg.exe -y -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 /tmp/vitral-smoke.wav
-./dist/vitral-windows-x64/vitral.exe --check-media /tmp/vitral-smoke.wav
-echo 'SMOKE OK'
-"@
+# The build steps live in scripts/build-windows.sh; invoke it as a script
+# file under a login shell. (Passing a multi-line -lc argument containing
+# quotes from PowerShell 5.1 to a native exe mangles the quoting and bash
+# dies with a syntax error - learned the hard way on the first local run.)
+$env:MSYSTEM = 'UCRT64'
+$env:CHERE_INVOKING = '1'
+$bashScript = Join-Path $root 'scripts\build-windows.sh'
 
 Push-Location $root
 try {
-    & $bash -lc $script 'vitral-build-windows' $root
+    & $bash -l $bashScript
     if ($LASTEXITCODE -ne 0) { throw "local Windows build failed with exit code $LASTEXITCODE" }
 } finally {
     Pop-Location
