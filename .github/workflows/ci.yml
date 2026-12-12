@@ -103,7 +103,9 @@ jobs:
       - name: Smoke Windows bundle
         shell: pwsh
         run: |
-          if (-not (Test-Path .\dist\vitral-windows-x64\curl.exe)) { throw 'curl.exe missing from bundle' }
+          if (-not (Test-Path .\dist\vitral-windows-x64\bin\curl.exe)) { throw 'curl.exe missing from bundle bin/' }
+          if (-not (Test-Path .\dist\vitral-windows-x64\etc\ssl\certs\ca-bundle.crt)) { throw 'CA bundle missing from bundle etc/ssl/certs' }
+          & .\dist\vitral-windows-x64\bin\curl.exe --version | Select-Object -First 1
           & .\dist\vitral-windows-x64\ffmpeg.exe -y -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 "$env:TEMP\smoke.wav"
           & .\dist\vitral-windows-x64\vitral.exe --check-media "$env:TEMP\smoke.wav"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

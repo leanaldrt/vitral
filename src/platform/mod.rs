@@ -36,14 +36,17 @@ pub fn exe_name(name: &str) -> String {
     }
 }
 
-/// Path of a helper program. Windows builds ship ffmpeg.exe next to vitral.exe,
-/// so that copy is preferred; otherwise the name is looked up on PATH.
+/// Path of a helper program. Bundled copies win over PATH: Windows ships
+/// ffmpeg.exe next to vitral.exe and curl.exe under bin/ (MSYS2 curl finds
+/// its CA bundle relative to the prefix above bin/, so it cannot sit flat
+/// next to the exe); the AppImage/.app ship helpers next to the binary.
 pub fn helper_program(name: &str) -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let bundled = dir.join(exe_name(name));
-            if bundled.is_file() {
-                return bundled;
+            for bundled in [dir.join(exe_name(name)), dir.join("bin").join(exe_name(name))] {
+                if bundled.is_file() {
+                    return bundled;
+                }
             }
         }
     }

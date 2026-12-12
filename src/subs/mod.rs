@@ -223,7 +223,7 @@ fn download(
     to: f64,
     progress: &dyn Fn(f64, &str),
 ) -> Result<(), String> {
-    let mut child = crate::platform::command("curl")
+    let mut child = crate::platform::command(crate::platform::helper_program("curl"))
         .args(["-L", "--fail", "--silent", "--show-error", "-o"])
         .arg(partial)
         .arg(url)
@@ -265,7 +265,7 @@ fn download(
 }
 
 fn content_length(url: &str) -> Option<u64> {
-    let output = crate::platform::command("curl")
+    let output = crate::platform::command(crate::platform::helper_program("curl"))
         .args(["-sIL", "--fail"])
         .arg(url)
         .output()

@@ -9,13 +9,17 @@ PREFIX=/ucrt64
 DIST="$ROOT/dist/vitral-windows-x64"
 
 rm -rf "$DIST"
-mkdir -p "$DIST/lib" "$DIST/share/glib-2.0/schemas" "$DIST/share/icons"
+mkdir -p "$DIST/lib" "$DIST/bin" "$DIST/etc/ssl/certs" "$DIST/share/glib-2.0/schemas" "$DIST/share/icons"
 
 cp "$ROOT/target/release/vitral.exe" "$DIST/"
 # The seek preview and the playlist thumbnails run ffmpeg; ship it so nothing has to be installed.
 cp "$PREFIX/bin/ffmpeg.exe" "$DIST/"
 # Model download and OpenSubtitles run curl; ship it for the same reason.
-cp "$PREFIX/bin/curl.exe" "$DIST/"
+# MSYS2 curl locates its CA bundle from the installation prefix (the parent
+# of bin/), so it must keep its bin/ layout inside the bundle or it exits
+# with CURLE_SSL_CACERT (77) before any download starts.
+cp "$PREFIX/bin/curl.exe" "$DIST/bin/"
+cp "$PREFIX/etc/ssl/certs/ca-bundle.crt" "$DIST/etc/ssl/certs/"
 cp -r "$PREFIX/lib/gdk-pixbuf-2.0" "$DIST/lib/"
 cp "$PREFIX/share/glib-2.0/schemas/gschemas.compiled" "$DIST/share/glib-2.0/schemas/"
 cp -r "$PREFIX/share/icons/Adwaita" "$DIST/share/icons/"
@@ -27,7 +31,7 @@ cp "$ROOT"/target/release/*.dll "$DIST/"
 # Copy every DLL that the app or the image loaders need, taken from the MSYS2
 # prefix. ldd resolves the dependencies recursively.
 LOADERS=("$DIST"/lib/gdk-pixbuf-2.0/*/loaders/*.dll)
-ldd "$DIST/vitral.exe" "$DIST/ffmpeg.exe" "$DIST/curl.exe" "${LOADERS[@]}" \
+ldd "$DIST/vitral.exe" "$DIST/ffmpeg.exe" "$DIST/bin/curl.exe" "${LOADERS[@]}" \
   | awk -v prefix="$PREFIX" 'index($3, prefix) == 1 { print $3 }' \
   | sort -u \
   | while read -r dll; do cp -n "$dll" "$DIST/"; done
