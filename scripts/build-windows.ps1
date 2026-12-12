@@ -47,9 +47,16 @@ Write-Host "Using MSYS2 bash: $bash (root: $Msys2Root)"
 $env:MSYSTEM = 'UCRT64'
 $env:CHERE_INVOKING = '1'
 $bashScript = Join-Path $root 'scripts\build-windows.sh'
+$updateScript = Join-Path $root 'scripts\msys2-update.sh'
 
 Push-Location $root
 try {
+    # Core update in its own shell: a fresh install's pacman upgrade
+    # terminates all MSYS2 processes (including that shell) mid-run, so
+    # its exit code is expected to be non-zero sometimes. Always continue
+    # with the build in a fresh shell afterwards.
+    & $bash -l $updateScript
+    Write-Host "MSYS2 update pass finished (exit $LASTEXITCODE); continuing in a fresh shell."
     & $bash -l $bashScript
     if ($LASTEXITCODE -ne 0) { throw "local Windows build failed with exit code $LASTEXITCODE" }
 } finally {

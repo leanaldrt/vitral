@@ -9,9 +9,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# Two self-update passes: the first may update the core runtime and ask
-# for a shell restart, which in this scripted context is the second pass.
-pacman -Syu --noconfirm || true
+# The core self-update already ran in scripts/msys2-update.sh (it may
+# terminate its own shell); finish any remaining updates in this shell.
 pacman -Su --noconfirm
 
 pacman -S --needed --noconfirm \
