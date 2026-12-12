@@ -43,7 +43,11 @@ inside MSYS2), or the one-command `.\scripts\build-windows.ps1`:
 `vitral-windows-x64`. Unzip it and double-click `vitral.exe`; nothing needs to
 be installed to play. The bundle includes `ffmpeg.exe` (playlist thumbnails
 and seek-bar preview) and `curl.exe` (model download and OpenSubtitles).
-An installer (.msi) is still pending.
+A per-user installer (Start menu entry, uninstaller and Windows
+default-app associations for 77 media extensions) builds from
+`installer/vitral.iss` when Inno Setup is present;
+`scripts/build-windows.ps1` compiles it automatically to
+`dist/Vitral-Setup-x86_64.exe`. An .msi is still pending.
 
 Because `vitral.exe` opens no terminal, PowerShell does not wait for it. Pipe the
 command line modes (`.\vitral.exe --check-media file.mp4 | Out-String`) to see

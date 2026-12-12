@@ -63,3 +63,18 @@ try {
     Pop-Location
 }
 Write-Host "Bundle ready: $root\dist\vitral-windows-x64"
+
+# Optional: compile the per-user installer when Inno Setup is present.
+$iscc = @(
+    (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+    'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+    'C:\Program Files\Inno Setup 6\ISCC.exe'
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($iscc) {
+    Write-Host "Compiling installer with $iscc ..."
+    & $iscc (Join-Path $root 'installer\vitral.iss')
+    if ($LASTEXITCODE -ne 0) { throw "installer compile failed with exit code $LASTEXITCODE" }
+    Write-Host "Installer ready: $root\dist\Vitral-Setup-x86_64.exe"
+} else {
+    Write-Host "Inno Setup not found; skipping installer build (winget install JRSoftware.InnoSetup to enable it)."
+}
