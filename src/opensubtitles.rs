@@ -155,7 +155,7 @@ pub fn download_best(
 }
 
 pub fn download_to(link: &str, destination: &Path) -> Result<(), String> {
-    let output = crate::platform::command(crate::platform::helper_program("curl"))
+    let output = crate::platform::curl_command()
         .args(["-sS", "--fail", "-L", "-o"])
         .arg(destination)
         .arg(link)
@@ -171,7 +171,7 @@ pub fn download_to(link: &str, destination: &Path) -> Result<(), String> {
 }
 
 fn curl(arguments: &[String]) -> Result<String, String> {
-    let output = crate::platform::command(crate::platform::helper_program("curl"))
+    let output = crate::platform::curl_command()
         .arg("-sS")
         .arg("--fail")
         .arg("-L")

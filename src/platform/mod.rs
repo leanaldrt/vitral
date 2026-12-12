@@ -53,6 +53,31 @@ pub fn helper_program(name: &str) -> PathBuf {
     PathBuf::from(exe_name(name))
 }
 
+/// Command for curl, preferring the bundled copy and pointing it at the
+/// bundled CA file. MSYS2's curl computes its default CA path from the
+/// installation prefix (parent of its bin/ dir), which does not match the
+/// flat bundle layout, so without CURL_CA_BUNDLE it exits with
+/// CURLE_SSL_CACERT (77) before any download. The env var is libcurl's
+/// documented override and is harmless where no bundle file exists
+/// (system curl on Linux/macOS keeps its default CA store).
+pub fn curl_command() -> Command {
+    let mut command = command(helper_program("curl"));
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for bundled in [
+                dir.join("etc/ssl/certs/ca-bundle.crt"),
+                dir.join("cacert.pem"),
+            ] {
+                if bundled.is_file() {
+                    command.env("CURL_CA_BUNDLE", bundled);
+                    break;
+                }
+            }
+        }
+    }
+    command
+}
+
 /// A `Command` for a helper program (ffmpeg, curl). Windows
 /// opens a terminal for each console program started by a windowed app unless
 /// told not to.
