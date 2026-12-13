@@ -33,6 +33,46 @@ impl VideoArea {
                 if let Some(context) = area.context() {
                     context.make_current();
                 }
+                if std::env::var_os("VITRAL_GL_DEBUG").is_some() {
+                    // Diagnostic: which GL implementation/back-end GTK gave us
+                    // and whether D3D11 interop extensions exist (decides if a
+                    // zero-copy GPU-texture presentation path is even possible
+                    // inside this GLArea without losing the GTK overlays).
+                    unsafe {
+                        let get_string: unsafe extern "system" fn(u32) -> *const u8 =
+                            std::mem::transmute(crate::platform::gl::get_proc_address(
+                                b"glGetString\0".as_ptr() as *const i8,
+                            ));
+                        for (name, code) in [
+                            ("VERSION", 0x1F02u32),
+                            ("VENDOR", 0x1F00),
+                            ("RENDERER", 0x1F04),
+                        ] {
+                            let ptr = get_string(code);
+                            if !ptr.is_null() {
+                                eprintln!(
+                                    "GL {name}: {}",
+                                    std::ffi::CStr::from_ptr(ptr as *const i8).to_string_lossy()
+                                );
+                            }
+                        }
+                        let ext_ptr = get_string(0x1F03);
+                        if !ext_ptr.is_null() {
+                            let exts = std::ffi::CStr::from_ptr(ext_ptr as *const i8)
+                                .to_string_lossy()
+                                .to_lowercase();
+                            for token in exts.split_whitespace() {
+                                if token.contains("dx")
+                                    || token.contains("interop")
+                                    || token.contains("external")
+                                    || token.contains("angle")
+                                {
+                                    eprintln!("GL EXT MATCH: {token}");
+                                }
+                            }
+                        }
+                    }
+                }
                 match RenderContext::new(&player, needs_render.clone()) {
                     Ok(context) => {
                         *render.borrow_mut() = Some(context);

@@ -97,17 +97,7 @@ headerbar button,
 }
 
 .controls scale {
-  min-height: 12px;
-}
-
-.controls scale trough {
-  min-height: 3px;
-  border-radius: 2px;
-}
-
-.controls scale slider {
-  min-width: 10px;
-  min-height: 10px;
+  min-height: 14px;
 }
 
 .time-label {
