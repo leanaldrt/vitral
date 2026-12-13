@@ -22,9 +22,9 @@ toast-overlay {
 }
 
 headerbar {
-  margin: 6px 10px;
-  min-height: 34px;
-  border-radius: 14px;
+  margin: 4px 8px;
+  min-height: 30px;
+  border-radius: 12px;
   border: 1px solid alpha(white, 0.14);
   background-color: alpha(@headerbar_bg_color, 0.52);
   background-image: linear-gradient(to bottom, alpha(@headerbar_bg_color, 0.66), alpha(@headerbar_bg_color, 0.30));
@@ -75,13 +75,13 @@ popover > contents,
 }
 
 .controls {
-  margin: 6px 10px;
-  padding: 4px 10px;
-  border-radius: 14px;
+  margin: 4px 8px;
+  padding: 2px 8px;
+  border-radius: 12px;
   border: 1px solid alpha(white, 0.14);
   background-color: alpha(@headerbar_bg_color, 0.52);
   background-image: linear-gradient(to top, alpha(@headerbar_bg_color, 0.72), alpha(@headerbar_bg_color, 0.34));
-  box-shadow: 0 18px 45px alpha(black, 0.38), inset 0 1px 0 alpha(white, 0.10);
+  box-shadow: 0 10px 30px alpha(black, 0.32), inset 0 1px 0 alpha(white, 0.08);
 }
 
 .controls revealer > box {
@@ -91,18 +91,28 @@ popover > contents,
 /* Compact bars: smaller icon buttons so the header and the controls take less of the picture. */
 headerbar button,
 .controls button {
-  min-height: 26px;
-  min-width: 26px;
-  padding: 2px 6px;
+  min-height: 22px;
+  min-width: 22px;
+  padding: 1px 4px;
 }
 
 .controls scale {
-  min-height: 18px;
+  min-height: 12px;
+}
+
+.controls scale trough {
+  min-height: 3px;
+  border-radius: 2px;
+}
+
+.controls scale slider {
+  min-width: 10px;
+  min-height: 10px;
 }
 
 .time-label {
   font-feature-settings: "tnum";
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   opacity: 0.8;
   min-width: 4.5em;
 }

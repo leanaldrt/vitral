@@ -16,6 +16,7 @@ pub struct AutoHide {
     menus: Vec<gtk::MenuButton>,
     last_activity: Cell<Instant>,
     pointer_on_bar: Cell<bool>,
+    engaged: Cell<bool>,
 }
 
 impl AutoHide {
@@ -27,6 +28,7 @@ impl AutoHide {
         header: &adw::HeaderBar,
         controls: &gtk::Revealer,
         menus: &[&gtk::MenuButton],
+        interactives: &[&gtk::Widget],
     ) -> Rc<Self> {
         let this = Rc::new(Self {
             toolbar: toolbar.clone(),
@@ -34,7 +36,21 @@ impl AutoHide {
             menus: menus.iter().map(|menu| (*menu).clone()).collect(),
             last_activity: Cell::new(Instant::now()),
             pointer_on_bar: Cell::new(false),
+            engaged: Cell::default(),
         });
+        // Dragging a slider (seek, volume) is continuous activity even
+        // though the pointer barely moves and the child gesture swallows
+        // the motion events the window controller would otherwise see.
+        for widget in interactives {
+            if let Some(scale) = widget.downcast_ref::<gtk::Scale>() {
+                let this = this.clone();
+                scale.connect_value_changed(move |_| this.wake());
+            }
+            if let Some(button) = widget.downcast_ref::<gtk::ScaleButton>() {
+                let this = this.clone();
+                button.connect_value_changed(move |_, _| this.wake());
+            }
+        }
         this.watch_bar(header);
         // The panel and not the revealer around it: the revealer also covers
         // the panel's margins, where a resting pointer must not hold the bars.
@@ -53,7 +69,7 @@ impl AutoHide {
             .menus
             .iter()
             .any(|menu| menu.popover().is_some_and(|popover| popover.is_visible()));
-        let held = self.pointer_on_bar.get() || menu_open;
+        let held = self.pointer_on_bar.get() || self.engaged.get() || menu_open;
         let idle = self.last_activity.get().elapsed();
         if let Some((controls, header)) = bars_after(idle, held, over_media) {
             self.show(controls, header);
@@ -83,6 +99,18 @@ impl AutoHide {
             this.last_activity.set(Instant::now());
         });
         bar.add_controller(motion);
+        // Press-and-hold on any bar control (slider drags included) keeps
+        // the bars up until release, however slowly the value changes.
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let this = self.clone();
+        click.connect_pressed(move |_, _, _, _| {
+            this.engaged.set(true);
+            this.wake();
+        });
+        let this = self.clone();
+        click.connect_released(move |_, _, _, _| this.engaged.set(false));
+        bar.add_controller(click);
     }
 
     fn watch_window(self: &Rc<Self>, window: &adw::ApplicationWindow) {

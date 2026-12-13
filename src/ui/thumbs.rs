@@ -6,6 +6,7 @@ use crate::media::MediaKind;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -25,6 +26,15 @@ struct Thumbs {
 
 thread_local! {
     static THUMBS: RefCell<Option<Rc<Thumbs>>> = RefCell::new(None);
+}
+
+static PLAYING: AtomicBool = AtomicBool::new(false);
+
+/// While a video is playing, thumbnail decoding pauses: one ffmpeg decode
+/// per sibling file is exactly the background CPU/disk work that makes
+/// playback stutter, especially on high-bitrate files.
+pub fn set_playing(playing: bool) {
+    PLAYING.store(playing, Ordering::Relaxed);
 }
 
 fn instance() -> Rc<Thumbs> {
@@ -89,6 +99,9 @@ impl Thumbs {
         let (done_tx, done_rx) = mpsc::channel::<(String, Option<Vec<u8>>)>();
         std::thread::spawn(move || {
             while let Ok(job) = job_rx.recv() {
+                while PLAYING.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
                 let bytes = extract(&job.path);
                 if done_tx.send((job.path, bytes)).is_err() {
                     break;

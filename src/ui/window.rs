@@ -21,7 +21,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Instant;
 use std::time::Duration;
@@ -185,6 +185,7 @@ impl PlayerWindow {
                 &controls.subtitle_button,
                 &controls.video_button,
             ],
+            &[&controls.volume.clone().upcast::<gtk::Widget>()],
         );
 
         let this = Self {
@@ -756,6 +757,7 @@ impl PlayerWindow {
             let over_media = stack.visible_child_name().as_deref() == Some("video")
                 && playlist.borrow().current.is_some();
             bars.tick(over_media);
+            crate::ui::thumbs::set_playing(!paused && playlist.borrow().current.is_some());
             play_button.set_icon_name(if paused {
                 "media-playback-start-symbolic"
             } else {
@@ -1057,7 +1059,7 @@ fn build_controls(
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 4);
     controls.add_css_class("controls");
 
-    let seek_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let seek_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let elapsed = gtk::Label::new(Some("0:00"));
     elapsed.add_css_class("time-label");
     elapsed.set_halign(gtk::Align::Start);
@@ -1380,7 +1382,16 @@ fn setup_scrub_preview(
 
             // Only the newest position is kept: while the pointer moves, each
             // decode finishes and the next one starts from wherever it is now.
-            scrub.borrow_mut().wanted = Some(Frame { path, seconds });
+            {
+                let mut state = scrub.borrow_mut();
+                if state.busy {
+                    // Supersede the in-flight decode: its thread notices the
+                    // generation change, kills ffmpeg and frees the slot so
+                    // the newest position starts right away.
+                    state.generation.fetch_add(1, Ordering::Relaxed);
+                }
+                state.wanted = Some(Frame { path, seconds });
+            }
             fetch_next(&scrub, &picture);
         });
     }
@@ -1407,6 +1418,7 @@ struct Scrub {
     cache: HashMap<(String, i64), gdk::Texture>,
     wanted: Option<Frame>,
     busy: bool,
+    generation: Arc<AtomicU64>,
 }
 
 impl Scrub {
@@ -1440,8 +1452,11 @@ fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture) {
     {
         let path = key.0.clone();
         let timestamp = format!("{:.2}", key.1 as f64 / 2.0);
+        let generation = scrub.borrow().generation.clone();
+        let my_generation = generation.load(Ordering::Relaxed);
         std::thread::spawn(move || {
-            let output = crate::platform::command(crate::platform::helper_program("ffmpeg"))
+            use std::io::Read as _;
+            let spawned = crate::platform::command(crate::platform::helper_program("ffmpeg"))
                 .args([
                     "-hide_banner",
                     "-loglevel",
@@ -1460,12 +1475,39 @@ fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture) {
                     "png",
                     "pipe:1",
                 ])
-                .output();
-            let bytes = output
-                .ok()
-                .filter(|output| output.status.success())
-                .map(|output| output.stdout)
-                .filter(|bytes| !bytes.is_empty());
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            let bytes = match spawned {
+                Ok(mut child) => {
+                    let mut stdout = child.stdout.take();
+                    let status = loop {
+                        if generation.load(Ordering::Relaxed) != my_generation {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            break None;
+                        }
+                        match child.try_wait() {
+                            Ok(Some(status)) => break Some(status),
+                            Ok(None) => std::thread::sleep(Duration::from_millis(15)),
+                            Err(_) => break None,
+                        }
+                    };
+                    match (status, stdout.as_mut()) {
+                        (Some(status), Some(out)) if status.success() => {
+                            let mut buf = Vec::new();
+                            if out.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                                Some(buf)
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    }
+                }
+                Err(_) => None,
+            };
             let _ = sender.send(bytes);
         });
     }
