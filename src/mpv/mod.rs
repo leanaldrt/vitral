@@ -40,6 +40,7 @@ impl Player {
             ("cache", "yes"),
             ("demuxer-seekable-cache", "yes"),
             ("cache-pause", "no"),
+            ("video-sync", "display-resample"),
             ("demuxer-max-bytes", "512M"),
             ("ytdl", "yes"),
             ("audio-display", "embedded-first"),

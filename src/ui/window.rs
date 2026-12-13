@@ -1384,15 +1384,17 @@ fn setup_scrub_preview(
             // decode finishes and the next one starts from wherever it is now.
             {
                 let mut state = scrub.borrow_mut();
-                if state.busy {
+                let new_key = (path.clone(), (seconds * 2.0).round() as i64);
+                if state.busy && state.in_flight.as_ref() != Some(&new_key) {
                     // Supersede the in-flight decode: its thread notices the
                     // generation change, kills ffmpeg and frees the slot so
                     // the newest position starts right away.
                     state.generation.fetch_add(1, Ordering::Relaxed);
                 }
                 state.wanted = Some(Frame { path, seconds });
+                state.last_motion = Some(Instant::now());
             }
-            fetch_next(&scrub, &picture);
+            fetch_next(&scrub, &picture, false);
         });
     }
     {
@@ -1404,6 +1406,28 @@ fn setup_scrub_preview(
         });
     }
     seek.add_controller(motion);
+    // When the pointer stops, refine the preview to the exact frame: the
+    // fast pass shows the nearest keyframe (skip-frame decode), which can
+    // be a few seconds off on long-GOP files.
+    {
+        let scrub = scrub.clone();
+        let picture = picture.clone();
+        glib::timeout_add_local(Duration::from_millis(60), move || {
+            let due = {
+                let state = scrub.borrow();
+                !state.busy
+                    && state.wanted_key().is_some()
+                    && state.wanted_key() != state.exact_for
+                    && state
+                        .last_motion
+                        .is_some_and(|t| t.elapsed() > Duration::from_millis(180))
+            };
+            if due {
+                fetch_next(&scrub, &picture, true);
+            }
+            glib::ControlFlow::Continue
+        });
+    }
 }
 
 /// A position under the pointer. Frames are keyed by half a second, so
@@ -1419,6 +1443,10 @@ struct Scrub {
     wanted: Option<Frame>,
     busy: bool,
     generation: Arc<AtomicU64>,
+    in_flight: Option<(String, i64)>,
+    exact_for: Option<(String, i64)>,
+    last_motion: Option<Instant>,
+    last_spawn: Option<Instant>,
 }
 
 impl Scrub {
@@ -1431,7 +1459,7 @@ impl Scrub {
 
 /// Shows the wanted frame, decoding it when it is not cached. At most one
 /// ffmpeg runs at a time; when it finishes, the newest wanted frame starts.
-fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture) {
+fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture, exact: bool) {
     let key = {
         let state = scrub.borrow();
         if state.busy {
@@ -1442,39 +1470,66 @@ fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture) {
             None => return,
         }
     };
-    if let Some(texture) = scrub.borrow().cache.get(&key).cloned() {
-        picture.set_paintable(Some(&texture));
-        return;
+    {
+        let state = scrub.borrow();
+        if let Some(texture) = state.cache.get(&key).cloned() {
+            if !exact || state.exact_for.as_ref() == Some(&key) {
+                picture.set_paintable(Some(&texture));
+                return;
+            }
+        }
+        // Spawn throttle while the pointer sweeps: at most ~11 ffmpeg
+        // launches per second; the pollers retry until the slot frees.
+        if state.last_spawn.is_some_and(|t| t.elapsed() < Duration::from_millis(90)) {
+            return;
+        }
     }
 
-    scrub.borrow_mut().busy = true;
+    {
+        let mut state = scrub.borrow_mut();
+        state.busy = true;
+        state.in_flight = Some(key.clone());
+        state.last_spawn = Some(Instant::now());
+    }
     let (sender, receiver) = mpsc::channel::<Option<Vec<u8>>>();
     {
         let path = key.0.clone();
         let timestamp = format!("{:.2}", key.1 as f64 / 2.0);
         let generation = scrub.borrow().generation.clone();
         let my_generation = generation.load(Ordering::Relaxed);
+        let args: Vec<String> = {
+            let mut v: Vec<String> = ["-hide_banner", "-loglevel", "error"]
+                .into_iter()
+                .map(|s| s.to_string())
+                .collect();
+            if !exact {
+                // Fast pass while moving: decode only keyframes. The frame
+                // can be a few seconds early on long-GOP files; the exact
+                // pass replaces it once the pointer stops.
+                v.push("-skip_frame".into());
+                v.push("nokey".into());
+            }
+            v.extend([
+                "-ss".to_string(),
+                timestamp.clone(),
+                "-i".to_string(),
+                path.clone(),
+                "-frames:v".into(),
+                "1".into(),
+                "-vf".into(),
+                "scale=160:-2".into(),
+                "-f".into(),
+                "image2pipe".into(),
+                "-vcodec".into(),
+                "png".into(),
+                "pipe:1".into(),
+            ]);
+            v
+        };
         std::thread::spawn(move || {
             use std::io::Read as _;
             let spawned = crate::platform::command(crate::platform::helper_program("ffmpeg"))
-                .args([
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-ss",
-                    &timestamp,
-                    "-i",
-                    &path,
-                    "-frames:v",
-                    "1",
-                    "-vf",
-                    "scale=160:-2",
-                    "-f",
-                    "image2pipe",
-                    "-vcodec",
-                    "png",
-                    "pipe:1",
-                ])
+                .args(&args)
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::null())
@@ -1526,6 +1581,10 @@ fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture) {
         let stale = {
             let mut state = scrub.borrow_mut();
             state.busy = false;
+            state.in_flight = None;
+            if exact && texture.is_some() {
+                state.exact_for = Some(key.clone());
+            }
             if let Some(texture) = &texture {
                 if state.cache.len() > 240 {
                     state.cache.clear();
@@ -1536,7 +1595,7 @@ fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture) {
         };
         if stale {
             // The pointer moved on while this frame decoded: fetch the newest.
-            fetch_next(&scrub, &picture);
+            fetch_next(&scrub, &picture, false);
         } else if let Some(texture) = texture {
             picture.set_paintable(Some(&texture));
         }
