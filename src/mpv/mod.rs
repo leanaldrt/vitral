@@ -38,7 +38,8 @@ impl Player {
             // A deeper cache keeps high-bitrate files from re-reading the
             // disk mid-scene; seekable cache avoids re-demuxing on scrub.
             ("cache", "yes"),
-            ("cache-seekable", "yes"),
+            ("demuxer-seekable-cache", "yes"),
+            ("cache-pause", "no"),
             ("demuxer-max-bytes", "512M"),
             ("ytdl", "yes"),
             ("audio-display", "embedded-first"),
