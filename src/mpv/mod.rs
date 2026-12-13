@@ -39,7 +39,7 @@ impl Player {
             // disk mid-scene; seekable cache avoids re-demuxing on scrub.
             ("cache", "yes"),
             ("cache-seekable", "yes"),
-            ("demuxer-max-bytes", "512MiB"),
+            ("demuxer-max-bytes", "512M"),
             ("ytdl", "yes"),
             ("audio-display", "embedded-first"),
             ("image-display-duration", "inf"),
