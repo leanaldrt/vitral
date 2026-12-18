@@ -101,23 +101,34 @@ impl AutoHide {
         bar.add_controller(motion);
         // Press-and-hold on any bar control (slider drags included) keeps
         // the bars up until release, however slowly the value changes.
-        let click = gtk::GestureClick::new();
-        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        // Raw events, not a click gesture: a slider claims the press, which
+        // cancels any gesture on the bar before it can report the release.
+        let press = gtk::EventControllerLegacy::new();
+        press.set_propagation_phase(gtk::PropagationPhase::Capture);
         let this = self.clone();
-        click.connect_pressed(move |_, _, _, _| {
-            this.engaged.set(true);
-            this.wake();
+        press.connect_event(move |_, event| {
+            if let Some(engaged) = engaged_after(event.event_type()) {
+                this.engaged.set(engaged);
+                this.wake();
+            }
+            glib::Propagation::Proceed
         });
-        let this = self.clone();
-        click.connect_released(move |_, _, _, _| this.engaged.set(false));
-        bar.add_controller(click);
+        bar.add_controller(press);
     }
 
     fn watch_window(self: &Rc<Self>, window: &adw::ApplicationWindow) {
         let motion = gtk::EventControllerMotion::new();
         let this = self.clone();
         let last_position = Cell::new((-1.0_f64, -1.0_f64));
-        motion.connect_motion(move |_, x, y| {
+        motion.connect_motion(move |motion, x, y| {
+            // Moving the window by its header hands the pointer to the system,
+            // which keeps the release; motion with no button down ends the hold.
+            if !motion
+                .current_event_state()
+                .contains(gdk::ModifierType::BUTTON1_MASK)
+            {
+                this.engaged.set(false);
+            }
             // Some compositors/engines emit repeated motion at the same
             // coordinates; only real movement keeps the bars alive.
             if last_position.get() != (x, y) {
@@ -147,6 +158,19 @@ impl AutoHide {
     }
 }
 
+/// Whether a bar is being held after an event on it, or `None` if the event
+/// does not change that.
+fn engaged_after(event: gdk::EventType) -> Option<bool> {
+    match event {
+        gdk::EventType::ButtonPress | gdk::EventType::TouchBegin => Some(true),
+        gdk::EventType::ButtonRelease
+        | gdk::EventType::TouchEnd
+        | gdk::EventType::TouchCancel
+        | gdk::EventType::GrabBroken => Some(false),
+        _ => None,
+    }
+}
+
 /// Visibility of (playback bar, header) after `idle` without input, or `None`
 /// to leave both as they are. `held` means the pointer rests on a bar or one
 /// of their menus is open.
@@ -163,6 +187,17 @@ fn bars_after(idle: Duration, held: bool, over_media: bool) -> Option<(bool, boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_press_holds_the_bars_until_it_ends_or_is_cancelled() {
+        use gdk::EventType::*;
+        assert_eq!(engaged_after(ButtonPress), Some(true));
+        assert_eq!(engaged_after(TouchBegin), Some(true));
+        for end in [ButtonRelease, TouchEnd, TouchCancel, GrabBroken] {
+            assert_eq!(engaged_after(end), Some(false));
+        }
+        assert_eq!(engaged_after(MotionNotify), None);
+    }
 
     #[test]
     fn idle_bars_leave_the_picture_but_keep_the_header_elsewhere() {
