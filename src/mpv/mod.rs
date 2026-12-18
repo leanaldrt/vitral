@@ -105,9 +105,8 @@ impl Player {
 
             let err = sys::mpv_initialize(handle);
             if err < 0 {
-                let msg = player.error_string(err);
-                sys::mpv_terminate_destroy(handle);
-                return Err(msg);
+                // Dropping `player` destroys the handle.
+                return Err(player.error_string(err));
             }
             Ok(player)
         }
@@ -213,6 +212,32 @@ impl Player {
 
     pub fn load_file(&self, path: &str, mode: &str) -> Result<(), String> {
         self.command(&["loadfile", path, mode])
+    }
+
+    /// Drains the pending events and reports how the file ended, if it did:
+    /// `Err` when libmpv could not play it. With `keep-open=always` a normal
+    /// end shows up in the `eof-reached` property instead.
+    pub fn file_ended(&self) -> Option<Result<(), String>> {
+        let mut ended = None;
+        loop {
+            // SAFETY: the event and its data stay valid until the next
+            // mpv_wait_event call on this handle, which this loop makes.
+            unsafe {
+                let event = &*sys::mpv_wait_event(self.handle, 0.0);
+                match event.event_id {
+                    sys::MPV_EVENT_NONE => return ended,
+                    sys::MPV_EVENT_END_FILE if !event.data.is_null() => {
+                        let end = &*(event.data as *const sys::MpvEventEndFile);
+                        ended = Some(if end.reason == sys::MPV_END_FILE_REASON_ERROR {
+                            Err(self.error_string(end.error))
+                        } else {
+                            Ok(())
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     pub fn handle(&self) -> *mut sys::MpvHandle {

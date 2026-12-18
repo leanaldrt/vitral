@@ -293,7 +293,14 @@ pub fn extract_wav(
         if cancel.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
-        let eof = player.get_flag("eof-reached").unwrap_or(false);
+        // A file that cannot be opened or has no audio track never reaches
+        // "eof-reached": libmpv ends it with an error instead.
+        let ended = match player.file_ended() {
+            Some(Err(err)) => return Err(format!("cannot extract audio: {err}")),
+            Some(Ok(())) => true,
+            None => false,
+        };
+        let eof = ended || player.get_flag("eof-reached").unwrap_or(false);
         let duration = player.get_f64("duration").unwrap_or(0.0);
         let position = player.get_f64("time-pos").unwrap_or(0.0);
         if duration > 0.0 {
@@ -816,6 +823,69 @@ mod tests {
             start,
             end,
         }
+    }
+
+    /// Runs `extract_wav` with a deadline, so a hang fails instead of blocking.
+    fn extract_with_deadline(media: &Path, wav: &Path) -> Result<(), String> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let deadline = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(10));
+            deadline.store(true, Ordering::Relaxed);
+        });
+        extract_wav(media, wav, &cancel, &|_| {})
+    }
+
+    fn extraction_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vitral-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn extracting_from_media_without_audio_is_an_error() {
+        let dir = extraction_dir("no-audio");
+        let media = dir.join("picture.ppm");
+        let mut picture = b"P6\n16 16\n255\n".to_vec();
+        picture.extend([128u8; 16 * 16 * 3]);
+        fs::write(&media, picture).unwrap();
+        let result = extract_with_deadline(&media, &dir.join("audio.wav"));
+        let _ = fs::remove_dir_all(&dir);
+        let err = result.unwrap_err();
+        assert!(err.contains("cannot extract audio"), "{err}");
+    }
+
+    #[test]
+    fn extracting_from_a_missing_file_is_an_error() {
+        let dir = extraction_dir("missing");
+        let result = extract_with_deadline(&dir.join("missing.mkv"), &dir.join("audio.wav"));
+        let _ = fs::remove_dir_all(&dir);
+        let err = result.unwrap_err();
+        assert!(err.contains("cannot extract audio"), "{err}");
+    }
+
+    #[test]
+    fn extracts_audio_as_16khz_mono() {
+        let dir = extraction_dir("audio");
+        let media = dir.join("tone.wav");
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&media, spec).unwrap();
+        for index in 0..48_000 {
+            writer.write_sample((index % 100) as i16 * 100).unwrap();
+        }
+        writer.finalize().unwrap();
+        let wav = dir.join("audio.wav");
+        let result = extract_with_deadline(&media, &wav);
+        let samples = read_samples(&wav);
+        let _ = fs::remove_dir_all(&dir);
+        result.unwrap();
+        // Half a second of sound.
+        assert!((7_000..=9_000).contains(&samples.unwrap().len()));
     }
 
     #[test]
