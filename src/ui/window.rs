@@ -1491,12 +1491,12 @@ fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture, exact: bool) {
         state.in_flight = Some(key.clone());
         state.last_spawn = Some(Instant::now());
     }
+    let generation = scrub.borrow().generation.clone();
+    let my_generation = generation.load(Ordering::Relaxed);
     let (sender, receiver) = mpsc::channel::<Option<Vec<u8>>>();
     {
         let path = key.0.clone();
         let timestamp = format!("{:.2}", key.1 as f64 / 2.0);
-        let generation = scrub.borrow().generation.clone();
-        let my_generation = generation.load(Ordering::Relaxed);
         let args: Vec<String> = {
             let mut v: Vec<String> = ["-hide_banner", "-loglevel", "error"]
                 .into_iter()
@@ -1527,42 +1527,11 @@ fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture, exact: bool) {
             v
         };
         std::thread::spawn(move || {
-            use std::io::Read as _;
-            let spawned = crate::platform::command(crate::platform::helper_program("ffmpeg"))
-                .args(&args)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::null())
-                .spawn();
-            let bytes = match spawned {
-                Ok(mut child) => {
-                    let mut stdout = child.stdout.take();
-                    let status = loop {
-                        if generation.load(Ordering::Relaxed) != my_generation {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                            break None;
-                        }
-                        match child.try_wait() {
-                            Ok(Some(status)) => break Some(status),
-                            Ok(None) => std::thread::sleep(Duration::from_millis(15)),
-                            Err(_) => break None,
-                        }
-                    };
-                    match (status, stdout.as_mut()) {
-                        (Some(status), Some(out)) if status.success() => {
-                            let mut buf = Vec::new();
-                            if out.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
-                                Some(buf)
-                            } else {
-                                None
-                            }
-                        }
-                        _ => None,
-                    }
-                }
-                Err(_) => None,
-            };
+            let mut ffmpeg =
+                crate::platform::command(crate::platform::helper_program("ffmpeg"));
+            let bytes = crate::platform::output_cancellable(ffmpeg.args(&args), || {
+                generation.load(Ordering::Relaxed) != my_generation
+            });
             let _ = sender.send(bytes);
         });
     }
@@ -1582,7 +1551,10 @@ fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture, exact: bool) {
             let mut state = scrub.borrow_mut();
             state.busy = false;
             state.in_flight = None;
-            if exact && texture.is_some() {
+            // A frame that cannot be decoded counts as done too; otherwise the
+            // refine timer would start ffmpeg again and again for it.
+            let superseded = state.generation.load(Ordering::Relaxed) != my_generation;
+            if exact && (texture.is_some() || !superseded) {
                 state.exact_for = Some(key.clone());
             }
             if let Some(texture) = &texture {
