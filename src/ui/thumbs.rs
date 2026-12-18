@@ -32,9 +32,15 @@ static PLAYING: AtomicBool = AtomicBool::new(false);
 
 /// While a video is playing, thumbnail decoding pauses: one ffmpeg decode
 /// per sibling file is exactly the background CPU/disk work that makes
-/// playback stutter, especially on high-bitrate files.
-pub fn set_playing(playing: bool) {
-    PLAYING.store(playing, Ordering::Relaxed);
+/// playback stutter, especially on high-bitrate files. Music and pictures
+/// leave room for it. `current` is the kind of the loaded item, if any.
+pub fn set_playing(current: Option<MediaKind>, paused: bool) {
+    PLAYING.store(holds_decoding(current, paused), Ordering::Relaxed);
+}
+
+fn holds_decoding(current: Option<MediaKind>, paused: bool) -> bool {
+    // `Other` may still be a video, so it counts as one.
+    !paused && matches!(current, Some(MediaKind::Video | MediaKind::Other))
 }
 
 fn instance() -> Rc<Thumbs> {
@@ -184,4 +190,19 @@ fn extract(path: &str) -> Option<Vec<u8>> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_playing_video_holds_thumbnail_decoding() {
+        assert!(holds_decoding(Some(MediaKind::Video), false));
+        assert!(holds_decoding(Some(MediaKind::Other), false));
+        assert!(!holds_decoding(Some(MediaKind::Video), true));
+        assert!(!holds_decoding(Some(MediaKind::Audio), false));
+        assert!(!holds_decoding(Some(MediaKind::Image), false));
+        assert!(!holds_decoding(None, false));
+    }
 }

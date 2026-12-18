@@ -275,6 +275,56 @@ mod tests {
         None
     }
 
+    #[test]
+    fn removing_the_playing_item_starts_the_next_one() {
+        let dir = std::env::temp_dir().join(format!("vitral-playlist-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let items: Vec<MediaItem> = ["a", "b", "c"]
+            .map(|title| {
+                // One pixel, so every item loads without any other file.
+                let path = dir.join(format!("{title}.ppm"));
+                std::fs::write(&path, b"P6 1 1 255\n\x00\x00\x00").unwrap();
+                MediaItem {
+                    path: path.to_string_lossy().into_owned(),
+                    kind: MediaKind::Image,
+                    title: title.into(),
+                }
+            })
+            .to_vec();
+        let player = Player::new_probe().unwrap();
+        for item in &items {
+            player.load_file(&item.path, "append-play").unwrap();
+        }
+        let wait_for = |title: &str| {
+            let name = format!("{title}.ppm");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while player.get_string("filename").as_deref() != Some(name.as_str())
+                || player.get_f64("video-params/w").is_none()
+            {
+                assert!(std::time::Instant::now() < deadline, "{name} never played");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        let state = Rc::new(RefCell::new(PlaylistState {
+            items,
+            current: Some(1),
+            ..Default::default()
+        }));
+        player.command(&["playlist-play-index", "1"]).unwrap();
+        wait_for("b");
+
+        remove_item(&player, &state, 1);
+        wait_for("c");
+        assert_eq!(state.borrow().current, Some(1));
+
+        // Nothing follows the last item, so playback goes back to the previous.
+        remove_item(&player, &state, 1);
+        wait_for("a");
+        assert_eq!(state.borrow().current, Some(0));
+        drop(player);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// The only test that touches GTK, which must stay on one thread.
     #[test]
     fn each_row_removes_its_own_item_and_keeps_the_search() {

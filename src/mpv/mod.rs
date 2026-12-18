@@ -39,6 +39,7 @@ impl Player {
             // disk mid-scene; seekable cache avoids re-demuxing on scrub.
             ("cache", "yes"),
             ("demuxer-seekable-cache", "yes"),
+            // Local files only: `adapt_buffering` turns this on for streams.
             ("cache-pause", "no"),
             ("video-sync", "display-resample"),
             // Frames are drawn on the GTK thread. With the default offset
@@ -239,6 +240,17 @@ impl Player {
         }
     }
 
+    /// Lets a network stream pause to rebuffer when its cache runs dry. Local
+    /// files keep playing through a short stall instead.
+    pub fn adapt_buffering(&self) {
+        let Some(network) = self.get_flag("demuxer-via-network") else {
+            return;
+        };
+        if self.get_flag("cache-pause") != Some(network) {
+            let _ = self.set_flag("cache-pause", network);
+        }
+    }
+
     pub fn load_file(&self, path: &str, mode: &str) -> Result<(), String> {
         self.command(&["loadfile", path, mode])
     }
@@ -427,6 +439,74 @@ mod tests {
         assert!(needs_fast_scaling(true, 2160.0, 3840.0));
         assert!(!needs_fast_scaling(true, 2560.0, 1440.0));
         assert!(!needs_fast_scaling(false, 6000.0, 4000.0));
+    }
+
+    /// Four seconds of silence in the AU format, whose header is all a player
+    /// needs to start.
+    fn silence() -> Vec<u8> {
+        const RATE: u32 = 192_000;
+        const CHANNELS: u32 = 8;
+        let size = 4 * RATE * CHANNELS * 2;
+        let mut file = b".snd".to_vec();
+        // Header size, data size, 16-bit PCM, rate and channels.
+        for field in [24, size, 3, RATE, CHANNELS] {
+            file.extend(field.to_be_bytes());
+        }
+        file.resize(24 + size as usize, 0);
+        file
+    }
+
+    fn wait_for(what: &str, done: impl Fn() -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn only_network_streams_pause_to_rebuffer() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/tone.au", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut client in server.incoming().flatten() {
+                let _ = client.read(&mut [0; 4096]);
+                let body = silence();
+                let _ = write!(
+                    client,
+                    "HTTP/1.1 200 OK\r\nContent-Type: audio/basic\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                // Enough to start playing, then far less than playback needs.
+                let (start, rest) = body.split_at(4_000_000);
+                let _ = client.write_all(start);
+                for chunk in rest.chunks(12_800) {
+                    if client.write_all(chunk).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        });
+        let file = std::env::temp_dir().join(format!("vitral-buffering-{}.au", std::process::id()));
+        std::fs::write(&file, silence()).unwrap();
+
+        let player = Player::new_probe().unwrap();
+        // The setting the window's player starts with.
+        player.set_flag("cache-pause", false).unwrap();
+        player.set_flag("pause", false).unwrap();
+        for (path, network) in [(url.as_str(), true), (file.to_str().unwrap(), false)] {
+            player.load_file(path, "replace").unwrap();
+            wait_for(path, || player.get_flag("demuxer-via-network") == Some(network));
+            player.adapt_buffering();
+            assert_eq!(player.get_flag("cache-pause"), Some(network), "{path}");
+            if network {
+                wait_for("rebuffering", || player.get_flag("paused-for-cache") == Some(true));
+            }
+        }
+        drop(player);
+        let _ = std::fs::remove_file(file);
     }
 
     #[test]

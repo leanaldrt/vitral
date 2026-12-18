@@ -761,7 +761,6 @@ impl PlayerWindow {
             let over_media = stack.visible_child_name().as_deref() == Some("video")
                 && playlist.borrow().current.is_some();
             bars.tick(over_media);
-            crate::ui::thumbs::set_playing(!paused && playlist.borrow().current.is_some());
             play_button.set_icon_name(if paused {
                 "media-playback-start-symbolic"
             } else {
@@ -832,6 +831,8 @@ impl PlayerWindow {
                     .and_then(|index| state.items.get(index))
                     .map(|item| item.kind)
             };
+            crate::ui::thumbs::set_playing(current_kind, paused);
+            player.adapt_buffering();
             if playlist.borrow().items.is_empty() {
                 stack.set_visible_child_name("empty");
                 return glib::ControlFlow::Continue;

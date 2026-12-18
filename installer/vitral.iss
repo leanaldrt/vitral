@@ -46,14 +46,16 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
+; Uninstalling deletes all of this, so no file type keeps pointing at Vitral.
+Root: HKCU; Subkey: "Software\Vitral"; Flags: uninsdeletekeyifempty
 ; ProgID and open command (single shared ProgID for all media extensions)
-Root: HKCU; Subkey: "Software\Classes\Vitral.Media"; ValueType: string; ValueName: ""; ValueData: "Vitral Media"
+Root: HKCU; Subkey: "Software\Classes\Vitral.Media"; ValueType: string; ValueName: ""; ValueData: "Vitral Media"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Vitral.Media\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKCU; Subkey: "Software\Classes\Vitral.Media\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 ; Capabilities: registering here makes Vitral appear in Settings > Default apps
-Root: HKCU; Subkey: "Software\Vitral\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Vitral"
+Root: HKCU; Subkey: "Software\Vitral\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Vitral"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Vitral\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Video, audio and image player with a folder playlist and local automatic subtitles"
-Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Vitral"; ValueData: "Software\Vitral\Capabilities"
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Vitral"; ValueData: "Software\Vitral\Capabilities"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp4"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mkv"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webm"; ValueData: "Vitral.Media"
