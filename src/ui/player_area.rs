@@ -3,11 +3,10 @@
 
 use crate::mpv::{Player, RenderContext};
 use gtk::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 pub struct VideoArea {
     pub widget: gtk::GLArea,
@@ -23,12 +22,9 @@ impl VideoArea {
         area.set_required_version(3, 3);
 
         let render: Rc<RefCell<Option<RenderContext>>> = Rc::new(RefCell::new(None));
-        let needs_render = Arc::new(AtomicBool::new(true));
-
         {
             let render = render.clone();
             let player = player.clone();
-            let needs_render = needs_render.clone();
             area.connect_realize(move |area| {
                 if let Some(context) = area.context() {
                     context.make_current();
@@ -73,7 +69,7 @@ impl VideoArea {
                         }
                     }
                 }
-                match RenderContext::new(&player, needs_render.clone()) {
+                match RenderContext::new(&player, redraw_request(area)) {
                     Ok(context) => {
                         *render.borrow_mut() = Some(context);
                         area.queue_render();
@@ -103,20 +99,66 @@ impl VideoArea {
 
         area.connect_resize(|area, _width, _height| area.queue_render());
 
-        {
-            let area = area.clone();
-            glib::timeout_add_local(Duration::from_millis(16), move || {
-                if needs_render.swap(false, Ordering::AcqRel) {
-                    area.queue_render();
-                }
-                glib::ControlFlow::Continue
-            });
-        }
-
         Self {
             widget: area,
             _render: render,
         }
     }
 
+}
+
+/// Display refreshes without a new frame after which the area stops following
+/// the frame clock (about a second at 60 Hz), so a paused player stays idle.
+const QUIET_TICKS: u32 = 60;
+
+/// Returns a callback for any thread that tells `area` there is a new frame.
+/// While frames keep coming, the area checks for one on every display refresh.
+/// The frame clock keeps running that way; starting it again for each frame
+/// misses refreshes and drops frames.
+fn redraw_request(area: &gtk::GLArea) -> impl Fn() + Send + Sync + 'static {
+    let area: glib::SendWeakRef<gtk::GLArea> = area.downgrade().into();
+    let new_frame = Arc::new(AtomicBool::new(false));
+    let following = Arc::new(AtomicBool::new(false));
+    move || {
+        new_frame.store(true, Ordering::SeqCst);
+        if following.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let area = area.clone();
+        let new_frame = new_frame.clone();
+        let following = following.clone();
+        glib::idle_add_full(glib::Priority::HIGH, move || {
+            if let Some(area) = area.upgrade() {
+                follow_frame_clock(&area, new_frame.clone(), following.clone());
+            }
+            glib::ControlFlow::Break
+        });
+    }
+}
+
+fn follow_frame_clock(
+    area: &gtk::GLArea,
+    new_frame: Arc<AtomicBool>,
+    following: Arc<AtomicBool>,
+) {
+    let quiet = Cell::new(0);
+    area.add_tick_callback(move |area, _clock| {
+        if new_frame.swap(false, Ordering::SeqCst) {
+            quiet.set(0);
+            area.queue_render();
+            return glib::ControlFlow::Continue;
+        }
+        quiet.set(quiet.get() + 1);
+        if quiet.get() < QUIET_TICKS {
+            return glib::ControlFlow::Continue;
+        }
+        following.store(false, Ordering::SeqCst);
+        // A frame that arrived just before the store saw `following` still set
+        // and asked for nothing, so take the area back for it.
+        if new_frame.load(Ordering::SeqCst) && !following.swap(true, Ordering::SeqCst) {
+            quiet.set(0);
+            return glib::ControlFlow::Continue;
+        }
+        glib::ControlFlow::Break
+    });
 }

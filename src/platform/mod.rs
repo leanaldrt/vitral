@@ -217,6 +217,71 @@ pub fn init_bundled_resources() {
     }
 }
 
+/// Turns on GTK's Direct Composition support, which GTK 4.24 ships disabled.
+/// Without it GTK cannot use any GPU renderer on Windows: each video frame is
+/// copied to main memory and the window is blended on the CPU. Call this
+/// before GTK starts. A GDK_DEBUG that is already set wins, so setting it
+/// to an empty value turns this off.
+pub fn enable_gpu_composition() {
+    #[cfg(windows)]
+    {
+        if std::env::var_os("GDK_DEBUG").is_none() {
+            std::env::set_var("GDK_DEBUG", "dcomp");
+        }
+    }
+}
+
+/// True when the window is drawn by the GPU on Windows. Those surfaces are
+/// opaque: whatever GTK leaves transparent shows up black, shadows included.
+pub fn gpu_composition() -> bool {
+    cfg!(windows) && std::env::var("GDK_DEBUG").is_ok_and(|value| value.contains("dcomp"))
+}
+
+/// Asks Windows 11 to round the corners of `widget`'s own window, in place of
+/// the corners GTK can only draw on a transparent surface. Earlier versions of
+/// Windows ignore it and keep square corners.
+pub fn round_corners(widget: &impl gtk::glib::object::IsA<gtk::Native>) {
+    #[cfg(windows)]
+    {
+        use glib::translate::ToGlibPtr;
+        use gtk::prelude::NativeExt;
+        use std::ffi::c_void;
+        #[link(name = "dwmapi")]
+        unsafe extern "system" {
+            fn DwmSetWindowAttribute(
+                window: *mut c_void,
+                attribute: u32,
+                value: *const c_void,
+                size: u32,
+            ) -> i32;
+        }
+        unsafe extern "C" {
+            // Exported by GTK itself, which is already linked.
+            fn gdk_win32_surface_get_handle(surface: *mut c_void) -> *mut c_void;
+        }
+        const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+        static DWMWCP_ROUND: u32 = 2;
+
+        let Some(surface) = widget.surface() else {
+            return;
+        };
+        let surface: *mut gdk::ffi::GdkSurface = surface.to_glib_none().0;
+        // SAFETY: the surface is alive for the call, and on Windows every
+        // GdkSurface is a win32 surface with a window handle.
+        unsafe {
+            let window = gdk_win32_surface_get_handle(surface.cast());
+            DwmSetWindowAttribute(
+                window,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&raw const DWMWCP_ROUND).cast(),
+                size_of::<u32>() as u32,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = widget;
+}
+
 pub fn pin_numeric_locale() {
     unsafe {
         setlocale(LC_NUMERIC, c"C".as_ptr());

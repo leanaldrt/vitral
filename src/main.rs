@@ -39,6 +39,7 @@ fn main() -> glib::ExitCode {
     std::env::set_var("LC_NUMERIC", "C");
     platform::init_locale();
     platform::init_bundled_resources();
+    platform::enable_gpu_composition();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(position) = args.iter().position(|arg| arg == "--check-media") {

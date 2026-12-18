@@ -1,5 +1,6 @@
 pub mod autohide;
 pub mod dismiss;
+pub mod edges;
 pub mod player_area;
 pub mod history_dialog;
 pub mod preferences;

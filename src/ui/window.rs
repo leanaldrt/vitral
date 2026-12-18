@@ -215,6 +215,9 @@ impl PlayerWindow {
         this.connect_keys();
         this.start_timer(&controls, mpris_receiver, mpris_updates, bars);
         this.set_accels();
+        if crate::platform::gpu_composition() {
+            crate::ui::edges::install(&window);
+        }
 
         {
             let playlist = this.playlist.clone();
@@ -710,6 +713,7 @@ impl PlayerWindow {
         let last_history = self.last_history.clone();
         let filter_ui = self.filter_ui.clone();
         let mut last_snapshot = Instant::now();
+        let mut quality_scaling = Vec::new();
         glib::timeout_add_local(Duration::from_millis(250), move || {
             while let Ok(command) = mpris_receiver.try_recv() {
                 match command {
@@ -834,6 +838,7 @@ impl PlayerWindow {
             }
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
+                player.adapt_scaling(current_kind == MediaKind::Video, &mut quality_scaling);
                 // Images keep only navigation and fullscreen: no audio, no
                 // subtitles, no play/pause, no video adjustments.
                 let is_image = current_kind == MediaKind::Image;

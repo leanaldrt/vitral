@@ -41,6 +41,10 @@ impl Player {
             ("demuxer-seekable-cache", "yes"),
             ("cache-pause", "no"),
             ("video-sync", "display-resample"),
+            // Frames are drawn on the GTK thread. With the default offset
+            // libmpv hands them over early and then sleeps inside the render
+            // call until their time comes, which freezes the whole interface.
+            ("video-timing-offset", "0"),
             ("demuxer-max-bytes", "512M"),
             ("ytdl", "yes"),
             ("audio-display", "embedded-first"),
@@ -210,6 +214,31 @@ impl Player {
         self.set_property_string(name, if value { "yes" } else { "no" })
     }
 
+    /// Trades scaling quality for speed on pictures above 2560x1440, where the
+    /// default scalers cost an integrated GPU half of the frames at 60 fps.
+    /// `saved` keeps the quality settings to bring back for smaller pictures.
+    pub fn adapt_scaling(&self, is_video: bool, saved: &mut Vec<(&'static str, String)>) {
+        let width = self.get_f64("video-params/w").unwrap_or(0.0);
+        let height = self.get_f64("video-params/h").unwrap_or(0.0);
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let fast = needs_fast_scaling(is_video, width, height);
+        if fast && saved.is_empty() {
+            for (name, value) in FAST_SCALING {
+                if let Some(current) = self.get_string(name) {
+                    if self.set_property_string(name, value).is_ok() {
+                        saved.push((*name, current));
+                    }
+                }
+            }
+        } else if !fast {
+            for (name, value) in saved.drain(..) {
+                let _ = self.set_property_string(name, &value);
+            }
+        }
+    }
+
     pub fn load_file(&self, path: &str, mode: &str) -> Result<(), String> {
         self.command(&["loadfile", path, mode])
     }
@@ -245,6 +274,22 @@ impl Player {
     }
 }
 
+/// The options of mpv's built-in "fast" profile that affect scaling.
+const FAST_SCALING: &[(&str, &str)] = &[
+    ("scale", "bilinear"),
+    ("dscale", "bilinear"),
+    ("dither", "no"),
+    ("correct-downscaling", "no"),
+    ("linear-downscaling", "no"),
+    ("sigmoid-upscaling", "no"),
+    ("hdr-compute-peak", "no"),
+];
+
+/// Still images are drawn once, so they always get the quality scalers.
+fn needs_fast_scaling(is_video: bool, width: f64, height: f64) -> bool {
+    is_video && width * height > 2560.0 * 1440.0
+}
+
 impl Drop for Player {
     fn drop(&mut self) {
         unsafe {
@@ -255,20 +300,20 @@ impl Drop for Player {
     }
 }
 
-struct UpdateData {
-    needs_render: std::sync::Arc<std::sync::atomic::AtomicBool>,
-}
+/// Called from a libmpv thread when there is a new frame to draw. It must not
+/// call libmpv.
+type OnUpdate = Box<dyn Fn() + Send + Sync>;
 
-unsafe impl Send for UpdateData {}
-unsafe impl Sync for UpdateData {}
+struct UpdateData {
+    on_update: OnUpdate,
+}
 
 unsafe extern "C" fn update_cb(data: *mut c_void) {
     if data.is_null() {
         return;
     }
     let data = &*(data as *const UpdateData);
-    data.needs_render
-        .store(true, std::sync::atomic::Ordering::Release);
+    (data.on_update)();
 }
 
 pub struct RenderContext {
@@ -281,7 +326,7 @@ unsafe impl Send for RenderContext {}
 impl RenderContext {
     pub fn new(
         player: &Player,
-        needs_render: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        on_update: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, String> {
         unsafe {
             let mut init = sys::MpvOpenglInitParams {
@@ -310,7 +355,9 @@ impl RenderContext {
                 return Err(player.error_string(err));
             }
 
-            let update = Box::new(UpdateData { needs_render });
+            let update = Box::new(UpdateData {
+                on_update: Box::new(on_update),
+            });
             sys::mpv_render_context_set_update_callback(
                 ctx,
                 Some(update_cb),
@@ -368,4 +415,28 @@ impl Drop for RenderContext {
 
 unsafe extern "C" fn get_proc_address(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
     unsafe { crate::platform::gl::get_proc_address(name) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_large_videos_use_fast_scaling() {
+        assert!(needs_fast_scaling(true, 3840.0, 2160.0));
+        assert!(needs_fast_scaling(true, 2160.0, 3840.0));
+        assert!(!needs_fast_scaling(true, 2560.0, 1440.0));
+        assert!(!needs_fast_scaling(false, 6000.0, 4000.0));
+    }
+
+    #[test]
+    fn mpv_accepts_every_fast_scaling_option() {
+        let player = Player::new_probe().unwrap();
+        for (name, value) in FAST_SCALING {
+            let quality = player.get_string(name).unwrap();
+            player.set_property_string(name, value).unwrap();
+            assert_eq!(player.get_string(name).as_deref(), Some(*value));
+            player.set_property_string(name, &quality).unwrap();
+        }
+    }
 }

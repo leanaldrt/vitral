@@ -159,3 +159,25 @@ headerbar button,
   background-color: alpha(white, 0.06);
   border: 1px solid alpha(white, 0.08);
 }
+
+/* Windows with GPU composition: window surfaces are opaque, so nothing may be
+   drawn outside them or rely on the desktop showing through. Windows rounds
+   the corners. */
+window.gpu-window {
+  background-color: @window_bg_color;
+  box-shadow: none;
+  border-radius: 0;
+  outline: none;
+}
+
+window.gpu-window popover > contents {
+  margin: 0;
+  background-color: @popover_bg_color;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+window.gpu-window tooltip {
+  border-radius: 0;
+  box-shadow: none;
+}
