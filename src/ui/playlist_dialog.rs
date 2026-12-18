@@ -73,55 +73,24 @@ pub fn present(
         });
     }
 
-    let rebuild = {
-        let list = list.clone();
-        let visible = visible.clone();
-        let state = state.clone();
-        Rc::new(move |query: &str| {
-            fill_list(&list, &visible, &state, query);
-        })
-    };
-    rebuild("");
-    {
-        let rebuild = rebuild.clone();
-        search.connect_search_changed(move |entry| {
-            rebuild(&entry.text());
-        });
-    }
+    let rows = Rc::new(Rows {
+        list,
+        visible,
+        state: state.clone(),
+        player: player.clone(),
+        query: RefCell::new(String::new()),
+    });
+    rows.fill();
+    search.connect_search_changed(move |entry| {
+        rows.query.replace(entry.text().to_lowercase());
+        rows.fill();
+    });
 
     {
-        let remove = gtk::Button::from_icon_name("user-trash-symbolic");
-        remove.set_tooltip_text(Some("Remove the selected item"));
-        remove.add_css_class("flat");
-        header.pack_end(&remove);
         let clear = gtk::Button::with_label("Clear");
         clear.set_tooltip_text(Some("Clear the playlist"));
         header.pack_end(&clear);
 
-        {
-            let list = list.clone();
-            let visible = visible.clone();
-            let state = state.clone();
-            let player = player.clone();
-            let rebuild = rebuild.clone();
-            remove.connect_clicked(move |_| {
-                let Some(row) = list.selected_row() else {
-                    return;
-                };
-                let Some(index) = visible.borrow().get(row.index() as usize).copied() else {
-                    return;
-                };
-                let was_current = state.borrow().current == Some(index);
-                remove_item(&player, &state, index);
-                if was_current {
-                    let next = state.borrow().current;
-                    if let Some(next) = next {
-                        let _ = player.command(&["playlist-play-index", &next.to_string()]);
-                    }
-                }
-                rebuild("");
-            });
-        }
         {
             let state = state.clone();
             let player = player.clone();
@@ -187,21 +156,52 @@ fn remove_item(player: &Player, state: &Rc<RefCell<PlaylistState>>, index: usize
     }
 }
 
-fn fill_list(
-    list: &gtk::ListBox,
-    visible: &Rc<RefCell<Vec<usize>>>,
-    state: &Rc<RefCell<PlaylistState>>,
-    query: &str,
-) {
+/// The list rows and what they show: the items that pass the type filter and
+/// the search text.
+struct Rows {
+    list: gtk::ListBox,
+    /// Playlist index of each row.
+    visible: Rc<RefCell<Vec<usize>>>,
+    state: Rc<RefCell<PlaylistState>>,
+    player: Rc<Player>,
+    /// Search text in lower case.
+    query: RefCell<String>,
+}
+
+impl Rows {
+    fn fill(self: &Rc<Self>) {
+        fill_list(self);
+    }
+
+    /// Button that removes the item of one row. The rows are rebuilt after
+    /// each removal, so `index` never goes stale.
+    fn remove_button(self: &Rc<Self>, index: usize) -> gtk::Button {
+        let remove = gtk::Button::from_icon_name("user-trash-symbolic");
+        remove.set_tooltip_text(Some("Remove from the playlist"));
+        remove.add_css_class("flat");
+        remove.set_valign(gtk::Align::Center);
+        let rows = Rc::downgrade(self);
+        remove.connect_clicked(move |_| {
+            if let Some(rows) = rows.upgrade() {
+                remove_item(&rows.player, &rows.state, index);
+                rows.fill();
+            }
+        });
+        remove
+    }
+}
+
+fn fill_list(rows: &Rc<Rows>) {
+    let Rows { list, visible, state, query, .. } = &**rows;
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
-    let query = query.to_lowercase();
+    let query = query.borrow();
     let state = state.borrow();
     let mut indices = Vec::new();
     for index in state.visible() {
         let item = &state.items[index];
-        if !query.is_empty() && !item.title.to_lowercase().contains(&query) {
+        if !query.is_empty() && !item.title.to_lowercase().contains(query.as_str()) {
             continue;
         }
         indices.push(index);
@@ -231,6 +231,7 @@ fn fill_list(
             check.add_css_class("accent");
             row_box.append(&check);
         }
+        row_box.append(&rows.remove_button(index));
         row.set_child(Some(&row_box));
         list.append(&row);
     }
@@ -252,5 +253,63 @@ fn kind_label(kind: MediaKind) -> &'static str {
         MediaKind::Audio => "Audio",
         MediaKind::Image => "Image",
         MediaKind::Other => "Other",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::MediaItem;
+
+    fn find_button(widget: &gtk::Widget) -> Option<gtk::Button> {
+        if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+            return Some(button.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(button) = find_button(&current) {
+                return Some(button);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    /// The only test that touches GTK, which must stay on one thread.
+    #[test]
+    fn each_row_removes_its_own_item_and_keeps_the_search() {
+        if gtk::init().is_err() {
+            eprintln!("skipped: no display");
+            return;
+        }
+        let items = ["alpha one", "beta", "alpha two"].map(|title| MediaItem {
+            path: format!("http://invalid.test/{title}"),
+            kind: MediaKind::Video,
+            title: title.into(),
+        });
+        let state = Rc::new(RefCell::new(PlaylistState {
+            items: items.to_vec(),
+            current: Some(1),
+            ..Default::default()
+        }));
+        let rows = Rc::new(Rows {
+            list: gtk::ListBox::new(),
+            visible: Rc::default(),
+            state: state.clone(),
+            player: Rc::new(Player::new_probe().unwrap()),
+            query: RefCell::new("alpha".into()),
+        });
+        rows.fill();
+        assert_eq!(*rows.visible.borrow(), [0, 2]);
+
+        let first = rows.list.row_at_index(0).unwrap();
+        find_button(first.upcast_ref()).unwrap().emit_clicked();
+
+        let titles: Vec<String> =
+            state.borrow().items.iter().map(|item| item.title.clone()).collect();
+        assert_eq!(titles, ["beta", "alpha two"]);
+        assert_eq!(state.borrow().current, Some(0), "still playing beta");
+        assert_eq!(*rows.visible.borrow(), [1], "the search still applies");
+        assert!(rows.list.row_at_index(1).is_none());
     }
 }
