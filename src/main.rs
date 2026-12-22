@@ -121,36 +121,21 @@ Run the app and download it, or set VITRAL_PARAKEET_MODEL.",
         );
         return glib::ExitCode::FAILURE;
     }
-    let media_path = std::path::Path::new(media);
-    let temp_dir = subs::data_dir().join("tmp");
-    let _ = std::fs::create_dir_all(&temp_dir);
-    let wav = temp_dir.join("audio.wav");
     let cancel = AtomicBool::new(false);
-    eprintln!("Extracting audio…");
-    if let Err(err) = subs::extract_wav(media_path, &wav, &cancel, &|progress| {
-        eprint!("\r  {}%", (progress * 100.0).round());
-    }) {
-        eprintln!("
-{err}");
-        return glib::ExitCode::FAILURE;
-    }
-    eprintln!("
-Transcribing with Parakeet v3…");
-    let words = match subs::transcribe(&pack, &wav, &cancel, &|_| {}) {
-        Ok(words) => words,
+    let status = std::cell::RefCell::new(String::new());
+    let progress = |_: f64, now: &str| {
+        if *status.borrow() != now {
+            eprintln!("{now}…");
+            status.replace(now.into());
+        }
+    };
+    let srt = match subs::generate(&pack, std::path::Path::new(media), &cancel, &progress) {
+        Ok(srt) => srt,
         Err(err) => {
             eprintln!("{err}");
             return glib::ExitCode::FAILURE;
         }
     };
-    let srt = subs::subtitle_path(media_path);
-    if let Err(err) = subs::write_srt(&srt, &words) {
-        eprintln!("{err}");
-        return glib::ExitCode::FAILURE;
-    }
-    if std::env::var_os("VITRAL_KEEP_WAV").is_none() {
-        let _ = std::fs::remove_file(&wav);
-    }
     println!("{}", srt.display());
     glib::ExitCode::SUCCESS
 }

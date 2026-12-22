@@ -278,6 +278,31 @@ fn content_length(url: &str) -> Option<u64> {
         .next_back()
 }
 
+/// Writes the subtitles of `media` and returns their file.
+pub fn generate(
+    pack: &Pack,
+    media: &Path,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(f64, &str),
+) -> Result<PathBuf, String> {
+    let temp = data_dir().join("tmp");
+    fs::create_dir_all(&temp).map_err(|err| format!("cannot create {}: {err}", temp.display()))?;
+    // One file per run: the command line and the window can run together.
+    let wav = temp.join(unique_name("audio", "wav"));
+    let words = extract_wav(media, &wav, cancel, &|done| progress(done * 0.25, "Extracting audio"))
+        .and_then(|()| {
+            transcribe(pack, &wav, cancel, &|done| {
+                progress(0.25 + done * 0.75, "Transcribing with Parakeet v3");
+            })
+        });
+    if std::env::var_os("VITRAL_KEEP_WAV").is_none() {
+        let _ = fs::remove_file(&wav);
+    }
+    let srt = subtitle_path(media, "auto");
+    write_srt(&srt, &words?)?;
+    Ok(srt)
+}
+
 /// Extracts a 16 kHz mono WAV from any media file using a headless libmpv
 /// instance, so no external ffmpeg binary is required.
 pub fn extract_wav(
@@ -372,12 +397,13 @@ pub fn transcribe(
 
 /// Unique temp path for one engine run's answer file (see `transcribe`).
 fn engine_output_path() -> PathBuf {
+    std::env::temp_dir().join(unique_name("vitral-engine", "txt"))
+}
+
+fn unique_name(name: &str, extension: &str) -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    std::env::temp_dir().join(format!(
-        "vitral-engine-{}-{}.txt",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ))
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("{name}-{}-{number}.{extension}", std::process::id())
 }
 
 /// Reads the engine's stderr to EOF, keeping only the last 64 KiB.
@@ -691,38 +717,82 @@ fn read_samples(wav: &Path) -> Result<Vec<f32>, String> {
         .collect())
 }
 
+/// The usual limits for subtitles: two lines of 42 characters for a few seconds.
+const LINE: usize = 42;
+const CUE_SECONDS: f64 = 6.5;
+/// A silence this long always starts a new cue.
+const PAUSE: f64 = 0.9;
+
+fn length(text: &str) -> usize {
+    text.chars().count()
+}
+
+fn join(words: &[Word]) -> String {
+    let words: Vec<&str> = words.iter().map(|word| word.w.as_str()).collect();
+    words.join(" ")
+}
+
+fn ends_with_any(word: &Word, marks: &[char]) -> bool {
+    word.w.ends_with(marks)
+}
+
+/// Splits one sentence into cues that fit on screen. It halves the sentence
+/// near its middle, at a comma or a breath when there is one, so no word is
+/// left alone in a cue of its own.
+fn split_sentence<'a>(words: &'a [Word], cues: &mut Vec<&'a [Word]>) {
+    let (Some(first), Some(last)) = (words.first(), words.last()) else {
+        return;
+    };
+    let text = join(words);
+    let fits = last.end - first.start <= CUE_SECONDS
+        && wrap_cue(&text).lines().count() <= 2
+        && wrap_cue(&text).lines().all(|line| length(line) <= LINE);
+    if fits || words.len() == 1 {
+        cues.push(words);
+        return;
+    }
+    let total = length(&text) as f64;
+    let mut before = 0;
+    let mut best = (f64::MAX, words.len() / 2);
+    for index in 1..words.len() {
+        before += length(&words[index - 1].w) + 1;
+        let off_center = (before as f64 / total - 0.5).abs();
+        let mut cost = off_center;
+        if ends_with_any(&words[index - 1], &[',', ';', ':', '—']) {
+            cost -= 0.2;
+        }
+        cost -= (words[index].start - words[index - 1].end).clamp(0.0, 0.5) * 0.4;
+        // Neither piece may be shorter than a fifth.
+        if off_center <= 0.3 && cost < best.0 {
+            best = (cost, index);
+        }
+    }
+    let (left, right) = words.split_at(best.1);
+    split_sentence(left, cues);
+    split_sentence(right, cues);
+}
+
 pub fn words_to_srt(words: &[Word]) -> String {
     struct Cue {
         start: f64,
         end: f64,
         text: String,
     }
-    let mut cues: Vec<Cue> = Vec::new();
-    let mut index = 0;
-    while index < words.len() {
-        let start = words[index].start;
-        let mut end = words[index].end;
-        let mut text = words[index].w.clone();
-        let mut count = 1;
-        index += 1;
-        while index < words.len() {
-            let word = &words[index];
-            let gap = word.start - end;
-            let candidate = format!("{text} {}", word.w);
-            let sentence_end = text.ends_with('.') || text.ends_with('!') || text.ends_with('?');
-            if sentence_end || gap > 0.9 || candidate.len() > 84 || word.end - start > 6.5 {
-                break;
-            }
-            text = candidate;
-            end = word.end;
-            count += 1;
-            index += 1;
-            if count >= 18 {
-                break;
-            }
-        }
-        cues.push(Cue { start, end, text });
+    let mut pieces = Vec::new();
+    let sentences = words.chunk_by(|word, next| {
+        !ends_with_any(word, &['.', '!', '?', '…']) && next.start - word.end <= PAUSE
+    });
+    for sentence in sentences {
+        split_sentence(sentence, &mut pieces);
     }
+    let mut cues: Vec<Cue> = pieces
+        .iter()
+        .map(|words| Cue {
+            start: words[0].start,
+            end: words[words.len() - 1].end,
+            text: join(words),
+        })
+        .collect();
     // Never let a cue run into the next one.
     for position in 0..cues.len().saturating_sub(1) {
         let next_start = cues[position + 1].start;
@@ -749,25 +819,21 @@ pub fn words_to_srt(words: &[Word]) -> String {
     output
 }
 
+/// Breaks a cue into two lines of similar length when it does not fit in one.
 fn wrap_cue(text: &str) -> String {
-    if text.len() <= 42 {
+    let total = length(text);
+    if total <= LINE {
         return text.to_string();
     }
-    let mut line = String::new();
-    let mut lines: Vec<String> = Vec::new();
-    for word in text.split_whitespace() {
-        if !line.is_empty() && line.len() + 1 + word.len() > 42 && lines.len() < 1 {
-            lines.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(word);
+    let middle = text
+        .char_indices()
+        .enumerate()
+        .filter(|(_, (_, c))| *c == ' ')
+        .min_by_key(|(position, _)| (2 * position + 1).abs_diff(total));
+    match middle {
+        Some((_, (space, _))) => format!("{}\n{}", &text[..space], &text[space + 1..]),
+        None => text.to_string(),
     }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines.join("\n")
 }
 
 fn srt_timestamp(seconds: f64) -> String {
@@ -780,21 +846,22 @@ fn srt_timestamp(seconds: f64) -> String {
 }
 
 /// Chooses a writable path next to the media file, falling back to the app's
-/// cache so an unwritable folder never blocks subtitle generation.
-pub fn subtitle_path(media: &Path) -> PathBuf {
+/// cache so an unwritable folder never blocks subtitles. `kind` tells the files
+/// of one video apart.
+pub fn subtitle_path(media: &Path, kind: &str) -> PathBuf {
     let stem = media
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("subtitles");
     if let Some(parent) = media.parent() {
-        let candidate = parent.join(format!("{stem}.auto.srt"));
+        let candidate = parent.join(format!("{stem}.{kind}.srt"));
         if is_writable(parent) {
             return candidate;
         }
     }
     let cache = data_dir().join("subtitles");
     let _ = fs::create_dir_all(&cache);
-    cache.join(format!("{stem}.auto.srt"))
+    cache.join(format!("{stem}.{kind}.srt"))
 }
 
 fn is_writable(dir: &Path) -> bool {
@@ -892,6 +959,41 @@ mod tests {
     fn srt_timestamps_match_the_format() {
         assert_eq!(srt_timestamp(0.0), "00:00:00,000");
         assert_eq!(srt_timestamp(3661.5), "01:01:01,500");
+    }
+
+    /// One word every 0.3 seconds.
+    fn speech(text: &str) -> Vec<Word> {
+        text.split(' ')
+            .enumerate()
+            .map(|(index, text)| {
+                let start = index as f64 * 0.3;
+                word(text, start, start + 0.25)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn long_sentences_leave_no_lonely_word_and_no_long_line() {
+        let text = "The old lighthouse keeper walked slowly down the narrow stairs, counting \
+                    every single step until he finally reached the quiet and endless sea.";
+        let srt = words_to_srt(&speech(text));
+        let cues: Vec<Vec<&str>> =
+            srt.trim().split("\n\n").map(|cue| cue.lines().skip(2).collect()).collect();
+        for cue in &cues {
+            assert!(cue.len() <= 2, "{cue:?}");
+            assert!(cue.iter().all(|line| line.chars().count() <= 42), "{cue:?}");
+            assert!(cue.join(" ").split(' ').count() > 3, "{cue:?}");
+        }
+        let words: Vec<String> = cues.iter().map(|cue| cue.join(" ")).collect();
+        assert_eq!(words.join(" "), text, "nothing is lost");
+    }
+
+    #[test]
+    fn accents_do_not_count_twice() {
+        // 41 characters, 48 bytes.
+        let text = "Él también pidió más café, ¿quién lo oyó?";
+        assert!(text.chars().count() <= 42 && text.len() > 42);
+        assert_eq!(wrap_cue(text), text);
     }
 
     #[test]

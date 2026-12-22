@@ -2194,6 +2194,7 @@ fn run_subtitle_pipeline(
 
     let (sender, receiver) = mpsc::channel::<SubtitleEvent>();
     let worker_cancel = cancelled.clone();
+    let worker_media = media.clone();
     {
         // Dismissing the progress card (outside click included) also stops
         // the worker instead of leaving it running in the background.
@@ -2224,46 +2225,20 @@ fn run_subtitle_pipeline(
         } else {
             pack
         };
-        let temp = subs::data_dir().join("tmp");
-        let _ = std::fs::create_dir_all(&temp);
-        let wav = temp.join("audio.wav");
-        {
+        let progress = {
             let sender = sender.clone();
-            let progress = move |fraction: f64| {
-                let _ = sender.send(SubtitleEvent::Progress(
-                    0.15 + fraction * 0.20,
-                    "Extracting audio".into(),
-                ));
-            };
-            if let Err(err) = subs::extract_wav(&media, &wav, &worker_cancel, &progress) {
+            move |fraction: f64, status: &str| {
+                let fraction = 0.15 + fraction * 0.80;
+                let _ = sender.send(SubtitleEvent::Progress(fraction, status.into()));
+            }
+        };
+        let srt = match subs::generate(&pack, &worker_media, &worker_cancel, &progress) {
+            Ok(srt) => srt,
+            Err(err) => {
                 send(SubtitleEvent::Failed(err));
                 return;
             }
-        }
-        let words = {
-            let sender = sender.clone();
-            let progress = move |fraction: f64| {
-                let _ = sender.send(SubtitleEvent::Progress(
-                    0.35 + fraction * 0.60,
-                    "Transcribing with Parakeet v3".into(),
-                ));
-            };
-            match subs::transcribe(&pack, &wav, &worker_cancel, &progress) {
-                Ok(words) => words,
-                Err(err) => {
-                    send(SubtitleEvent::Failed(err));
-                    return;
-                }
-            }
         };
-        let srt = subs::subtitle_path(&media);
-        if let Err(err) = subs::write_srt(&srt, &words) {
-            send(SubtitleEvent::Failed(err));
-            return;
-        }
-        if std::env::var_os("VITRAL_KEEP_WAV").is_none() {
-            let _ = std::fs::remove_file(&wav);
-        }
         send(SubtitleEvent::Done(srt));
     });
 
