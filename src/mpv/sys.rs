@@ -37,7 +37,11 @@ pub const MPV_RENDER_PARAM_OPENGL_FBO: c_int = 3;
 pub const MPV_RENDER_PARAM_FLIP_Y: c_int = 4;
 
 pub const MPV_EVENT_NONE: c_int = 0;
+pub const MPV_EVENT_SET_PROPERTY_REPLY: c_int = 4;
+pub const MPV_EVENT_COMMAND_REPLY: c_int = 5;
 pub const MPV_EVENT_END_FILE: c_int = 7;
+pub const MPV_EVENT_PLAYBACK_RESTART: c_int = 21;
+pub const MPV_EVENT_PROPERTY_CHANGE: c_int = 22;
 pub const MPV_END_FILE_REASON_ERROR: c_int = 4;
 
 #[repr(C)]
@@ -56,6 +60,18 @@ pub struct MpvEventEndFile {
     pub error: c_int,
 }
 
+/// `name`, then the value in the format it was observed with. The value is
+/// missing (format none) while the property is unavailable.
+#[repr(C)]
+pub struct MpvEventProperty {
+    pub name: *const c_char,
+    pub format: c_int,
+    pub data: *mut c_void,
+}
+
+pub const MPV_ERROR_EVENT_QUEUE_FULL: c_int = -1;
+
+pub const MPV_FORMAT_STRING: c_int = 1;
 pub const MPV_FORMAT_FLAG: c_int = 3;
 pub const MPV_FORMAT_DOUBLE: c_int = 5;
 
@@ -84,6 +100,29 @@ extern "C" {
         format: c_int,
         data: *mut c_void,
     ) -> c_int;
+    pub fn mpv_command_async(
+        ctx: *mut MpvHandle,
+        reply_userdata: u64,
+        args: *const *const c_char,
+    ) -> c_int;
+    pub fn mpv_set_property_async(
+        ctx: *mut MpvHandle,
+        reply_userdata: u64,
+        name: *const c_char,
+        format: c_int,
+        data: *mut c_void,
+    ) -> c_int;
+    pub fn mpv_observe_property(
+        ctx: *mut MpvHandle,
+        reply_userdata: u64,
+        name: *const c_char,
+        format: c_int,
+    ) -> c_int;
+    pub fn mpv_set_wakeup_callback(
+        ctx: *mut MpvHandle,
+        callback: Option<RenderUpdateFn>,
+        data: *mut c_void,
+    );
     pub fn mpv_free(data: *mut c_void);
     pub fn mpv_wait_event(ctx: *mut MpvHandle, timeout: f64) -> *mut MpvEvent;
 
@@ -96,6 +135,7 @@ extern "C" {
         ctx: *mut MpvRenderContext,
         params: *mut MpvRenderParam,
     ) -> c_int;
+    pub fn mpv_render_context_update(ctx: *mut MpvRenderContext) -> u64;
     pub fn mpv_render_context_free(ctx: *mut MpvRenderContext);
     pub fn mpv_render_context_set_update_callback(
         ctx: *mut MpvRenderContext,
@@ -105,3 +145,12 @@ extern "C" {
 }
 
 pub const GL_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
+
+// Software rendering: the frame lands in memory the caller owns, so it works on
+// any thread and needs no window.
+pub const MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
+pub const MPV_RENDER_PARAM_SW_SIZE: c_int = 17;
+pub const MPV_RENDER_PARAM_SW_FORMAT: c_int = 18;
+pub const MPV_RENDER_PARAM_SW_STRIDE: c_int = 19;
+pub const MPV_RENDER_PARAM_SW_POINTER: c_int = 20;
+pub const MPV_RENDER_UPDATE_FRAME: u64 = 1;

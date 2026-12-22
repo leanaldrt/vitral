@@ -1,6 +1,7 @@
 // Safe-ish wrapper around the libmpv client API.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+pub mod frames;
 pub mod sys;
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
