@@ -62,7 +62,8 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
-; Uninstalling deletes all of this, so no file type keeps pointing at Vitral.
+; Uninstalling deletes all of this, so no file type keeps pointing at Vitral. The
+; values under an extension are deleted in code, which leaves those of other apps.
 Root: HKCU; Subkey: "Software\Vitral"; Flags: uninsdeletekeyifempty
 ; ProgID and open command (single shared ProgID for all media extensions)
 Root: HKCU; Subkey: "Software\Classes\Vitral.Media"; ValueType: string; ValueName: ""; ValueData: "Vitral Media"; Flags: uninsdeletekey
@@ -78,16 +79,17 @@ Root: HKCU; Subkey: "Software\Classes\CLSID\{#ThumbnailsClass}"; ValueType: stri
 Root: HKCU; Subkey: "Software\Classes\CLSID\{#ThumbnailsClass}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\vitral_thumbnails.dll"
 Root: HKCU; Subkey: "Software\Classes\CLSID\{#ThumbnailsClass}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Both"
 ; They go under the extension itself, which Windows reads before
-; SystemFileAssociations and before the handler of its own.
+; SystemFileAssociations and before the handler of its own. A handler that
+; another app registered there for this user stays.
 #sub ThumbnailEntry
 Root: HKCU; Subkey: "Software\Classes\.{#ThumbnailTypes[Index]}"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\.{#ThumbnailTypes[Index]}\ShellEx"; Flags: uninsdeletekeyifempty
-Root: HKCU; Subkey: "Software\Classes\.{#ThumbnailTypes[Index]}\ShellEx\{#ThumbnailsKey}"; ValueType: string; ValueName: ""; ValueData: "{#ThumbnailsClass}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.{#ThumbnailTypes[Index]}\ShellEx\{#ThumbnailsKey}"; ValueType: string; ValueName: ""; ValueData: "{#ThumbnailsClass}"; Check: IsFree('.{#ThumbnailTypes[Index]}\ShellEx\{#ThumbnailsKey}', '{#ThumbnailsClass}')
 #endsub
 #for {Index = 0; Index < DimOf(ThumbnailTypes); Index++} ThumbnailEntry
 ; Applies where the user has not picked an app in Settings.
 #sub DefaultEntry
-Root: HKCU; Subkey: "Software\Classes\.{#DefaultTypes[Index]}"; ValueType: string; ValueName: ""; ValueData: "Vitral.Media"; Tasks: defaults; Check: NoOtherDefault('.{#DefaultTypes[Index]}'); Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.{#DefaultTypes[Index]}"; ValueType: string; ValueName: ""; ValueData: "Vitral.Media"; Tasks: defaults; Check: IsFree('.{#DefaultTypes[Index]}', 'Vitral.Media'); Flags: uninsdeletekeyifempty
 #endsub
 #for {Index = 0; Index < DimOf(DefaultTypes); Index++} DefaultEntry
 ; Capabilities: registering here makes Vitral appear in Settings > Default apps
@@ -181,11 +183,39 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,Vitral}"; Fla
 Filename: "ms-settings:defaultapps"; Description: "Abrir Configuracion de Windows para elegir Vitral como aplicacion predeterminada"; Flags: postinstall nowait skipifsilent unchecked
 
 [Code]
-// Uninstalling removes the value, so one that belongs to another app stays.
-function NoOtherDefault(Extension: String): Boolean;
+// Whether a value under Software\Classes is missing or already ours.
+function IsFree(Key, Ours: String): Boolean;
 var
   Current: String;
 begin
-  Result := not RegQueryStringValue(HKCU, 'Software\Classes\' + Extension, '', Current)
-    or (Current = '') or (Current = 'Vitral.Media');
+  Result := not RegQueryStringValue(HKCU, 'Software\Classes\' + ExpandConstant(Key), '', Current)
+    or (Current = '') or (CompareText(Current, ExpandConstant(Ours)) = 0);
+end;
+
+// Deletes a value only while it is still ours.
+procedure Release(Key, Ours: String);
+var
+  Current: String;
+begin
+  Key := 'Software\Classes\' + ExpandConstant(Key);
+  if RegQueryStringValue(HKCU, Key, '', Current)
+    and (CompareText(Current, ExpandConstant(Ours)) = 0) then
+  begin
+    RegDeleteValue(HKCU, Key, '');
+    RegDeleteKeyIfEmpty(HKCU, Key);
+  end;
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+begin
+  if Step <> usUninstall then
+    Exit;
+#sub ReleaseThumbnail
+  Release('.{#ThumbnailTypes[Index]}\ShellEx\{#ThumbnailsKey}', '{#ThumbnailsClass}');
+#endsub
+#for {Index = 0; Index < DimOf(ThumbnailTypes); Index++} ReleaseThumbnail
+#sub ReleaseDefault
+  Release('.{#DefaultTypes[Index]}', 'Vitral.Media');
+#endsub
+#for {Index = 0; Index < DimOf(DefaultTypes); Index++} ReleaseDefault
 end;

@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
+use std::sync::{mpsc, Arc};
 
 pub struct Player {
     handle: *mut sys::MpvHandle,
@@ -23,7 +24,19 @@ pub struct Player {
 
 struct Watched {
     values: HashMap<&'static str, Value>,
+    check: fn(&str) -> Option<String>,
+    /// Checks run on their own threads, so a slow disk cannot hold the interface.
+    checked: (mpsc::Sender<Checked>, mpsc::Receiver<Checked>),
+    on_event: Arc<dyn Fn() + Send + Sync>,
     _wakeup: Box<UpdateData>,
+}
+
+/// A file that libmpv is waiting to open.
+struct Checked {
+    hook: u64,
+    path: String,
+    /// What to open instead.
+    address: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -243,8 +256,19 @@ impl Player {
     /// their last known value, and commands and writes do not wait for libmpv.
     /// `on_event` runs on any thread when `poll` has something to pick up.
     pub fn watch(&self, on_event: impl Fn() + Send + Sync + 'static) -> Result<(), String> {
+        self.watch_with(on_event, timeline::corrected)
+    }
+
+    /// `check` gives the address to open instead of a path, if there is one.
+    fn watch_with(
+        &self,
+        on_event: impl Fn() + Send + Sync + 'static,
+        check: fn(&str) -> Option<String>,
+    ) -> Result<(), String> {
+        let on_event: Arc<dyn Fn() + Send + Sync> = Arc::new(on_event);
+        let notify = on_event.clone();
         let wakeup = Box::new(UpdateData {
-            on_update: Box::new(on_event),
+            on_update: Box::new(move || notify()),
         });
         for (name, format) in WATCHED {
             let name = CString::new(*name).map_err(|e| e.to_string())?;
@@ -265,6 +289,9 @@ impl Player {
         self.check(unsafe { sys::mpv_hook_add(self.handle, 0, c"on_load".as_ptr(), 0) })?;
         *self.watched.borrow_mut() = Some(Watched {
             values: HashMap::new(),
+            check,
+            checked: mpsc::channel(),
+            on_event,
             _wakeup: wakeup,
         });
         Ok(())
@@ -277,6 +304,7 @@ impl Player {
     }
 
     fn take_events(&self) {
+        self.open_checked();
         let mut changes = self.changes.borrow_mut();
         loop {
             // SAFETY: the event and its data stay valid until the next
@@ -298,10 +326,7 @@ impl Player {
                     }
                     sys::MPV_EVENT_HOOK if !event.data.is_null() => {
                         let hook = &*(event.data as *const sys::MpvEventHook);
-                        let id = hook.id;
-                        self.correct_timeline();
-                        // libmpv waits for this before it opens the file.
-                        sys::mpv_hook_continue(self.handle, id);
+                        self.check_timeline(hook.id);
                     }
                     sys::MPV_EVENT_PROPERTY_CHANGE if !event.data.is_null() => {
                         let property = &*(event.data as *const sys::MpvEventProperty);
@@ -315,28 +340,58 @@ impl Player {
         }
     }
 
-    /// Makes the file that is about to open play in sync when its clock is
-    /// wrong. `path` keeps naming the file itself.
-    fn correct_timeline(&self) {
+    /// Looks for a wrong clock in the file that is about to open. libmpv waits
+    /// until `open_checked` lets it go on.
+    fn check_timeline(&self, hook: u64) {
         // SAFETY: libmpv returns a string that has to go back to `mpv_free`.
         let path = unsafe {
             let text = sys::mpv_get_property_string(self.handle, c"path".as_ptr());
             if text.is_null() {
+                sys::mpv_hook_continue(self.handle, hook);
                 return;
             }
             let path = CStr::from_ptr(text).to_string_lossy().into_owned();
             sys::mpv_free(text.cast());
             path
         };
-        let address = timeline::corrected(&path).and_then(|address| CString::new(address).ok());
-        if let Some(address) = address {
-            eprintln!("Vitral: the audio and video times of {path} do not match; correcting them");
+        let watched = self.watched.borrow();
+        let work = watched.as_ref().filter(|_| timeline::can_correct(&path)).map(|watched| {
+            let (check, done) = (watched.check, watched.checked.0.clone());
+            let (path, notify) = (path, watched.on_event.clone());
+            move || {
+                // libmpv waits for an answer, so a panic is one too.
+                let address = std::panic::catch_unwind(|| check(&path)).unwrap_or(None);
+                // It fails only when the player is gone.
+                let _ = done.send(Checked { hook, path, address });
+                notify();
+            }
+        });
+        let started = work.is_some_and(|work| std::thread::Builder::new().spawn(work).is_ok());
+        if !started {
+            // SAFETY: `hook` belongs to this handle and has no answer yet.
+            unsafe { sys::mpv_hook_continue(self.handle, hook) };
+        }
+    }
+
+    /// Lets libmpv open the files whose check has ended. Those with a wrong
+    /// clock play in sync, while `path` keeps naming the file itself.
+    fn open_checked(&self) {
+        let watched = self.watched.borrow();
+        let Some(watched) = watched.as_ref() else {
+            return;
+        };
+        for Checked { hook, path, address } in watched.checked.1.try_iter() {
+            // SAFETY: `hook` belongs to this handle and has no answer yet.
             unsafe {
-                sys::mpv_set_property_string(
-                    self.handle,
-                    c"stream-open-filename".as_ptr(),
-                    address.as_ptr(),
-                );
+                if let Some(address) = address.and_then(|address| CString::new(address).ok()) {
+                    eprintln!("Vitral: the audio and video times of {path} do not match; correcting them");
+                    sys::mpv_set_property_string(
+                        self.handle,
+                        c"stream-open-filename".as_ptr(),
+                        address.as_ptr(),
+                    );
+                }
+                sys::mpv_hook_continue(self.handle, hook);
             }
         }
     }

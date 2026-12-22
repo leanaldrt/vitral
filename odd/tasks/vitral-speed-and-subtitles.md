@@ -71,7 +71,7 @@ L5 (2026-12-22) A downloaded MP4 played with late audio, and Explorer showed the
 - Thumbnails: the cause was the codec, not the orientation. This Windows makes no thumbnail for the user's AV1 episode or for their WebM. `thumbnailer/` is a thumbnail handler that uses libmpv, registered by the installer for the video extensions. The handler has to be under `.ext\ShellEx`: Windows reads it before `SystemFileAssociations`.
 - The software renderer ignores rotation, so `FrameGrabber` turns the picture itself.
 - Registry writes made from the Claude app go to a private copy that Explorer does not see: run the installer from a normal terminal.
-- Not tested: uninstalling.
+- Not tested then: uninstalling (see L7).
 
 L6 (2026-12-22) Thumbnails with the Vitral icon for every video and image format, and Vitral as the default app for them.
 
@@ -79,4 +79,10 @@ L6 (2026-12-22) Thumbnails with the Vitral icon for every video and image format
 - Pictures: the handler now covers the images that Windows cannot draw, keeps transparency and receives the file extension, because formats such as TGA have no mark in their content.
 - Defaults: the installer task `defaults` (off unless chosen) claims the 56 types. Where the user already had an app, only Windows Settings can change it; that was done by hand in Settings for 20 types. Audio was left alone.
 - Checked with the installed build in Explorer: 28 of 29 image and raw video samples, plus avi, mkv, mov, mpg, ts, webm and wmv. `.svgz` does not open in the engine. `.heic`, `.heif`, `.pnm` and `.3gp` had no sample.
-- Not tested: uninstalling.
+- Not tested then: uninstalling (see L7).
+
+L7 (2026-12-22) Three review notes on 13a6e17 fixed.
+
+- Installer: it no longer replaces a thumbnail handler of another app, and uninstalling deletes only the values that are still Vitral's. Checked by installing twice and uninstalling a copy of the installer under a separate registry key. Installations made before this change still delete those values without looking.
+- Opening MP4 and MOV: the clock is checked on its own thread, so a slow disk does not hold the interface. A file that changed after the check opens as it is.
+- Thumbnails: `access-references=no`. Before this, a playlist named like a video made the handler open what it pointed to.

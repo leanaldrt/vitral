@@ -51,6 +51,8 @@ fn thumbnail(video: &mut (impl Read + Seek), extension: &str, size: i32) -> Opti
     let address = format!("{PROTOCOL}://file.{extension}");
     let worker = std::thread::spawn(move || {
         let mut grabber = FrameGrabber::new().ok()?;
+        // Explorer asks for pictures of downloads that nobody has opened.
+        grabber.forbid_references().ok()?;
         let source = relay.clone();
         grabber
             .serve(PROTOCOL, Box::new(move |_| Some(Box::new(source.clone()) as Box<dyn Source>)))
@@ -102,5 +104,29 @@ mod tests {
         let opacity = [frame.pixels[3], frame.pixels[7]];
         assert!(opacity[0].abs_diff(128) < 3 && opacity[1] < 3, "{:?}", frame.pixels);
         assert!(frame.pixels[1].abs_diff(200) < 6, "{:?}", frame.pixels);
+    }
+
+    #[test]
+    fn never_opens_what_a_file_points_to() {
+        let dir = std::env::temp_dir().join(format!("vitral-links-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let picture = dir.join("other.ppm");
+        std::fs::write(&picture, b"P6 1 1 255\n\xff\x00\x00").unwrap();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let local = picture.to_string_lossy().replace('\\', "/");
+        for content in [
+            format!("#EXTM3U\n{local}\n"),
+            format!("#EXTM3U\nhttp://127.0.0.1:{port}/a.mp4\n"),
+            format!("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nhttp://127.0.0.1:{port}/a.ts\n#EXT-X-ENDLIST\n"),
+        ] {
+            for extension in ["mp4", "ts"] {
+                let file = Cursor::new(content.clone().into_bytes());
+                assert!(thumbnail(&mut { file }, extension, 32).is_none(), "{content}");
+                assert!(server.accept().is_err(), "it used the network: {content}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

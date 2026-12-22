@@ -116,6 +116,13 @@ impl FrameGrabber {
         })
     }
 
+    /// Keeps a file from opening others: playlists, linked parts and network
+    /// addresses. For files that the user did not open themselves.
+    #[allow(dead_code)] // Only the Explorer thumbnails use it.
+    pub fn forbid_references(&self) -> Result<(), String> {
+        self.player.set_property_string("access-references", "no")
+    }
+
     /// Lets `grab` open `<protocol>://` addresses (see `Player::serve`).
     #[allow(dead_code)] // Only the Explorer thumbnails use it.
     pub fn serve(&self, protocol: &str, opener: super::source::Opener) -> Result<(), String> {

@@ -22,10 +22,17 @@ const EQUAL: f64 = 0.5;
 /// A larger index does not belong to a file that this can correct.
 const LARGEST_INDEX: u64 = 64 << 20;
 
+/// Whether `path` is of a kind that `corrected` has to read.
+pub fn can_correct(path: &str) -> bool {
+    let extension = Path::new(path).extension().and_then(|extension| extension.to_str());
+    extension.is_some_and(|extension| {
+        ["mp4", "m4v", "mov"].iter().any(|known| extension.eq_ignore_ascii_case(known))
+    })
+}
+
 /// The address that plays `path` in sync, or `None` when it needs no change.
 pub fn corrected(path: &str) -> Option<String> {
-    let extension = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
-    if !["mp4", "m4v", "mov"].contains(&extension.as_str()) {
+    if !can_correct(path) {
         return None;
     }
     let (_, index) = read_index(&mut File::open(path).ok()?)?;
@@ -33,10 +40,11 @@ pub fn corrected(path: &str) -> Option<String> {
     Some(format!("{PROTOCOL}://{path}"))
 }
 
+/// The file with the right times, or as it is when it changed since the check.
 pub fn open(path: &str) -> Option<Box<dyn Source>> {
     let mut file = File::open(path).ok()?;
-    let (start, index) = read_index(&mut file)?;
-    let index = correct(&index)?;
+    let fixed = read_index(&mut file).and_then(|(start, index)| Some((start, correct(&index)?)));
+    let (start, index) = fixed.unwrap_or_default();
     file.rewind().ok()?;
     Some(Box::new(Patched {
         file,
@@ -494,6 +502,57 @@ mod tests {
             broken[cut - at] = 0xff;
             let _ = correct(&broken);
         }
+    }
+
+    #[test]
+    fn a_slow_disk_does_not_hold_the_interface() {
+        let dir = std::env::temp_dir().join(format!("vitral-slow-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("slow.mp4").to_string_lossy().into_owned();
+        std::fs::write(&path, shifted()).unwrap();
+        let slow = |path: &str| {
+            std::thread::sleep(Duration::from_millis(600));
+            corrected(path)
+        };
+        let player = Player::new_probe().unwrap();
+        player.watch_with(|| {}, slow).unwrap();
+        player.load_file(&path, "replace").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let duration = loop {
+            let started = Instant::now();
+            assert_eq!(player.poll().failure, None);
+            let took = started.elapsed();
+            assert!(took < Duration::from_millis(300), "poll took {took:?}");
+            if let Some(duration) = player.get_f64("duration").filter(|value| *value > 0.0) {
+                break duration;
+            }
+            assert!(Instant::now() < deadline, "the file did not open");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!((duration - 30.0).abs() < 0.2, "{duration}");
+
+        // Closing the player does not wait for a check that is under way.
+        player.load_file(&path, "replace").unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        player.poll();
+        let started = Instant::now();
+        drop(player);
+        assert!(started.elapsed() < Duration::from_millis(450), "{:?}", started.elapsed());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_no_longer_needs_the_change_plays_as_it_is() {
+        let healthy = movie(Clock(0, &[(FRAMES, 1)]), Clock(0, &[(SAMPLES, 1)]));
+        let path = std::env::temp_dir().join(format!("vitral-asis-{}.mp4", std::process::id()));
+        for content in [healthy, b"not a movie at all".to_vec()] {
+            std::fs::write(&path, &content).unwrap();
+            let mut read = Vec::new();
+            let mut source = open(path.to_str().unwrap()).expect("the original has to open");
+            source.read_to_end(&mut read).unwrap();
+            assert!(read == content);
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
