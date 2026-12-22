@@ -12,13 +12,14 @@ APIs.
 
 Working end to end: embedded playback (video, audio, images), seek, volume,
 play/pause, previous/next, fullscreen, track selection, repeat modes, a
-filtered playlist dialog with search/remove/clear, a preferences dialog with
+playlist panel over the video with search/remove/clear, a preferences dialog with
 live video adjustments, subtitle styling and sync, playback history, session
 restore, URL/yt-dlp opening, MPRIS (Linux; stubbed elsewhere), automatic
 subtitles with Parakeet v3,
 and OpenSubtitles search with a language filter.
 
-Hovering the seek bar shows a tight frame preview (uses the `ffmpeg` binary).
+Hovering or dragging the seek bar shows the frame at that position, decoded
+inside the app by a second libmpv instance. Playlist pictures use the same path.
 The header and the controls float over the video as glass panels and hide after
 2.4 s without mouse, keyboard or touch input; the window and dialogs are
 translucent.
@@ -41,8 +42,8 @@ Windows: build the portable folder locally with
 `scripts/package-windows.ps1` (which drives `scripts/package-windows.sh`
 inside MSYS2), or the one-command `.\scripts\build-windows.ps1`:
 `vitral-windows-x64`. Unzip it and double-click `vitral.exe`; nothing needs to
-be installed to play. The bundle includes `ffmpeg.exe` (playlist thumbnails
-and seek-bar preview) and `curl.exe` (model download and OpenSubtitles).
+be installed to play. The bundle includes `curl.exe` (model download and
+OpenSubtitles).
 A per-user installer (Start menu entry, uninstaller and Windows
 default-app associations for 77 media extensions) builds from
 `installer/vitral.iss` when Inno Setup is present;
@@ -142,7 +143,7 @@ Third-party components keep their own licenses:
 - libmpv / mpv — GPL/LGPL; `python-mpv`'s binding informed the FFI shape.
 - `transcribe.cpp` (Rust binding `transcribe-cpp`) — MIT; the notice is in
   `licenses/transcribe-cpp-MIT.txt` and ships with the Windows bundle.
-- `ffmpeg.exe` in the Windows bundle — its license and build flags are written to
+- The FFmpeg libraries in the Windows bundle (used by libmpv) — their license and build flags are written to
   `ffmpeg-LICENSE.txt` and `ffmpeg-buildconf.txt` when the bundle is built. The
   summary is in `licenses/THIRD-PARTY.txt`.
 - Parakeet TDT 0.6B v3 weights — CC-BY-4.0 (NVIDIA; the GGUF file is a Q8_0

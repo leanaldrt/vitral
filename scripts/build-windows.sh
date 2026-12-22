@@ -34,7 +34,7 @@ cargo test --locked
 
 bash scripts/package-windows.sh
 
-./dist/vitral-windows-x64/ffmpeg.exe -y -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 /tmp/vitral-smoke.wav
+/ucrt64/bin/ffmpeg.exe -y -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 /tmp/vitral-smoke.wav
 ./dist/vitral-windows-x64/vitral.exe --check-media /tmp/vitral-smoke.wav
 
 echo "SMOKE OK"

@@ -12,8 +12,6 @@ rm -rf "$DIST"
 mkdir -p "$DIST/lib" "$DIST/etc/ssl/certs" "$DIST/share/glib-2.0/schemas" "$DIST/share/icons"
 
 cp "$ROOT/target/release/vitral.exe" "$DIST/"
-# The seek preview and the playlist thumbnails run ffmpeg; ship it so nothing has to be installed.
-cp "$PREFIX/bin/ffmpeg.exe" "$DIST/"
 # Model download and OpenSubtitles run curl; ship it flat next to its DLLs
 # (a bin/ subdir would break DLL resolution) plus its CA bundle under
 # etc/ssl/certs/, which the app points curl at via CURL_CA_BUNDLE (its
@@ -32,7 +30,7 @@ cp "$ROOT"/target/release/*.dll "$DIST/"
 # Copy every DLL that the app or the image loaders need, taken from the MSYS2
 # prefix. ldd resolves the dependencies recursively.
 LOADERS=("$DIST"/lib/gdk-pixbuf-2.0/*/loaders/*.dll)
-ldd "$DIST/vitral.exe" "$DIST/ffmpeg.exe" "$DIST/curl.exe" "${LOADERS[@]}" \
+ldd "$DIST/vitral.exe" "$DIST/curl.exe" "${LOADERS[@]}" \
   | awk -v prefix="$PREFIX" 'index($3, prefix) == 1 { print $3 }' \
   | sort -u \
   | while read -r dll; do cp -n "$dll" "$DIST/"; done
@@ -43,11 +41,11 @@ ldd "$DIST/vitral.exe" "$DIST/ffmpeg.exe" "$DIST/curl.exe" "${LOADERS[@]}" \
 grep -q '^"lib' "$DIST"/lib/gdk-pixbuf-2.0/*/loaders.cache \
   || { echo "loaders.cache does not use relative paths" >&2; exit 1; }
 
-# Licenses: ffmpeg's license and build flags are read from the bundled binary, so
-# the notice matches what ships. transcribe.cpp (MIT) needs its notice with the app.
+# Licenses: libmpv needs the FFmpeg DLLs. Their license and build flags are read from
+# the program of the same package, so the notice matches what ships. transcribe.cpp (MIT) needs its notice with the app.
 mkdir -p "$DIST/licenses"
-"$DIST/ffmpeg.exe" -hide_banner -L > "$DIST/licenses/ffmpeg-LICENSE.txt"
-"$DIST/ffmpeg.exe" -hide_banner -buildconf > "$DIST/licenses/ffmpeg-buildconf.txt"
+"$PREFIX/bin/ffmpeg.exe" -hide_banner -L > "$DIST/licenses/ffmpeg-LICENSE.txt"
+"$PREFIX/bin/ffmpeg.exe" -hide_banner -buildconf > "$DIST/licenses/ffmpeg-buildconf.txt"
 cp "$ROOT/licenses/THIRD-PARTY.txt" "$ROOT/licenses/transcribe-cpp-MIT.txt" "$DIST/licenses/"
 
 echo "Bundle ready: $DIST"
