@@ -4,7 +4,6 @@ use libadwaita as adw;
 
 use crate::history::{self, HistoryEntry};
 use crate::media::{self, MediaItem, MediaKind, PlaylistState, TypeFilter};
-use crate::mpris::{self, Command as MprisCommand, Snapshot as MprisSnapshot};
 use crate::media::Repeat;
 use crate::mpv::Player;
 use crate::opensubtitles::{self, Client, Query, SubtitleResult};
@@ -67,8 +66,6 @@ impl PlayerWindow {
         settings::apply_to_player(&player, &settings.borrow());
         let _ = std::fs::create_dir_all(crate::platform::pictures_dir());
         let playlist = Rc::new(RefCell::new(PlaylistState::default()));
-        let (mpris_commands, mpris_receiver) = mpsc::channel();
-        let mpris_updates = mpris::start(mpris_commands);
         {
             let settings = settings.borrow();
             let mut state = playlist.borrow_mut();
@@ -229,7 +226,7 @@ impl PlayerWindow {
         this.connect_actions(&empty.open_file, &empty.open_folder);
         this.connect_playback(&controls);
         this.connect_keys();
-        this.start_timer(&controls, mpris_receiver, mpris_updates, bars);
+        this.start_timer(&controls, bars);
         this.set_accels();
         if crate::platform::gpu_composition() {
             crate::ui::edges::install(&window);
@@ -720,8 +717,6 @@ impl PlayerWindow {
     fn start_timer(
         &self,
         controls: &Controls,
-        mpris_receiver: mpsc::Receiver<MprisCommand>,
-        mpris_updates: tokio::sync::mpsc::UnboundedSender<MprisSnapshot>,
         bars: Rc<AutoHide>,
     ) {
         let player = self.player.clone();
@@ -746,43 +741,11 @@ impl PlayerWindow {
         let filter_ui = self.filter_ui.clone();
         let panel = self.panel.clone();
         let last_seek = self.last_seek.clone();
-        let last_snapshot = Cell::new(Instant::now());
         let quality_scaling = self.quality_scaling.clone();
         let fast_scaling = Cell::new(false);
         let failed = Rc::new(Cell::new(false));
         let file_failed = failed.clone();
         let refresh = Rc::new(move || {
-            while let Ok(command) = mpris_receiver.try_recv() {
-                match command {
-                    MprisCommand::PlayPause => {
-                        let paused = player.get_flag("pause").unwrap_or(false);
-                        let _ = player.set_flag("pause", !paused);
-                    }
-                    MprisCommand::Play => {
-                        let _ = player.set_flag("pause", false);
-                    }
-                    MprisCommand::Pause => {
-                        let _ = player.set_flag("pause", true);
-                    }
-                    MprisCommand::Next => play_step(&player, &playlist, 1),
-                    MprisCommand::Previous => play_step(&player, &playlist, -1),
-                    MprisCommand::Stop => {
-                        let _ = player.command(&["stop"]);
-                    }
-                    MprisCommand::SeekRelative(micros) => {
-                        let seconds = micros as f64 / 1_000_000.0;
-                        let _ = player.command(&["seek", &seconds.to_string(), "relative"]);
-                    }
-                    MprisCommand::SetPosition(micros) => {
-                        let seconds = micros as f64 / 1_000_000.0;
-                        let _ = player.command(&["seek", &seconds.to_string(), "absolute"]);
-                    }
-                    MprisCommand::SetVolume(volume) => {
-                        let _ = player.set_property_string("volume", &(volume * 100.0).to_string());
-                    }
-                }
-            }
-
             let position = player.get_f64("time-pos").unwrap_or(0.0);
             let length = player.get_f64("duration").unwrap_or(0.0);
             duration.set(length);
@@ -947,39 +910,6 @@ impl PlayerWindow {
                     state.eof_handled = false;
                 }
             }
-
-            if last_snapshot.get().elapsed().as_millis() >= 900 {
-                last_snapshot.set(Instant::now());
-                let (item_title, artist, album) = {
-                    let state = playlist.borrow();
-                    let item_title = state
-                        .current
-                        .and_then(|index| state.items.get(index))
-                        .map(|item| item.title.clone())
-                        .unwrap_or_default();
-                    let metadata = player.get_string("metadata").unwrap_or_default();
-                    let value: serde_json::Value =
-                        serde_json::from_str(&metadata).unwrap_or(serde_json::Value::Null);
-                    let field = |key: &str| {
-                        value
-                            .get(key)
-                            .and_then(|entry| entry.as_str())
-                            .unwrap_or("")
-                            .to_string()
-                    };
-                    (item_title, field("artist"), field("album"))
-                };
-                let _ = mpris_updates.send(MprisSnapshot {
-                    title: item_title,
-                    artist,
-                    album,
-                    length_us: (length * 1_000_000.0) as i64,
-                    position_us: (position * 1_000_000.0) as i64,
-                    playing: !paused,
-                    volume: player.get_f64("volume").unwrap_or(100.0) / 100.0,
-                });
-            }
-
         });
 
         // Changes show up as soon as libmpv reports them; the slow timer only

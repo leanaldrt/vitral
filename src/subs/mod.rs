@@ -669,7 +669,7 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
 }
 
 /// Loads the model and transcribes `samples`. `Backend::Auto` is what Hex uses by
-/// default: Metal on macOS, Vulkan when a GPU is present, CPU otherwise. The caller
+/// default: Vulkan when a GPU is present, CPU otherwise. The caller
 /// has already checked the model, and a cancel kills this process instead.
 fn run_model(model_path: &Path, samples: &[f32]) -> Result<Vec<Word>, String> {
     let model = Model::load_with(

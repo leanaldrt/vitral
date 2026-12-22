@@ -2,7 +2,7 @@
 # inside the MSYS2 UCRT64 shell. Usage from the repo root in PowerShell:
 #   .\scripts\package-windows.ps1                 (MSYS2 at C:\msys64)
 #   .\scripts\package-windows.ps1 -Msys2Root D:\msys64
-# First run `cargo build --release` in the MSYS2 UCRT64 shell (as in CI).
+# First run `cargo build --release` in the MSYS2 UCRT64 shell.
 # SPDX-License-Identifier: GPL-3.0-or-later
 [CmdletBinding()]
 param([string]$Msys2Root = '')
@@ -12,10 +12,9 @@ $candidates = @()
 if ($Msys2Root) { $candidates += $Msys2Root }
 if ($env:MSYS2_ROOT) { $candidates += $env:MSYS2_ROOT }
 if ($env:MSYS2_LOCATION) { $candidates += $env:MSYS2_LOCATION }
-$candidates += @('C:\msys64', 'D:\a\msys64')
+$candidates += 'C:\msys64'
 # Prefer a root that actually has the UCRT64 packages installed (ffmpeg
-# present): stock MSYS2 installs shipped with the OS image have an empty
-# ucrt64 tree, while CI's setup-msys2 root may live at another path.
+# present), because a new MSYS2 install has an empty ucrt64 tree.
 $bash = $null
 $fallbackBash = $null
 foreach ($candidate in $candidates) {

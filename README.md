@@ -1,6 +1,6 @@
 # Vitral
 
-A GTK4 media player for Linux, Windows and macOS that plays **video, audio and images** with one
+A GTK4 media player for Windows that plays **video, audio and images** with one
 engine (libmpv) and one folder playlist. Open any file inside a folder and the
 rest of the playable siblings become the playlist, filtered by media type:
 Video, Audio and Images, each switchable.
@@ -14,8 +14,7 @@ Working end to end: embedded playback (video, audio, images), seek, volume,
 play/pause, previous/next, fullscreen, track selection, repeat modes, a
 playlist panel over the video with search/remove/clear, a preferences dialog with
 live video adjustments, subtitle styling and sync, playback history, session
-restore, URL/yt-dlp opening, MPRIS (Linux; stubbed elsewhere), automatic
-subtitles with Parakeet v3,
+restore, URL/yt-dlp opening, automatic subtitles with Parakeet v3,
 and OpenSubtitles search with a language filter.
 
 Hovering or dragging the seek bar shows the frame at that position, decoded
@@ -28,17 +27,12 @@ Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
 plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine
 parity matrix (77.8 overall). DRM-protected services are out of scope.
 Still pending: chapters, speed, video adjustments, screenshots, playlist drag &
-drop, and installers/code signing (.msi, .dmg). See
+drop, an .msi and code signing. See
 `replica/verificacion.md`.
 
 ## Packaging
 
-Linux: build the AppImage locally with `bash scripts/package-linux.sh`
-(one-command WSL2 path: `.\scripts\build-linux.ps1` from PowerShell); it
-bundles GTK4, libadwaita, libmpv, ffmpeg and curl. Download it,
-`chmod +x` it and run it; nothing needs to be installed.
-
-Windows: build the portable folder locally with
+Build the portable folder locally with
 `scripts/package-windows.ps1` (which drives `scripts/package-windows.sh`
 inside MSYS2), or the one-command `.\scripts\build-windows.ps1`:
 `vitral-windows-x64`. Unzip it and double-click `vitral.exe`; nothing needs to
@@ -54,43 +48,15 @@ Because `vitral.exe` opens no terminal, PowerShell does not wait for it. Pipe th
 command line modes (`.\vitral.exe --check-media file.mp4 | Out-String`) to see
 their result in order; batch files wait on their own.
 
-macOS: on a Mac, `bash scripts/package-macos.sh` builds the `Vitral.app`
-bundle (zipped with ditto) with its dylibs, ffmpeg and curl inside. It is
-not sandboxed, notarized or signed. A .dmg installer, a Windows installer and
-code signing on both systems are still pending and need certificates.
-
 ## Build
 
-System dependencies (Arch package names):
-
-```sh
-sudo pacman -S --needed base-devel rust gtk4 libadwaita mpv
-cargo build --release
-```
-
-Run it:
-
-```sh
-./target/release/vitral /path/to/media-or-folder
-```
-
-or open files from the window.
-
-Windows (one command, installs MSYS2 if missing):
+One command, which installs MSYS2 if it is missing, builds, tests and packages:
 `.\scripts\build-windows.ps1`
 
-Windows: MSYS2 UCRT64 is the supported toolchain. Install MSYS2, then in
-its UCRT64 shell install the packages listed under the windows job in
-`.github/workflows/ci.yml` and run `cargo build --release`. From
-PowerShell, `.\scripts\package-windows.ps1` builds the portable bundle.
-
-macOS: install the Homebrew packages from the CI macos job, then
-`cargo build --release` builds the binary and
-`bash scripts/package-macos.sh` turns it into the .app bundle.
-
-Linux (Arch/WSL2): from PowerShell on Windows, `.\scripts\build-linux.ps1`
-registers an Arch WSL2 distro if needed and runs the full build inside it;
-on an Arch machine, run `bash scripts/bootstrap-linux.sh` directly.
+By hand: MSYS2 UCRT64 is the supported toolchain. In its UCRT64 shell, install
+the packages listed in `scripts/build-windows.sh` and run
+`cargo build --release --workspace`. From PowerShell,
+`.\scripts\package-windows.ps1` then builds the portable bundle.
 
 ## Tests
 

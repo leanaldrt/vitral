@@ -194,4 +194,5 @@ modelo **Parakeet Ultra**.
   existe, que los tiempos caen dentro del audio, que se carga como pista externa y
   que el texto coincide con lo hablado (comparación manual acotada).
 - Evidencia en `replica/verificacion.md`, con comando y resultado observado.
+- **Solo Windows (2026-12-22)**: por decisión del usuario se retiró el soporte para Linux y macOS, con su CI, scripts y paquetes. Reemplaza al punto siguiente, que queda como historial.
 - **Multiplataforma (2026-12-11)**: CI nativo en Linux/macOS/Windows con build `--locked`, tests, paquetes por OS (carpeta Windows, `.app` macOS, AppImage) y smoke `--check-media` dentro del AppImage y de la `.app`. Pendientes externos: firma/instaladores (certificados), smoke en máquinas físicas limpias y la prueba en CI del wrapper PowerShell de Windows, bloqueada por el billing de GitHub Actions (run 48897573503). Detalle: `replica/verificacion.md` § CI tri-OS y `odd/tasks/vitral-native-error-resolution.md`.

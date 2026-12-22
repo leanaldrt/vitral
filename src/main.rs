@@ -3,14 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // A desktop app, not a console program: Windows must not open a terminal.
-#![cfg_attr(windows, windows_subsystem = "windows")]
+#![windows_subsystem = "windows"]
 
 mod app;
 mod history;
 mod media;
 mod mpv;
 mod opensubtitles;
-mod mpris;
 mod platform;
 mod session;
 mod settings;
@@ -38,7 +37,6 @@ fn main() -> glib::ExitCode {
     // setlocale(LC_ALL, "") during init, so pin it in the environment too.
     std::env::set_var("LC_NUMERIC", "C");
     platform::init_locale();
-    platform::init_bundled_resources();
     platform::enable_gpu_composition();
 
     let args: Vec<String> = std::env::args().skip(1).collect();

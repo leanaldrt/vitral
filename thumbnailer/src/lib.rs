@@ -6,7 +6,6 @@
 // video as a stream and asks for one picture. A failure there cannot take
 // Explorer down, and Explorer shows the icon of the default app instead.
 // SPDX-License-Identifier: GPL-3.0-or-later
-#![cfg(windows)]
 
 mod com;
 mod stream;

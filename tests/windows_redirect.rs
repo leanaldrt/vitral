@@ -1,7 +1,6 @@
 // The Windows build has no console of its own: output that a caller sends to a
 // file or a pipe must still get there.
 // SPDX-License-Identifier: GPL-3.0-or-later
-#![cfg(windows)]
 
 use std::process::Command;
 

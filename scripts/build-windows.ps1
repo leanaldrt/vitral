@@ -1,5 +1,5 @@
-# Local Windows build WITHOUT GitHub Actions: installs MSYS2 (UCRT64) when
-# missing, installs the CI package set, builds and tests with --locked,
+# Windows build in one command: installs MSYS2 (UCRT64) when
+# missing, installs the packages, builds and tests with --locked,
 # then packages the portable bundle and smoke-tests it with --check-media.
 # Usage from the repo root in PowerShell:
 #   .\scripts\build-windows.ps1

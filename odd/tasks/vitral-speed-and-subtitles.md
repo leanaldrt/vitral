@@ -86,3 +86,8 @@ L7 (2026-12-22) Three review notes on 13a6e17 fixed.
 - Installer: it no longer replaces a thumbnail handler of another app, and uninstalling deletes only the values that are still Vitral's. Checked by installing twice and uninstalling a copy of the installer under a separate registry key. Installations made before this change still delete those values without looking.
 - Opening MP4 and MOV: the clock is checked on its own thread, so a slow disk does not hold the interface. A file that changed after the check opens as it is.
 - Thumbnails: `access-references=no`. Before this, a playlist named like a video made the handler open what it pointed to.
+
+L8 (2026-12-22, user, verbatim) "Mira, olvídate lo del soporte para Mac y para Linux, así que no vamos a necesitar el problema de GitHub billing, ya que eso era únicamente para el soporte a Linux y Mac, pero eso ya no lo vamos a hacer." Then, on removing it: "Sí, limpialo".
+
+- Vitral is Windows only. Removed: the GitHub workflows, the Linux and macOS scripts, the AppImage metadata, MPRIS and the code for other systems.
+- `scripts/build-windows.ps1` builds, tests, packages and runs the bundle, which is what the Windows job of the CI did.

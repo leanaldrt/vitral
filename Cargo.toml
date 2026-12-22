@@ -19,26 +19,14 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt", "sync"] }
 hound = "3"
 sha2 = "0.10"
-
-# MPRIS is a D-Bus service, so it is only built on Unix-like systems.
-[target.'cfg(unix)'.dependencies]
-mpris-server = { version = "0.11", features = ["tokio"] }
-
 # Parakeet runs in-process through transcribe.cpp 0.6.0, the release Hex builds
-# on. Hex also patches a git fork (vocabulary biasing, Metal residency, a Vulkan
-# shader subset); plain transcription does not need those patches. Metal is the
-# crate's default on macOS. Vulkan is compiled for Linux and Windows, and the
-# engine uses a GPU when one is present (Backend::Auto).
-[target.'cfg(target_os = "macos")'.dependencies]
-transcribe-cpp = "=0.6.0"
-
-[target.'cfg(all(not(target_os = "macos"), not(windows)))'.dependencies]
-transcribe-cpp = { version = "=0.6.0", features = ["vulkan"] }
-
-# On Windows (msys2 GNU) transcribe.cpp links as DLLs. On MinGW, ggml drops the `lib`
-# prefix from its static libraries, so the static link cannot find libggml.a. The
-# shared build links libtranscribe.dll.a instead, and package-windows.sh ships the DLLs.
-[target.'cfg(windows)'.dependencies]
+# on. Hex also patches a git fork (vocabulary biasing, a Vulkan shader subset);
+# plain transcription does not need those patches. The engine uses a GPU through
+# Vulkan when one is present (Backend::Auto).
+#
+# It links as DLLs. On MinGW, ggml drops the `lib` prefix from its static
+# libraries, so the static link cannot find libggml.a. The shared build links
+# libtranscribe.dll.a instead, and package-windows.sh ships the DLLs.
 transcribe-cpp = { version = "=0.6.0", features = ["vulkan", "shared"] }
 
 [profile.release]

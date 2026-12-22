@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Local Windows build steps inside MSYS2 UCRT64, invoked by
-# scripts/build-windows.ps1 under a login shell (bash -l). Mirrors the
-# windows job of the former GitHub Actions CI: packages, locked build and
-# tests, portable bundle, and a --check-media smoke inside the bundle.
+# scripts/build-windows.ps1 under a login shell (bash -l). Installs
+# the packages, then runs the locked build and tests, portable bundle, and a --check-media smoke inside the bundle.
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 
@@ -33,6 +32,8 @@ cargo build --release --locked --workspace
 cargo test --locked --workspace
 
 bash scripts/package-windows.sh
+test -f dist/vitral-windows-x64/etc/ssl/certs/ca-bundle.crt
+./dist/vitral-windows-x64/curl.exe --version
 
 /ucrt64/bin/ffmpeg.exe -y -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 /tmp/vitral-smoke.wav
 # Only the Windows folders are in PATH here, so a DLL that is missing from the bundle
