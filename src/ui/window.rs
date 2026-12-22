@@ -1113,7 +1113,7 @@ fn build_audio_page() -> AudioPage {
     widget.add_css_class("empty-state");
 
     let icon = gtk::Image::from_icon_name("audio-x-generic-symbolic");
-    icon.set_pixel_size(128);
+    icon.set_pixel_size(96);
     icon.add_css_class("empty-icon");
     let cover = gtk::Picture::new();
     cover.set_content_fit(gtk::ContentFit::Cover);
@@ -1232,14 +1232,14 @@ fn build_controls(
     let right = gtk::Box::new(gtk::Orientation::Horizontal, 2);
 
     let audio_button = gtk::MenuButton::new();
-    audio_button.set_icon_name("audio-speakers-symbolic");
+    audio_button.set_icon_name("audio-x-generic-symbolic");
     audio_button.set_tooltip_text(Some("Audio track"));
     let (audio_popover, _) = build_track_popover(player.clone(), "audio", "aid");
     audio_button.set_popover(Some(&audio_popover));
     left.append(&audio_button);
 
     let subtitle_button = gtk::MenuButton::new();
-    subtitle_button.set_icon_name("format-justify-left-symbolic");
+    subtitle_button.set_icon_name("media-view-subtitles-symbolic");
     subtitle_button.set_tooltip_text(Some("Subtitles"));
     let (subtitle_popover, subtitle_actions) = build_track_popover(player.clone(), "sub", "sid");
     {
@@ -1354,8 +1354,7 @@ fn build_controls(
     }
 
     let play_button = gtk::Button::from_icon_name("media-playback-start-symbolic");
-    play_button.add_css_class("circular");
-    play_button.add_css_class("suggested-action");
+    play_button.add_css_class("play");
     play_button.set_tooltip_text(Some("Play / Pause"));
 
     let next = gtk::Button::from_icon_name("media-skip-forward-symbolic");
@@ -1381,10 +1380,11 @@ fn build_controls(
         150.0,
         5.0,
         &[
+            // The lowest value, the highest one, then the steps in between.
             "audio-volume-muted-symbolic",
+            "audio-volume-high-symbolic",
             "audio-volume-low-symbolic",
             "audio-volume-medium-symbolic",
-            "audio-volume-high-symbolic",
         ],
     );
     volume.set_adjustment(&volume_adjustment);

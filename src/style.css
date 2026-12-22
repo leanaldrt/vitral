@@ -1,3 +1,12 @@
+/* Colors of the app icon's glass. */
+@define-color accent_bg_color #7c5cff;
+@define-color accent_color #a893ff;
+@define-color accent_fg_color white;
+@define-color window_bg_color #131218;
+@define-color headerbar_bg_color #1b1a22;
+@define-color popover_bg_color #23212c;
+@define-color dialog_bg_color #1c1a23;
+
 window {
   background-color: alpha(@window_bg_color, 0.58);
   background-image: linear-gradient(160deg, alpha(@window_bg_color, 0.72), alpha(@window_bg_color, 0.38));
@@ -21,14 +30,21 @@ toast-overlay {
   background-image: none;
 }
 
+/* Header and playback bar: panes of dark glass that float over the picture. */
+headerbar,
+.controls,
+.side-panel {
+  border: 1px solid alpha(white, 0.10);
+  background-color: alpha(#17151e, 0.80);
+  background-image: linear-gradient(to bottom, alpha(white, 0.06), alpha(white, 0.01));
+  box-shadow: 0 6px 24px alpha(black, 0.30);
+}
+
 headerbar {
-  margin: 4px 8px;
-  min-height: 30px;
-  border-radius: 12px;
-  border: 1px solid alpha(white, 0.14);
-  background-color: alpha(@headerbar_bg_color, 0.52);
-  background-image: linear-gradient(to bottom, alpha(@headerbar_bg_color, 0.66), alpha(@headerbar_bg_color, 0.30));
-  box-shadow: 0 16px 40px alpha(black, 0.34), inset 0 1px 0 alpha(white, 0.10);
+  margin: 8px 10px;
+  padding: 0 4px;
+  min-height: 40px;
+  border-radius: 14px;
 }
 
 .top-bar,
@@ -65,6 +81,11 @@ popover > contents,
   padding: 48px;
 }
 
+.empty-state button {
+  padding: 8px 20px;
+  border-radius: 12px;
+}
+
 .empty-state .title-1 {
   font-size: 1.6rem;
   font-weight: 800;
@@ -75,40 +96,80 @@ popover > contents,
 }
 
 .controls {
-  margin: 4px 8px;
-  padding: 2px 8px;
-  border-radius: 12px;
-  border: 1px solid alpha(white, 0.14);
-  background-color: alpha(@headerbar_bg_color, 0.52);
-  background-image: linear-gradient(to top, alpha(@headerbar_bg_color, 0.72), alpha(@headerbar_bg_color, 0.34));
-  box-shadow: 0 10px 30px alpha(black, 0.32), inset 0 1px 0 alpha(white, 0.08);
+  margin: 8px 10px 10px;
+  padding: 8px 12px;
+  border-radius: 18px;
 }
 
-.controls revealer > box {
-  padding: 0;
-}
-
-/* Compact bars: smaller icon buttons so the header and the controls take less of the picture. */
 headerbar button,
 .controls button {
-  min-height: 22px;
-  min-width: 22px;
-  padding: 1px 4px;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: 10px;
 }
 
-.controls scale {
+headerbar menubutton > button.text-button {
+  padding: 0 10px;
+}
+
+.controls menubutton > button:not(:hover):not(:checked),
+.controls scalebutton > button:not(:hover):not(:checked) {
+  background: none;
+}
+
+.controls .play {
+  min-width: 42px;
+  min-height: 42px;
+  border-radius: 21px;
+  -gtk-icon-size: 20px;
+  background-image: linear-gradient(135deg, #9a7dff, #5f8bff);
+  color: white;
+}
+
+.controls .play:hover {
+  filter: brightness(1.12);
+}
+
+.controls button.accent {
+  color: @accent_color;
+}
+
+/* The bar grows under the pointer, which shows that it can be dragged. */
+.controls scale.seek {
+  padding: 6px 0;
+  min-height: 12px;
+}
+
+.controls scale.seek > trough {
+  min-height: 4px;
+  border-radius: 4px;
+  background-color: alpha(white, 0.20);
+  transition: min-height 120ms ease;
+}
+
+.controls scale.seek:hover > trough {
+  min-height: 7px;
+}
+
+.controls scale.seek > trough > highlight {
+  border-radius: 4px;
+  background-image: linear-gradient(to right, #9a7dff, #5f8bff);
+}
+
+.controls scale.seek > trough > slider {
+  min-width: 14px;
   min-height: 14px;
+  margin: -6px;
+  background-color: white;
+  box-shadow: 0 1px 5px alpha(black, 0.5);
 }
 
 .time-label {
   font-feature-settings: "tnum";
-  font-size: 0.8rem;
-  opacity: 0.8;
-  min-width: 4.5em;
-}
-
-.media-title {
-  font-weight: 600;
+  font-size: 0.85rem;
+  color: alpha(white, 0.85);
+  min-width: 3.6em;
 }
 
 .track-list {
@@ -119,28 +180,12 @@ headerbar button,
   border-radius: 8px;
 }
 
-.osd-title {
-  background: alpha(black, 0.55);
-  color: white;
-  padding: 10px 18px;
-  border-radius: 12px;
-  font-weight: 700;
-}
-
-/* Scrub preview: the card hugs the frame, no popover chrome. */
-.scrub-preview,
-.scrub-preview > contents {
-  background: transparent;
-  background-image: none;
-  border: none;
-  box-shadow: none;
-  padding: 0;
-}
-
+/* Picture over the seek bar. */
 .scrub-frame {
-  border-radius: 8px;
-  background-color: alpha(black, 0.82);
-  box-shadow: 0 8px 22px alpha(black, 0.40);
+  border-radius: 12px;
+  border: 1px solid alpha(white, 0.16);
+  background-color: #0c0b10;
+  box-shadow: 0 8px 22px alpha(black, 0.45);
 }
 
 .scrub-time {
@@ -148,16 +193,63 @@ headerbar button,
   color: white;
   font-size: 0.72rem;
   font-feature-settings: "tnum";
-  padding: 1px 6px;
-  border-radius: 6px;
-  margin: 4px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  margin: 6px;
 }
 
-/* Playlist rows: real preview, icon as the placeholder. */
+/* Between the header and the playback bar, which stay usable. */
+.side-panel {
+  margin: 66px 10px 116px 0;
+  padding: 10px;
+  border-radius: 18px;
+  background-color: alpha(#17151e, 0.92);
+}
+
+.playlist {
+  background: none;
+}
+
+.playlist > row {
+  padding: 0;
+  margin: 1px 0;
+  border-radius: 12px;
+}
+
+.playlist-row {
+  padding: 6px;
+  border-radius: 12px;
+}
+
+.playlist-row.playing {
+  background-color: alpha(@accent_bg_color, 0.24);
+}
+
+.playlist-row.playing label.caption {
+  color: @accent_color;
+  opacity: 1;
+}
+
+.playlist-row .row-action {
+  opacity: 0;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+}
+
+.playlist > row:hover .row-action,
+.playlist-row .row-action:focus-visible {
+  opacity: 0.8;
+}
+
 .playlist-thumb {
-  border-radius: 6px;
+  border-radius: 8px;
+  background-color: alpha(white, 0.07);
+}
+
+.cover {
+  border-radius: 20px;
   background-color: alpha(white, 0.06);
-  border: 1px solid alpha(white, 0.08);
 }
 
 /* Windows with GPU composition: window surfaces are opaque, so nothing may be

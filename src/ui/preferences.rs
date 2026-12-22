@@ -78,7 +78,7 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
 
     let hwdec = adw::SwitchRow::new();
     hwdec.set_title("Hardware decoding");
-    hwdec.set_subtitle("Use VA-API/NVDEC when available");
+    hwdec.set_subtitle("Decode video on the graphics card when possible");
     hwdec.set_active(settings.borrow().hwdec.unwrap_or(true));
     {
         let settings = settings.clone();

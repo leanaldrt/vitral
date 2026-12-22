@@ -13,6 +13,8 @@ pub fn run() -> glib::ExitCode {
         .build();
 
     app.connect_startup(|_| {
+        // Pictures and video look best on a dark surround.
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
         load_css();
         register_icons();
     });
