@@ -13,6 +13,7 @@ use crate::settings::{self, Settings};
 use crate::subs;
 use crate::ui::autohide::AutoHide;
 use crate::ui::player_area::VideoArea;
+use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::preview::Preview;
 use gio::prelude::*;
 use glib::Propagation;
@@ -46,6 +47,7 @@ pub struct PlayerWindow {
     settings: Rc<RefCell<Settings>>,
     last_history: Rc<RefCell<Option<String>>>,
     filter_ui: FilterUi,
+    panel: Rc<PlaylistPanel>,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -172,6 +174,8 @@ impl PlayerWindow {
 
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&stack));
+        let panel = PlaylistPanel::new(player.clone(), playlist.clone());
+        overlay.add_overlay(&panel.widget);
         overlay.add_overlay(&controls_revealer);
         let preview = Preview::new();
         overlay.add_overlay(&preview.widget);
@@ -216,6 +220,7 @@ impl PlayerWindow {
             settings: settings.clone(),
             last_history: Rc::new(RefCell::new(None)),
             filter_ui: filter_ui.clone(),
+            panel,
             last_seek: Rc::default(),
             quality_scaling,
         };
@@ -433,12 +438,8 @@ impl PlayerWindow {
 
         let playlist_action = gio::SimpleAction::new("playlist", None);
         {
-            let window = window.clone();
-            let player = player.clone();
-            let playlist = playlist.clone();
-            playlist_action.connect_activate(move |_, _| {
-                crate::ui::playlist_dialog::present(&window, player.clone(), playlist.clone());
-            });
+            let panel = self.panel.clone();
+            playlist_action.connect_activate(move |_, _| panel.set_open(!panel.is_open()));
         }
         window.add_action(&playlist_action);
 
@@ -601,6 +602,7 @@ impl PlayerWindow {
         let playlist = self.playlist.clone();
         let subtitle_button = self.subtitle_button.clone();
         let audio_button = self.audio_button.clone();
+        let panel = self.panel.clone();
         controller.connect_key_pressed(move |_, key, _code, state| {
             if crate::ui::dismiss::any_open() || has_editable_focus(&window) {
                 return Propagation::Proceed;
@@ -697,7 +699,10 @@ impl PlayerWindow {
                     Propagation::Stop
                 }
                 gdk::Key::Escape => {
-                    if window.is_fullscreen() {
+                    if panel.is_open() {
+                        panel.set_open(false);
+                        Propagation::Stop
+                    } else if window.is_fullscreen() {
                         toggle_fullscreen(&window, &header, &fullscreen_button);
                         Propagation::Stop
                     } else {
@@ -738,6 +743,7 @@ impl PlayerWindow {
         let image_mode = Rc::new(Cell::new(false));
         let last_history = self.last_history.clone();
         let filter_ui = self.filter_ui.clone();
+        let panel = self.panel.clone();
         let last_seek = self.last_seek.clone();
         let last_snapshot = Cell::new(Instant::now());
         let quality_scaling = self.quality_scaling.clone();
@@ -805,6 +811,7 @@ impl PlayerWindow {
                     file_failed.set(false);
                 }
             }
+            panel.sync();
             let over_media = stack.visible_child_name().as_deref() == Some("video")
                 && playlist.borrow().current.is_some();
             bars.tick(over_media);
