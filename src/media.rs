@@ -103,6 +103,8 @@ pub struct PlaylistState {
     pub current: Option<usize>,
     pub eof_handled: bool,
     pub repeat: Repeat,
+    /// Changes whenever `items` does, so a view can tell when to update.
+    pub revision: u64,
 }
 
 impl Default for PlaylistState {
@@ -114,11 +116,25 @@ impl Default for PlaylistState {
             current: None,
             eof_handled: false,
             repeat: Repeat::Off,
+            revision: 0,
         }
     }
 }
 
 impl PlaylistState {
+    pub fn replace_items(
+        &mut self,
+        folder: Option<PathBuf>,
+        items: Vec<MediaItem>,
+        current: Option<usize>,
+    ) {
+        self.folder = folder;
+        self.items = items;
+        self.current = current;
+        self.eof_handled = false;
+        self.revision += 1;
+    }
+
     /// Indices into `items` that pass the current type filter.
     pub fn visible(&self) -> Vec<usize> {
         self.items
@@ -167,6 +183,7 @@ impl PlaylistState {
             return false;
         }
         self.items.remove(index);
+        self.revision += 1;
         self.eof_handled = false;
         let was_current = self.current == Some(index);
         match self.current {
@@ -231,15 +248,26 @@ pub fn classify_path(path: &Path) -> MediaKind {
 }
 
 fn classify_by_mime(path: &Path) -> MediaKind {
+    // Without an extension only the contents tell the type. Reading them for
+    // every unknown file would make a big folder slow to open.
+    let attribute = if path.extension().is_none() {
+        "standard::content-type"
+    } else {
+        "standard::fast-content-type"
+    };
     let file = gio::File::for_path(path);
     let Ok(info) = file.query_info(
-        "standard::content-type",
+        attribute,
         gio::FileQueryInfoFlags::NONE,
         None::<&gio::Cancellable>,
     ) else {
         return MediaKind::Other;
     };
-    let Some(content_type) = info.content_type() else {
+    // Windows names content types by extension, so ask for the MIME type.
+    let Some(content_type) = info
+        .attribute_as_string(attribute)
+        .and_then(|content_type| gio::content_type_get_mime_type(&content_type))
+    else {
         return MediaKind::Other;
     };
     let content_type = content_type.as_str();
@@ -395,6 +423,7 @@ mod tests {
             current: Some(0),
             eof_handled: false,
             repeat: Repeat::Off,
+            revision: 0,
         };
         assert_eq!(state.visible(), vec![0, 3]);
         assert_eq!(state.step(1), Some(3));
@@ -418,6 +447,7 @@ mod tests {
             current: Some(1),
             eof_handled: false,
             repeat: Repeat::Off,
+            revision: 0,
         };
         assert_eq!(state.step(1), Some(2));
         assert_eq!(state.step(-1), Some(0));
@@ -436,6 +466,7 @@ mod tests {
             current: Some(1),
             eof_handled: false,
             repeat: Repeat::Off,
+            revision: 0,
         };
         assert!(!state.remove(0));
         assert_eq!(state.current, Some(0));
@@ -460,6 +491,7 @@ mod tests {
             current: Some(1),
             eof_handled: false,
             repeat: Repeat::Off,
+            revision: 0,
         };
         assert_eq!(state.advance_eof(), None);
         state.repeat = Repeat::Playlist;

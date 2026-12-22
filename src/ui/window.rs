@@ -263,10 +263,7 @@ impl PlayerWindow {
         let start = session.current.min(items.len() - 1);
         {
             let mut state = self.playlist.borrow_mut();
-            state.folder = None;
-            state.items = items.clone();
-            state.current = Some(start);
-            state.eof_handled = false;
+            state.replace_items(None, items.clone(), Some(start));
         }
         self.stack.set_visible_child_name("video");
         load_playlist(&self.player, &items, start);
@@ -1939,10 +1936,7 @@ fn open_url(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, url: &st
     };
     {
         let mut state = playlist.borrow_mut();
-        state.folder = None;
-        state.items = vec![item.clone()];
-        state.current = Some(0);
-        state.eof_handled = false;
+        state.replace_items(None, vec![item.clone()], Some(0));
     }
     let _ = player.command(&["stop"]);
     if let Err(err) = player.load_file(&item.path, "replace") {
@@ -1995,9 +1989,7 @@ fn open_files_dialog(
             .collect();
         {
             let mut state = playlist.borrow_mut();
-            state.folder = None;
-            state.items = items.clone();
-            state.current = Some(0);
+            state.replace_items(None, items.clone(), Some(0));
         }
         load_playlist(&player, &items, 0);
         if items.is_empty() {
@@ -2051,11 +2043,12 @@ pub(crate) fn play_file(
         let mut state = playlist.borrow_mut();
         let need_scan = state.folder != parent || state.items.is_empty();
         if need_scan {
-            state.folder = parent.clone();
-            state.items = parent.as_deref().map(media::scan_folder).unwrap_or_default();
+            let items = parent.as_deref().map(media::scan_folder).unwrap_or_default();
+            state.replace_items(parent.clone(), items, None);
         }
         if state.index_of(path).is_none() {
             state.items.push(media_item(path));
+            state.revision += 1;
         }
         let opened_kind = media::classify_path(std::path::Path::new(path));
         if opened_kind.is_media() {
@@ -2090,10 +2083,7 @@ fn play_folder(
     };
     {
         let mut state = playlist.borrow_mut();
-        state.folder = Some(std::path::PathBuf::from(folder));
-        state.items = items.clone();
-        state.current = Some(start);
-        state.eof_handled = false;
+        state.replace_items(Some(PathBuf::from(folder)), items.clone(), Some(start));
     }
     load_playlist(player, &items, start);
 }
