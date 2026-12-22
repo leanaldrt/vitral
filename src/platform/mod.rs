@@ -6,8 +6,7 @@ pub mod gl;
 
 use std::ffi::{c_char, c_int, OsStr};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::Command;
 
 /// Per-user configuration folder for Vitral (settings, session, history).
 /// The base directory comes from GLib, which follows each platform's convention
@@ -37,19 +36,14 @@ pub fn exe_name(name: &str) -> String {
     }
 }
 
-/// Path of a helper program. Bundled copies win over PATH: Windows ships
-/// ffmpeg.exe next to vitral.exe and curl.exe under bin/ (MSYS2 curl finds
-/// its CA bundle relative to the prefix above bin/, so it cannot sit flat
-/// next to the exe); the AppImage/.app ship helpers next to the binary.
+/// Path of a helper program. A copy that ships next to the app wins over PATH.
 pub fn helper_program(name: &str) -> PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for bundled in [dir.join(exe_name(name)), dir.join("bin").join(exe_name(name))] {
-                if bundled.is_file() {
-                    return bundled;
-                }
-            }
-        }
+    let bundled = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join(exe_name(name))))
+        .filter(|bundled| bundled.is_file());
+    if let Some(bundled) = bundled {
+        return bundled;
     }
     PathBuf::from(exe_name(name))
 }
@@ -79,8 +73,7 @@ pub fn curl_command() -> Command {
     command
 }
 
-/// A `Command` for a helper program (ffmpeg, curl). Windows
-/// opens a terminal for each console program started by a windowed app unless
+/// A `Command` for a helper program. Windows opens a terminal for each console program started by a windowed app unless
 /// told not to.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     #[allow(unused_mut)]
@@ -92,42 +85,6 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command
-}
-
-/// Runs a helper program and returns its standard output, or `None` when it
-/// fails, prints nothing or `cancelled` turns true (the program is killed then).
-pub fn output_cancellable(command: &mut Command, cancelled: impl Fn() -> bool) -> Option<Vec<u8>> {
-    use std::io::Read as _;
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    // Read while the program runs: a pipe holds only a few kilobytes, and a
-    // program blocked on a full pipe never exits.
-    let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).map(|_| bytes)
-    });
-    let status = loop {
-        if cancelled() {
-            let _ = child.kill();
-            let _ = child.wait();
-            break None;
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => std::thread::sleep(Duration::from_millis(15)),
-            Err(_) => break None,
-        }
-    };
-    if !status?.success() {
-        return None;
-    }
-    let bytes = reader.join().ok()?.ok()?;
-    (!bytes.is_empty()).then_some(bytes)
 }
 
 /// Windows builds use the GUI subsystem, so no terminal opens with the app.
@@ -292,51 +249,6 @@ pub fn pin_numeric_locale() {
 mod tests {
     use super::*;
     use std::ffi::CStr;
-    use std::time::Instant;
-
-    const HELPER_ENV: &str = "VITRAL_TEST_OUTPUT_HELPER";
-    const BIG_OUTPUT: usize = 1 << 20;
-
-    /// This test binary again, running only `test` as a stand-in helper program.
-    fn stand_in(test: &str) -> Command {
-        let mut helper = command(std::env::current_exe().unwrap());
-        helper
-            .args(["--exact", test, "--nocapture"])
-            .env(HELPER_ENV, "1");
-        helper
-    }
-
-    /// A pipe holds far less than this output, so the program only finishes
-    /// when its output is read while it runs.
-    #[test]
-    fn output_larger_than_the_pipe_does_not_hang() {
-        if std::env::var_os(HELPER_ENV).is_some() {
-            use std::io::Write as _;
-            std::io::stdout().write_all(&vec![b'x'; BIG_OUTPUT]).unwrap();
-            return;
-        }
-        let started = Instant::now();
-        let output = output_cancellable(
-            &mut stand_in("platform::tests::output_larger_than_the_pipe_does_not_hang"),
-            || started.elapsed() > Duration::from_secs(10),
-        );
-        assert!(output.is_some_and(|bytes| bytes.len() >= BIG_OUTPUT));
-    }
-
-    #[test]
-    fn cancelling_stops_the_helper_program() {
-        if std::env::var_os(HELPER_ENV).is_some() {
-            std::thread::sleep(Duration::from_secs(60));
-            return;
-        }
-        let started = Instant::now();
-        let output = output_cancellable(
-            &mut stand_in("platform::tests::cancelling_stops_the_helper_program"),
-            || started.elapsed() > Duration::from_millis(300),
-        );
-        assert!(output.is_none());
-        assert!(started.elapsed() < Duration::from_secs(10));
-    }
 
     #[test]
     fn numeric_locale_is_c_after_a_reset() {

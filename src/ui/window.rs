@@ -13,15 +13,15 @@ use crate::settings::{self, Settings};
 use crate::subs;
 use crate::ui::autohide::AutoHide;
 use crate::ui::player_area::VideoArea;
+use crate::ui::preview::Preview;
 use gio::prelude::*;
 use glib::Propagation;
 use gtk::prelude::*;
 use libadwaita::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Instant;
 use std::time::Duration;
@@ -46,6 +46,8 @@ pub struct PlayerWindow {
     settings: Rc<RefCell<Settings>>,
     last_history: Rc<RefCell<Option<String>>>,
     filter_ui: FilterUi,
+    /// When the user last moved the seek bar.
+    last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
 }
 
@@ -171,6 +173,9 @@ impl PlayerWindow {
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&stack));
         overlay.add_overlay(&controls_revealer);
+        let preview = Preview::new();
+        overlay.add_overlay(&preview.widget);
+        connect_preview(&controls.seek, preview, player.clone(), playlist.clone());
         toast.set_child(Some(&overlay));
         toolbar.set_content(Some(&toast));
         window.set_content(Some(&toolbar));
@@ -211,6 +216,7 @@ impl PlayerWindow {
             settings: settings.clone(),
             last_history: Rc::new(RefCell::new(None)),
             filter_ui: filter_ui.clone(),
+            last_seek: Rc::default(),
             quality_scaling,
         };
 
@@ -538,11 +544,36 @@ impl PlayerWindow {
     fn connect_playback(&self, controls: &Controls) {
         let player = self.player.clone();
         let duration = self.duration.clone();
-        let seek = controls.seek.clone();
-        seek.connect_change_value(move |_scale, _scroll, value| {
+        let elapsed = controls.elapsed.clone();
+        let last_seek = self.last_seek.clone();
+        let settle: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+        controls.seek.connect_change_value(move |_scale, _scroll, value| {
             let duration = duration.get();
-            if duration > 0.0 {
-                let seconds = duration * value / 100.0;
+            if duration <= 0.0 {
+                return Propagation::Proceed;
+            }
+            let seconds = (duration * value / 100.0).clamp(0.0, duration);
+            elapsed.set_text(&format_time(seconds));
+            // A click goes to the exact frame. A drag moves by keyframes, which
+            // decode right away, and lands on the exact frame when it rests.
+            let dragging = recent(&last_seek, DRAG_GAP);
+            last_seek.set(Some(Instant::now()));
+            if let Some(timer) = settle.take() {
+                timer.remove();
+            }
+            if dragging {
+                let target = format!("{seconds:.3}");
+                let _ = player.command(&["seek", &target, "absolute+keyframes"]);
+                let player = player.clone();
+                let settled = settle.clone();
+                let last_seek = last_seek.clone();
+                let timer = glib::timeout_add_local_once(DRAG_REST, move || {
+                    settled.take();
+                    last_seek.set(Some(Instant::now()));
+                    let _ = player.command(&["seek", &target, "absolute+exact"]);
+                });
+                settle.replace(Some(timer));
+            } else {
                 let _ = player.command(&["seek", &format!("{seconds:.3}"), "absolute+exact"]);
             }
             Propagation::Proceed
@@ -707,6 +738,7 @@ impl PlayerWindow {
         let image_mode = Rc::new(Cell::new(false));
         let last_history = self.last_history.clone();
         let filter_ui = self.filter_ui.clone();
+        let last_seek = self.last_seek.clone();
         let last_snapshot = Cell::new(Instant::now());
         let quality_scaling = self.quality_scaling.clone();
         let fast_scaling = Cell::new(false);
@@ -747,9 +779,14 @@ impl PlayerWindow {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
             let length = player.get_f64("duration").unwrap_or(0.0);
             duration.set(length);
-            elapsed.set_text(&format_time(position));
+            let seeking = recent(&last_seek, SEEK_HOLD);
+            if !seeking {
+                elapsed.set_text(&format_time(position));
+            }
             total.set_text(&format_time(length));
-            if length > 0.0 {
+            if seeking {
+                // The bar stays where the user put it.
+            } else if length > 0.0 {
                 seek.adjustment().set_value((position / length * 100.0).clamp(0.0, 100.0));
             } else {
                 seek.adjustment().set_value(0.0);
@@ -969,6 +1006,17 @@ impl PlayerWindow {
     }
 }
 
+/// Seek bar changes closer together than this belong to one drag.
+const DRAG_GAP: Duration = Duration::from_millis(300);
+/// How long a drag rests before it seeks to the exact frame.
+const DRAG_REST: Duration = Duration::from_millis(150);
+/// The seek bar keeps the user's position this long while playback catches up.
+const SEEK_HOLD: Duration = Duration::from_millis(500);
+
+fn recent(moment: &Cell<Option<Instant>>, limit: Duration) -> bool {
+    moment.get().is_some_and(|moment| moment.elapsed() < limit)
+}
+
 struct EmptyState {
     widget: gtk::Box,
     open_file: gtk::Button,
@@ -1165,7 +1213,7 @@ fn build_controls(
     let seek = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
     seek.set_draw_value(false);
     seek.set_hexpand(true);
-    setup_scrub_preview(&seek, player.clone(), playlist.clone());
+    seek.add_css_class("seek");
     seek_row.append(&elapsed);
     seek_row.append(&seek);
     seek_row.append(&total);
@@ -1404,271 +1452,49 @@ fn build_controls(
     }
 }
 
-fn setup_scrub_preview(
+/// Shows the picture at the position under the pointer, drags included.
+fn connect_preview(
     seek: &gtk::Scale,
+    preview: Rc<Preview>,
     player: Rc<Player>,
     playlist: Rc<RefCell<PlaylistState>>,
 ) {
-    let popover = gtk::Popover::new();
-    popover.set_parent(seek);
-    popover.set_has_arrow(false);
-    popover.set_autohide(false);
-    popover.set_position(gtk::PositionType::Bottom);
-    popover.set_can_focus(false);
-    popover.set_focusable(false);
-    popover.add_css_class("scrub-preview");
-
-    let picture = gtk::Picture::new();
-    picture.set_content_fit(gtk::ContentFit::Contain);
-    picture.set_size_request(160, 90);
-    picture.set_can_shrink(true);
-    let time = gtk::Label::new(Some("0:00"));
-    time.add_css_class("scrub-time");
-    time.set_halign(gtk::Align::Start);
-    time.set_valign(gtk::Align::End);
-
-    let staged = gtk::Overlay::new();
-    staged.set_child(Some(&picture));
-    staged.add_overlay(&time);
-
-    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    frame.add_css_class("scrub-frame");
-    frame.set_overflow(gtk::Overflow::Hidden);
-    frame.append(&staged);
-
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.append(&frame);
-    popover.set_child(Some(&content));
-
-    let scrub = Rc::new(RefCell::new(Scrub::default()));
-
     let motion = gtk::EventControllerMotion::new();
+    // Ahead of the slider, which keeps the motion of a drag to itself.
+    motion.set_propagation_phase(gtk::PropagationPhase::Capture);
     {
-        let popover = popover.clone();
-        let picture = picture.clone();
-        let time = time.clone();
-        let scrub = scrub.clone();
-        let player = player.clone();
-        let playlist = playlist.clone();
+        let preview = preview.clone();
         let seek = seek.clone();
         motion.connect_motion(move |_, x, _y| {
             let duration = player.get_f64("duration").unwrap_or(0.0);
-            let current = {
-                let state = playlist.borrow();
-                state
-                    .current
-                    .and_then(|index| state.items.get(index))
-                    .map(|item| (item.path.clone(), item.kind))
-            };
-            let Some((path, kind)) = current else {
-                popover.popdown();
-                return;
-            };
-            if duration <= 0.0 || kind != MediaKind::Video || path.starts_with("http") {
-                scrub.borrow_mut().wanted = None;
-                popover.popdown();
-                return;
-            }
-            let width = seek.width().max(1) as f64;
-            let seconds = duration * (x / width).clamp(0.0, 1.0);
-            time.set_text(&format_time(seconds));
-            let rect = gdk::Rectangle::new(x as i32, 0, 1, 1);
-            popover.set_pointing_to(Some(&rect));
-            popover.popup();
-
-            // Only the newest position is kept: while the pointer moves, each
-            // decode finishes and the next one starts from wherever it is now.
-            {
-                let mut state = scrub.borrow_mut();
-                let new_key = (path.clone(), (seconds * 2.0).round() as i64);
-                if state.busy && state.in_flight.as_ref() != Some(&new_key) {
-                    // Supersede the in-flight decode: its thread notices the
-                    // generation change, kills ffmpeg and frees the slot so
-                    // the newest position starts right away.
-                    state.generation.fetch_add(1, Ordering::Relaxed);
+            let state = playlist.borrow();
+            let video = state
+                .current
+                .and_then(|index| state.items.get(index))
+                .filter(|item| item.kind == MediaKind::Video && !item.path.starts_with("http"));
+            match video {
+                Some(video) if duration > 0.0 => {
+                    let fraction = fraction_at(&seek, x);
+                    preview.show(&seek, x, &video.path, duration * fraction);
                 }
-                state.wanted = Some(Frame { path, seconds });
-                state.last_motion = Some(Instant::now());
+                _ => preview.hide(),
             }
-            fetch_next(&scrub, &picture, false);
         });
     }
-    {
-        let popover = popover.clone();
-        let scrub = scrub.clone();
-        motion.connect_leave(move |_| {
-            scrub.borrow_mut().wanted = None;
-            popover.popdown();
-        });
-    }
+    motion.connect_leave(move |_| preview.hide());
     seek.add_controller(motion);
-    // When the pointer stops, refine the preview to the exact frame: the
-    // fast pass shows the nearest keyframe (skip-frame decode), which can
-    // be a few seconds off on long-GOP files.
-    {
-        let scrub = scrub.clone();
-        let picture = picture.clone();
-        glib::timeout_add_local(Duration::from_millis(60), move || {
-            let due = {
-                let state = scrub.borrow();
-                !state.busy
-                    && state.wanted_key().is_some()
-                    && state.wanted_key() != state.exact_for
-                    && state
-                        .last_motion
-                        .is_some_and(|t| t.elapsed() > Duration::from_millis(180))
-            };
-            if due {
-                fetch_next(&scrub, &picture, true);
-            }
-            glib::ControlFlow::Continue
-        });
-    }
 }
 
-/// A position under the pointer. Frames are keyed by half a second, so
-/// neighbouring pixels share one decoded picture.
-struct Frame {
-    path: String,
-    seconds: f64,
-}
-
-#[derive(Default)]
-struct Scrub {
-    cache: HashMap<(String, i64), gdk::Texture>,
-    wanted: Option<Frame>,
-    busy: bool,
-    generation: Arc<AtomicU64>,
-    in_flight: Option<(String, i64)>,
-    exact_for: Option<(String, i64)>,
-    last_motion: Option<Instant>,
-    last_spawn: Option<Instant>,
-}
-
-impl Scrub {
-    fn wanted_key(&self) -> Option<(String, i64)> {
-        self.wanted
-            .as_ref()
-            .map(|frame| (frame.path.clone(), (frame.seconds * 2.0).round() as i64))
+/// The part of the bar left of `x`, measured the way the slider itself does.
+fn fraction_at(seek: &gtk::Scale, x: f64) -> f64 {
+    let trough = seek.range_rect();
+    let (start, end) = seek.slider_range();
+    let slider = f64::from(end - start);
+    let length = f64::from(trough.width()) - slider;
+    if length <= 0.0 {
+        return 0.0;
     }
-}
-
-/// Shows the wanted frame, decoding it when it is not cached. At most one
-/// ffmpeg runs at a time; when it finishes, the newest wanted frame starts.
-fn fetch_next(scrub: &Rc<RefCell<Scrub>>, picture: &gtk::Picture, exact: bool) {
-    let key = {
-        let state = scrub.borrow();
-        if state.busy {
-            return;
-        }
-        match state.wanted_key() {
-            Some(key) => key,
-            None => return,
-        }
-    };
-    {
-        let state = scrub.borrow();
-        if let Some(texture) = state.cache.get(&key).cloned() {
-            if !exact || state.exact_for.as_ref() == Some(&key) {
-                picture.set_paintable(Some(&texture));
-                return;
-            }
-        }
-        // Spawn throttle while the pointer sweeps: at most ~11 ffmpeg
-        // launches per second; the pollers retry until the slot frees.
-        if state.last_spawn.is_some_and(|t| t.elapsed() < Duration::from_millis(90)) {
-            return;
-        }
-    }
-
-    {
-        let mut state = scrub.borrow_mut();
-        state.busy = true;
-        state.in_flight = Some(key.clone());
-        state.last_spawn = Some(Instant::now());
-    }
-    let generation = scrub.borrow().generation.clone();
-    let my_generation = generation.load(Ordering::Relaxed);
-    let (sender, receiver) = mpsc::channel::<Option<Vec<u8>>>();
-    {
-        let path = key.0.clone();
-        let timestamp = format!("{:.2}", key.1 as f64 / 2.0);
-        let args: Vec<String> = {
-            let mut v: Vec<String> = ["-hide_banner", "-loglevel", "error"]
-                .into_iter()
-                .map(|s| s.to_string())
-                .collect();
-            if !exact {
-                // Fast pass while moving: decode only keyframes. The frame
-                // can be a few seconds early on long-GOP files; the exact
-                // pass replaces it once the pointer stops.
-                v.push("-skip_frame".into());
-                v.push("nokey".into());
-            }
-            v.extend([
-                "-ss".to_string(),
-                timestamp.clone(),
-                "-i".to_string(),
-                path.clone(),
-                "-frames:v".into(),
-                "1".into(),
-                "-vf".into(),
-                "scale=160:-2".into(),
-                "-f".into(),
-                "image2pipe".into(),
-                "-vcodec".into(),
-                "png".into(),
-                "pipe:1".into(),
-            ]);
-            v
-        };
-        std::thread::spawn(move || {
-            let mut ffmpeg =
-                crate::platform::command(crate::platform::helper_program("ffmpeg"));
-            let bytes = crate::platform::output_cancellable(ffmpeg.args(&args), || {
-                generation.load(Ordering::Relaxed) != my_generation
-            });
-            let _ = sender.send(bytes);
-        });
-    }
-
-    let scrub = scrub.clone();
-    let picture = picture.clone();
-    glib::timeout_add_local(Duration::from_millis(8), move || {
-        let bytes = match receiver.try_recv() {
-            Ok(bytes) => bytes,
-            Err(mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
-            Err(mpsc::TryRecvError::Disconnected) => None,
-        };
-        let texture = bytes.and_then(|bytes| {
-            gdk::Texture::from_bytes(&glib::Bytes::from(&bytes)).ok()
-        });
-        let stale = {
-            let mut state = scrub.borrow_mut();
-            state.busy = false;
-            state.in_flight = None;
-            // A frame that cannot be decoded counts as done too; otherwise the
-            // refine timer would start ffmpeg again and again for it.
-            let superseded = state.generation.load(Ordering::Relaxed) != my_generation;
-            if exact && (texture.is_some() || !superseded) {
-                state.exact_for = Some(key.clone());
-            }
-            if let Some(texture) = &texture {
-                if state.cache.len() > 240 {
-                    state.cache.clear();
-                }
-                state.cache.insert(key.clone(), texture.clone());
-            }
-            state.wanted_key().as_ref() != Some(&key)
-        };
-        if stale {
-            // The pointer moved on while this frame decoded: fetch the newest.
-            fetch_next(&scrub, &picture, false);
-        } else if let Some(texture) = texture {
-            picture.set_paintable(Some(&texture));
-        }
-        glib::ControlFlow::Break
-    });
+    ((x - f64::from(trough.x()) - slider / 2.0) / length).clamp(0.0, 1.0)
 }
 
 #[allow(deprecated)]

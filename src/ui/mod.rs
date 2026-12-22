@@ -7,4 +7,5 @@ pub mod preferences;
 pub mod subtitles_dialog;
 pub mod thumbs;
 pub mod playlist_dialog;
+pub mod preview;
 pub mod window;
