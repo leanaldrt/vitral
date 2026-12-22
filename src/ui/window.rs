@@ -46,6 +46,7 @@ pub struct PlayerWindow {
     settings: Rc<RefCell<Settings>>,
     last_history: Rc<RefCell<Option<String>>>,
     filter_ui: FilterUi,
+    quality_scaling: Rc<Vec<(&'static str, String)>>,
 }
 
 impl PlayerWindow {
@@ -82,6 +83,8 @@ impl PlayerWindow {
                 let _ = player.set_property_string("volume", &volume.to_string());
             }
         }
+
+        let quality_scaling = Rc::new(player.quality_scaling());
 
         let window = adw::ApplicationWindow::builder()
             .application(app)
@@ -208,6 +211,7 @@ impl PlayerWindow {
             settings: settings.clone(),
             last_history: Rc::new(RefCell::new(None)),
             filter_ui: filter_ui.clone(),
+            quality_scaling,
         };
 
         this.connect_actions(&empty.open_file, &empty.open_folder);
@@ -305,7 +309,6 @@ impl PlayerWindow {
         let window = self.window.clone();
         let player = self.player.clone();
         let playlist = self.playlist.clone();
-        let stack = self.stack.clone();
         let toast = self.toast.clone();
         let settings = self.settings.clone();
         let open_files = gio::SimpleAction::new("open-file", None);
@@ -313,10 +316,8 @@ impl PlayerWindow {
             let window = window.clone();
             let player = player.clone();
             let playlist = playlist.clone();
-            let stack = stack.clone();
             let toast = toast.clone();
             open_files.connect_activate(move |_, _| {
-                stack.set_visible_child_name("video");
                 open_files_dialog(&window, &player, &playlist, &toast);
             });
         }
@@ -327,10 +328,8 @@ impl PlayerWindow {
             let window = window.clone();
             let player = player.clone();
             let playlist = playlist.clone();
-            let stack = stack.clone();
             let toast = toast.clone();
             open_folder.connect_activate(move |_, _| {
-                stack.set_visible_child_name("video");
                 open_folder_dialog(&window, &player, &playlist, &toast);
             });
         }
@@ -350,9 +349,7 @@ impl PlayerWindow {
             let window = window.clone();
             let player = player.clone();
             let playlist = playlist.clone();
-            let stack = stack.clone();
             open_url_action.connect_activate(move |_, _| {
-                stack.set_visible_child_name("video");
                 open_url_dialog(&window, &player, &playlist);
             });
         }
@@ -712,9 +709,12 @@ impl PlayerWindow {
         let image_mode = Rc::new(Cell::new(false));
         let last_history = self.last_history.clone();
         let filter_ui = self.filter_ui.clone();
-        let mut last_snapshot = Instant::now();
-        let mut quality_scaling = Vec::new();
-        glib::timeout_add_local(Duration::from_millis(250), move || {
+        let last_snapshot = Cell::new(Instant::now());
+        let quality_scaling = self.quality_scaling.clone();
+        let fast_scaling = Cell::new(false);
+        let failed = Rc::new(Cell::new(false));
+        let file_failed = failed.clone();
+        let refresh = Rc::new(move || {
             while let Ok(command) = mpris_receiver.try_recv() {
                 match command {
                     MprisCommand::PlayPause => {
@@ -758,6 +758,18 @@ impl PlayerWindow {
             }
             seek_row.set_visible(length > 0.0);
             let paused = player.get_flag("pause").unwrap_or(false);
+            if file_failed.get() {
+                // libmpv already moved on to the next file it could open.
+                let mut state = playlist.borrow_mut();
+                let playing = player.get_f64("playlist-pos").map(|position| position as usize);
+                let path = player.get_string("path");
+                if let Some(index) = playing.filter(|index| {
+                    path.is_some() && state.items.get(*index).map(|item| &item.path) == path.as_ref()
+                }) {
+                    state.current = Some(index);
+                    file_failed.set(false);
+                }
+            }
             let over_media = stack.visible_child_name().as_deref() == Some("video")
                 && playlist.borrow().current.is_some();
             bars.tick(over_media);
@@ -778,28 +790,31 @@ impl PlayerWindow {
                 title.set_subtitle(&media_title);
             }
 
+            // Only once libmpv plays it: until then the times are not its own.
             let record = {
                 let state = playlist.borrow();
                 state
                     .current
                     .and_then(|index| state.items.get(index))
+                    .filter(|item| player.get_string("path").as_ref() == Some(&item.path))
+                    .filter(|item| {
+                        item.kind == MediaKind::Image || player.get_f64("time-pos").is_some()
+                    })
                     .map(|item| (item.path.clone(), item.title.clone()))
             };
             if let Some((path, item_title)) = record {
                 let mut last = last_history.borrow_mut();
                 if last.as_deref() != Some(path.as_str()) {
-                    if position < 3.0 {
-                        let time = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|duration| duration.as_secs() as i64)
-                            .unwrap_or(0);
-                        history::append(&HistoryEntry {
-                            time,
-                            filename: path.clone(),
-                            title: item_title,
-                            duration: (length > 0.0).then_some(length),
-                        });
-                    }
+                    let time = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|duration| duration.as_secs() as i64)
+                        .unwrap_or(0);
+                    history::append(&HistoryEntry {
+                        time,
+                        filename: path.clone(),
+                        title: item_title,
+                        duration: (length > 0.0).then_some(length),
+                    });
                     *last = Some(path);
                 }
             }
@@ -835,11 +850,17 @@ impl PlayerWindow {
             player.adapt_buffering();
             if playlist.borrow().items.is_empty() {
                 stack.set_visible_child_name("empty");
-                return glib::ControlFlow::Continue;
+                return;
             }
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
-                player.adapt_scaling(current_kind == MediaKind::Video, &mut quality_scaling);
+                let mut fast = fast_scaling.get();
+                player.adapt_scaling(
+                    current_kind == MediaKind::Video,
+                    &quality_scaling,
+                    &mut fast,
+                );
+                fast_scaling.set(fast);
                 // Images keep only navigation and fullscreen: no audio, no
                 // subtitles, no play/pause, no video adjustments.
                 let is_image = current_kind == MediaKind::Image;
@@ -885,8 +906,8 @@ impl PlayerWindow {
                 }
             }
 
-            if last_snapshot.elapsed().as_millis() >= 900 {
-                last_snapshot = Instant::now();
+            if last_snapshot.get().elapsed().as_millis() >= 900 {
+                last_snapshot.set(Instant::now());
                 let (item_title, artist, album) = {
                     let state = playlist.borrow();
                     let item_title = state
@@ -917,6 +938,35 @@ impl PlayerWindow {
                 });
             }
 
+        });
+
+        // Changes show up as soon as libmpv reports them; the slow timer only
+        // moves the clock and hides the bars.
+        let events = std::sync::Arc::new(tokio::sync::Notify::new());
+        let notify = events.clone();
+        if let Err(err) = self.player.watch(move || notify.notify_one()) {
+            eprintln!("Vitral: cannot follow the player: {err}");
+        }
+        {
+            let refresh = refresh.clone();
+            let player = self.player.clone();
+            let toast = self.toast.clone();
+            glib::spawn_future_local(async move {
+                loop {
+                    events.notified().await;
+                    let changes = player.poll();
+                    if let Some(reason) = changes.failure {
+                        failed.set(true);
+                        toast.add_toast(adw::Toast::new(&format!("Cannot play the file: {reason}")));
+                    }
+                    if changes.properties {
+                        refresh();
+                    }
+                }
+            });
+        }
+        glib::timeout_add_local(Duration::from_millis(250), move || {
+            refresh();
             glib::ControlFlow::Continue
         });
     }

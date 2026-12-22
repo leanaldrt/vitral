@@ -4,11 +4,61 @@
 pub mod frames;
 pub mod sys;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
 
 pub struct Player {
     handle: *mut sys::MpvHandle,
+    /// Last known values, once `watch` was called.
+    watched: RefCell<Option<Watched>>,
+    /// What events told since the last `poll`.
+    changes: RefCell<Changes>,
+}
+
+struct Watched {
+    values: HashMap<&'static str, Value>,
+    _wakeup: Box<UpdateData>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Value {
+    Number(f64),
+    Flag(bool),
+    Text(String),
+}
+
+/// The properties the window reads. libmpv may answer a direct read only after
+/// the window drew its next frame, which the thread that reads cannot do.
+const WATCHED: &[(&str, c_int)] = &[
+    ("time-pos", sys::MPV_FORMAT_DOUBLE),
+    ("duration", sys::MPV_FORMAT_DOUBLE),
+    ("volume", sys::MPV_FORMAT_DOUBLE),
+    ("sub-delay", sys::MPV_FORMAT_DOUBLE),
+    ("video-zoom", sys::MPV_FORMAT_DOUBLE),
+    ("video-pan-x", sys::MPV_FORMAT_DOUBLE),
+    ("video-pan-y", sys::MPV_FORMAT_DOUBLE),
+    ("video-params/w", sys::MPV_FORMAT_DOUBLE),
+    ("video-params/h", sys::MPV_FORMAT_DOUBLE),
+    ("playlist-pos", sys::MPV_FORMAT_DOUBLE),
+    ("pause", sys::MPV_FORMAT_FLAG),
+    ("eof-reached", sys::MPV_FORMAT_FLAG),
+    ("demuxer-via-network", sys::MPV_FORMAT_FLAG),
+    ("cache-pause", sys::MPV_FORMAT_FLAG),
+    ("path", sys::MPV_FORMAT_STRING),
+    ("media-title", sys::MPV_FORMAT_STRING),
+    ("metadata", sys::MPV_FORMAT_STRING),
+    ("track-list", sys::MPV_FORMAT_STRING),
+];
+
+/// What happened since the last call to `Player::poll`.
+#[derive(Default)]
+pub struct Changes {
+    /// A watched property other than the position has a new value.
+    pub properties: bool,
+    /// Why a file could not be played.
+    pub failure: Option<String>,
 }
 
 // The player is only used from the GTK main thread.
@@ -103,7 +153,11 @@ impl Player {
             if handle.is_null() {
                 return Err("mpv_create failed".into());
             }
-            let player = Player { handle };
+            let player = Player {
+                handle,
+                watched: RefCell::new(None),
+                changes: RefCell::default(),
+            };
 
             for (name, value) in options {
                 player.set_option(name, value)?;
@@ -150,6 +204,19 @@ impl Player {
             .map(|s| s.as_ptr())
             .collect::<Vec<*const c_char>>();
         ptrs.push(ptr::null());
+        if self.watched.borrow().is_some() {
+            self.expect_after(args);
+            loop {
+                let err = unsafe { sys::mpv_command_async(self.handle, 0, ptrs.as_ptr()) };
+                if err != sys::MPV_ERROR_EVENT_QUEUE_FULL {
+                    return self.check(err);
+                }
+                // Only so many replies can be pending: make room for one more.
+                // A direct call instead would overtake the commands in line.
+                self.take_events();
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
         let err = unsafe { sys::mpv_command(self.handle, ptrs.as_ptr()) };
         if err < 0 {
             Err(self.error_string(err))
@@ -158,7 +225,140 @@ impl Player {
         }
     }
 
+    fn check(&self, err: c_int) -> Result<(), String> {
+        if err < 0 {
+            Err(self.error_string(err))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Starts following the properties in `WATCHED`. From here on reads return
+    /// their last known value, and commands and writes do not wait for libmpv.
+    /// `on_event` runs on any thread when `poll` has something to pick up.
+    pub fn watch(&self, on_event: impl Fn() + Send + Sync + 'static) -> Result<(), String> {
+        let wakeup = Box::new(UpdateData {
+            on_update: Box::new(on_event),
+        });
+        for (name, format) in WATCHED {
+            let name = CString::new(*name).map_err(|e| e.to_string())?;
+            self.check(unsafe {
+                sys::mpv_observe_property(self.handle, 0, name.as_ptr(), *format)
+            })?;
+        }
+        // SAFETY: the box lives as long as the handle: `Drop` destroys the
+        // handle before the fields go.
+        unsafe {
+            sys::mpv_set_wakeup_callback(
+                self.handle,
+                Some(update_cb),
+                &*wakeup as *const UpdateData as *mut c_void,
+            );
+        }
+        *self.watched.borrow_mut() = Some(Watched {
+            values: HashMap::new(),
+            _wakeup: wakeup,
+        });
+        Ok(())
+    }
+
+    /// Takes in the pending events, which is how watched values are updated.
+    pub fn poll(&self) -> Changes {
+        self.take_events();
+        self.changes.take()
+    }
+
+    fn take_events(&self) {
+        let mut changes = self.changes.borrow_mut();
+        loop {
+            // SAFETY: the event and its data stay valid until the next
+            // mpv_wait_event call on this handle, which this loop makes.
+            unsafe {
+                let event = &*sys::mpv_wait_event(self.handle, 0.0);
+                match event.event_id {
+                    sys::MPV_EVENT_NONE => return,
+                    sys::MPV_EVENT_COMMAND_REPLY | sys::MPV_EVENT_SET_PROPERTY_REPLY
+                        if event.error < 0 =>
+                    {
+                        eprintln!("Vitral: libmpv: {}", self.error_string(event.error));
+                    }
+                    sys::MPV_EVENT_END_FILE if !event.data.is_null() => {
+                        let end = &*(event.data as *const sys::MpvEventEndFile);
+                        if end.reason == sys::MPV_END_FILE_REASON_ERROR {
+                            changes.failure = Some(self.error_string(end.error));
+                        }
+                    }
+                    sys::MPV_EVENT_PROPERTY_CHANGE if !event.data.is_null() => {
+                        let property = &*(event.data as *const sys::MpvEventProperty);
+                        let name = CStr::from_ptr(property.name).to_string_lossy();
+                        changes.properties |= name != "time-pos";
+                        self.remember(&name, read_value(property));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn remember(&self, name: &str, value: Option<Value>) {
+        let mut watched = self.watched.borrow_mut();
+        let Some(watched) = watched.as_mut() else {
+            return;
+        };
+        let Some((name, _)) = WATCHED.iter().find(|(watched, _)| *watched == name) else {
+            return;
+        };
+        match value {
+            Some(value) => watched.values.insert(name, value),
+            None => watched.values.remove(name),
+        };
+    }
+
+    /// The outer option is `None` when the property has to be read directly.
+    fn watched(&self, name: &str) -> Option<Option<Value>> {
+        let watched = self.watched.borrow();
+        let known = watched.as_ref()?;
+        WATCHED.iter().find(|(watched, _)| *watched == name)?;
+        Some(known.values.get(name).cloned())
+    }
+
+    /// Updates the values that a command is about to change, so a read before
+    /// libmpv got to it does not see the end of the previous file.
+    fn expect_after(&self, args: &[&str]) {
+        let stale: &[&str] = match args.first() {
+            Some(&"seek") => &["eof-reached"],
+            Some(&("playlist-play-index" | "stop")) => &["eof-reached", "time-pos", "duration"],
+            _ => &[],
+        };
+        for name in stale {
+            self.remember(name, None);
+        }
+    }
+
     pub fn set_property_string(&self, name: &str, value: &str) -> Result<(), String> {
+        if self.watched.borrow().is_some() {
+            if let Some((_, format)) = WATCHED.iter().find(|(watched, _)| *watched == name) {
+                let value = match *format {
+                    sys::MPV_FORMAT_DOUBLE => value.parse().ok().map(Value::Number),
+                    sys::MPV_FORMAT_FLAG => Some(Value::Flag(value == "yes")),
+                    _ => Some(Value::Text(value.into())),
+                };
+                self.remember(name, value);
+            }
+            let name = CString::new(name).map_err(|e| e.to_string())?;
+            let value = CString::new(value).map_err(|e| e.to_string())?;
+            let mut data = value.as_ptr();
+            let err = unsafe {
+                sys::mpv_set_property_async(
+                    self.handle,
+                    0,
+                    name.as_ptr(),
+                    sys::MPV_FORMAT_STRING,
+                    (&raw mut data).cast(),
+                )
+            };
+            return self.check(err);
+        }
         let name = CString::new(name).map_err(|e| e.to_string())?;
         let value = CString::new(value).map_err(|e| e.to_string())?;
         let err = unsafe {
@@ -172,6 +372,13 @@ impl Player {
     }
 
     pub fn get_string(&self, name: &str) -> Option<String> {
+        if let Some(value) = self.watched(name) {
+            return match value? {
+                Value::Text(text) => Some(text),
+                Value::Number(number) => Some(number.to_string()),
+                Value::Flag(flag) => Some(if flag { "yes" } else { "no" }.into()),
+            };
+        }
         let name = CString::new(name).ok()?;
         unsafe {
             let ptr = sys::mpv_get_property_string(self.handle, name.as_ptr());
@@ -185,6 +392,12 @@ impl Player {
     }
 
     pub fn get_f64(&self, name: &str) -> Option<f64> {
+        if let Some(value) = self.watched(name) {
+            return match value? {
+                Value::Number(number) => Some(number),
+                _ => None,
+            };
+        }
         let name = CString::new(name).ok()?;
         let mut value: f64 = 0.0;
         let err = unsafe {
@@ -199,6 +412,12 @@ impl Player {
     }
 
     pub fn get_flag(&self, name: &str) -> Option<bool> {
+        if let Some(value) = self.watched(name) {
+            return match value? {
+                Value::Flag(flag) => Some(flag),
+                _ => None,
+            };
+        }
         let name = CString::new(name).ok()?;
         let mut value: c_int = 0;
         let err = unsafe {
@@ -216,28 +435,38 @@ impl Player {
         self.set_property_string(name, if value { "yes" } else { "no" })
     }
 
+    /// The scaling settings to go back to after `adapt_scaling` replaced them.
+    /// This waits for libmpv, so call it before anything plays.
+    pub fn quality_scaling(&self) -> Vec<(&'static str, String)> {
+        FAST_SCALING
+            .iter()
+            .filter_map(|(name, _)| Some((*name, self.get_string(name)?)))
+            .collect()
+    }
+
     /// Trades scaling quality for speed on pictures above 2560x1440, where the
     /// default scalers cost an integrated GPU half of the frames at 60 fps.
-    /// `saved` keeps the quality settings to bring back for smaller pictures.
-    pub fn adapt_scaling(&self, is_video: bool, saved: &mut Vec<(&'static str, String)>) {
+    /// `fast` tells which settings are active; `quality` holds the best ones.
+    pub fn adapt_scaling(
+        &self,
+        is_video: bool,
+        quality: &[(&'static str, String)],
+        fast: &mut bool,
+    ) {
         let width = self.get_f64("video-params/w").unwrap_or(0.0);
         let height = self.get_f64("video-params/h").unwrap_or(0.0);
         if width <= 0.0 || height <= 0.0 {
             return;
         }
-        let fast = needs_fast_scaling(is_video, width, height);
-        if fast && saved.is_empty() {
-            for (name, value) in FAST_SCALING {
-                if let Some(current) = self.get_string(name) {
-                    if self.set_property_string(name, value).is_ok() {
-                        saved.push((*name, current));
-                    }
-                }
-            }
-        } else if !fast {
-            for (name, value) in saved.drain(..) {
-                let _ = self.set_property_string(name, &value);
-            }
+        let wanted = needs_fast_scaling(is_video, width, height);
+        if wanted == *fast {
+            return;
+        }
+        *fast = wanted;
+        for (name, best) in quality {
+            let quick = FAST_SCALING.iter().find(|(fast, _)| fast == name);
+            let value = quick.filter(|_| wanted).map_or(best.as_str(), |(_, value)| value);
+            let _ = self.set_property_string(name, value);
         }
     }
 
@@ -284,6 +513,22 @@ impl Player {
 
     pub fn handle(&self) -> *mut sys::MpvHandle {
         self.handle
+    }
+}
+
+/// SAFETY: `property` must come from a property change event that is current.
+unsafe fn read_value(property: &sys::MpvEventProperty) -> Option<Value> {
+    if property.data.is_null() {
+        return None;
+    }
+    match property.format {
+        sys::MPV_FORMAT_DOUBLE => Some(Value::Number(*(property.data as *const f64))),
+        sys::MPV_FORMAT_FLAG => Some(Value::Flag(*(property.data as *const c_int) != 0)),
+        sys::MPV_FORMAT_STRING => {
+            let text = *(property.data as *const *const c_char);
+            Some(Value::Text(CStr::from_ptr(text).to_string_lossy().into_owned()))
+        }
+        _ => None,
     }
 }
 
@@ -508,6 +753,47 @@ mod tests {
         }
         drop(player);
         let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn a_watched_player_answers_from_events_and_keeps_command_order() {
+        let dir = std::env::temp_dir().join(format!("vitral-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files: Vec<String> = (0..1500)
+            .map(|index| dir.join(format!("{index}.ppm")).to_string_lossy().into_owned())
+            .collect();
+        for index in [0, 1400] {
+            std::fs::write(&files[index], b"P6 1 1 255\n\x00\x00\x00").unwrap();
+        }
+        let player = Player::new_probe().unwrap();
+        player.watch(|| {}).unwrap();
+        assert_eq!(player.get_f64("duration"), None);
+
+        // More commands than libmpv keeps replies for.
+        for file in &files {
+            player.load_file(file, "append").unwrap();
+        }
+        player.command(&["playlist-play-index", "1400"]).unwrap();
+        wait_for("the last command", || {
+            player.poll();
+            player.get_string("path").as_deref() == Some(files[1400].as_str())
+        });
+        wait_for("the picture size", || {
+            player.poll();
+            player.get_f64("video-params/w") == Some(1.0)
+        });
+
+        // A write is visible at once, so two quick steps add up.
+        for expected in [95.0, 90.0] {
+            let volume = player.get_f64("volume").unwrap() - 5.0;
+            player.set_property_string("volume", &volume.to_string()).unwrap();
+            assert_eq!(player.get_f64("volume"), Some(expected));
+        }
+
+        player.command(&["playlist-play-index", "1"]).unwrap();
+        wait_for("the missing file", || player.poll().failure.is_some());
+        drop(player);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
