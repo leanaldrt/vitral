@@ -133,7 +133,7 @@ fn thumb(kind: MediaKind, path: &str) -> gtk::Widget {
 
     let stack_weak = stack.downgrade();
     let picture_weak = picture.downgrade();
-    crate::ui::thumbs::load(path, kind, move |texture| {
+    crate::ui::thumbs::load(path, kind, 160, move |texture| {
         let Some(texture) = texture else {
             return;
         };

@@ -844,7 +844,6 @@ impl PlayerWindow {
                     .and_then(|index| state.items.get(index))
                     .map(|item| item.kind)
             };
-            crate::ui::thumbs::set_playing(current_kind, paused);
             player.adapt_buffering();
             if playlist.borrow().items.is_empty() {
                 stack.set_visible_child_name("empty");
@@ -875,7 +874,7 @@ impl PlayerWindow {
                 match current_kind {
                     MediaKind::Audio => {
                         stack.set_visible_child_name("audio");
-                        update_audio_page(&audio, &player);
+                        update_audio_page(&audio, &player, &playlist.borrow());
                     }
                     _ => stack.set_visible_child_name("video"),
                 }
@@ -1043,7 +1042,13 @@ struct AudioPage {
     title: gtk::Label,
     artist: gtk::Label,
     album: gtk::Label,
+    cover: gtk::Picture,
+    covers: gtk::Stack,
+    /// The file whose cover was asked for.
+    covered: Rc<RefCell<String>>,
 }
+
+const COVER_SIZE: i32 = 280;
 
 fn build_audio_page() -> AudioPage {
     let widget = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -1054,7 +1059,26 @@ fn build_audio_page() -> AudioPage {
     let icon = gtk::Image::from_icon_name("audio-x-generic-symbolic");
     icon.set_pixel_size(128);
     icon.add_css_class("empty-icon");
-    widget.append(&icon);
+    let cover = gtk::Picture::new();
+    cover.set_content_fit(gtk::ContentFit::Cover);
+    let covers = gtk::Stack::new();
+    covers.add_named(&icon, Some("icon"));
+    covers.add_named(&cover, Some("cover"));
+    covers.set_overflow(gtk::Overflow::Hidden);
+    covers.add_css_class("cover");
+    // A picture asks for its own size; the clamps hold it to the square.
+    let square = adw::Clamp::new();
+    square.set_maximum_size(COVER_SIZE);
+    square.set_tightening_threshold(COVER_SIZE);
+    square.set_child(Some(&covers));
+    covers.set_size_request(COVER_SIZE, COVER_SIZE);
+    cover.set_can_shrink(true);
+    let square_height = adw::Clamp::new();
+    square_height.set_orientation(gtk::Orientation::Vertical);
+    square_height.set_maximum_size(COVER_SIZE);
+    square_height.set_tightening_threshold(COVER_SIZE);
+    square_height.set_child(Some(&square));
+    widget.append(&square_height);
 
     let title = gtk::Label::new(Some("Unknown title"));
     title.add_css_class("title-1");
@@ -1076,10 +1100,28 @@ fn build_audio_page() -> AudioPage {
         title,
         artist,
         album,
+        cover,
+        covers,
+        covered: Rc::default(),
     }
 }
 
-fn update_audio_page(audio: &AudioPage, player: &Player) {
+fn update_audio_page(audio: &AudioPage, player: &Player, state: &PlaylistState) {
+    if let Some(item) = state.current.and_then(|index| state.items.get(index)) {
+        if *audio.covered.borrow() != item.path {
+            audio.covered.replace(item.path.clone());
+            audio.covers.set_visible_child_name("icon");
+            let audio = audio.clone();
+            let path = item.path.clone();
+            // Twice the size on screen, for dense displays.
+            crate::ui::thumbs::load(&item.path, item.kind, COVER_SIZE * 2, move |texture| {
+                if let Some(texture) = texture.filter(|_| *audio.covered.borrow() == path) {
+                    audio.cover.set_paintable(Some(texture));
+                    audio.covers.set_visible_child_name("cover");
+                }
+            });
+        }
+    }
     let metadata = player.get_string("metadata").unwrap_or_default();
     let value: serde_json::Value =
         serde_json::from_str(&metadata).unwrap_or(serde_json::Value::Null);
