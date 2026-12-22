@@ -3,8 +3,9 @@
 ;   & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer\vitral.iss
 ; Output: dist\Vitral-Setup-x86_64.exe (per-user install, no admin needed).
 ; The installer registers Vitral in Windows Default Apps capabilities so it
-; can be chosen as the default player in Settings; it never hijacks
-; existing associations by itself. Settings and the downloaded subtitle
+; can be chosen as the default player in Settings. Only the optional task
+; "defaults" makes it open videos and images, and Windows still keeps the apps
+; that the user picked by hand until they are changed in Settings. Settings and the downloaded subtitle
 ; model under %LOCALAPPDATA%\vitral are kept across uninstalls.
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -12,6 +13,16 @@
 #define MyAppVersion "0.1.0"
 #define MyAppPublisher "Leandro"
 #define MyAppExeName "vitral.exe"
+; The class in thumbnailer/src/com.rs, and the name Windows gives to thumbnail
+; handlers. The first brace is doubled because Inno Setup reads "{" as a constant.
+#define ThumbnailsClass "{{6D0A7C52-3E0B-4C1F-9C39-5B1E8F2A47D6}"
+#define ThumbnailsKey "{{E357FCCD-A995-4576-B01F-234630154E96}"
+
+; File types that Explorer shows with the pictures of Vitral, and those that the
+; task "defaults" opens with it.
+#dim ThumbnailTypes[49] {"mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "mpg", "mpeg", "ogv", "ogm", "flv", "f4v", "wmv", "3gp", "divx", "vob", "rm", "rmvb", "asf", "mxf", "dv", "h264", "hevc", "av1", "ivf", "tiff", "tif", "webp", "avif", "jxl", "svg", "qoi", "exr", "dpx", "hdr", "heic", "heif", "jp2", "j2k", "pnm", "ppm", "pgm", "pbm", "tga", "xpm", "xbm"}
+#dim DefaultTypes[56] {"mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "mpg", "mpeg", "ogv", "ogm", "flv", "f4v", "wmv", "3gp", "divx", "vob", "rm", "rmvb", "asf", "mxf", "dv", "h264", "hevc", "av1", "ivf", "png", "jpg", "jpeg", "webp", "avif", "jxl", "tiff", "tif", "bmp", "gif", "svg", "qoi", "exr", "dpx", "hdr", "heic", "heif", "ico", "jfif", "jp2", "j2k", "pnm", "ppm", "pgm", "pbm", "tga", "xpm", "xbm"}
+#define Index 0
 
 [Setup]
 AppId={{85698BF4-0515-4FD3-9B42-AC3CD7821BE1}
@@ -36,6 +47,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "defaults"; Description: "Abrir los videos y las imágenes con Vitral"; Flags: unchecked
 
 [InstallDelete]
 ; Earlier versions made their previews with this program.
@@ -55,7 +67,29 @@ Root: HKCU; Subkey: "Software\Vitral"; Flags: uninsdeletekeyifempty
 ; ProgID and open command (single shared ProgID for all media extensions)
 Root: HKCU; Subkey: "Software\Classes\Vitral.Media"; ValueType: string; ValueName: ""; ValueData: "Vitral Media"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Vitral.Media\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
+; The small icon over each thumbnail. Windows turns it off for images unless the
+; app that opens them asks for it.
+Root: HKCU; Subkey: "Software\Classes\Vitral.Media"; ValueType: string; ValueName: "TypeOverlay"; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKCU; Subkey: "Software\Classes\Vitral.Media\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+; Explorer pictures. Windows makes its own only for the formats it can decode,
+; which leaves out AV1 and VP9 videos and many images; this one uses the same
+; engine as the app. Images that Windows knows keep its own pictures.
+Root: HKCU; Subkey: "Software\Classes\CLSID\{#ThumbnailsClass}"; ValueType: string; ValueName: ""; ValueData: "Vitral thumbnails"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\CLSID\{#ThumbnailsClass}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\vitral_thumbnails.dll"
+Root: HKCU; Subkey: "Software\Classes\CLSID\{#ThumbnailsClass}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Both"
+; They go under the extension itself, which Windows reads before
+; SystemFileAssociations and before the handler of its own.
+#sub ThumbnailEntry
+Root: HKCU; Subkey: "Software\Classes\.{#ThumbnailTypes[Index]}"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.{#ThumbnailTypes[Index]}\ShellEx"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.{#ThumbnailTypes[Index]}\ShellEx\{#ThumbnailsKey}"; ValueType: string; ValueName: ""; ValueData: "{#ThumbnailsClass}"; Flags: uninsdeletekey
+#endsub
+#for {Index = 0; Index < DimOf(ThumbnailTypes); Index++} ThumbnailEntry
+; Applies where the user has not picked an app in Settings.
+#sub DefaultEntry
+Root: HKCU; Subkey: "Software\Classes\.{#DefaultTypes[Index]}"; ValueType: string; ValueName: ""; ValueData: "Vitral.Media"; Tasks: defaults; Check: NoOtherDefault('.{#DefaultTypes[Index]}'); Flags: uninsdeletevalue uninsdeletekeyifempty
+#endsub
+#for {Index = 0; Index < DimOf(DefaultTypes); Index++} DefaultEntry
 ; Capabilities: registering here makes Vitral appear in Settings > Default apps
 Root: HKCU; Subkey: "Software\Vitral\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Vitral"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Vitral\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Video, audio and image player with a folder playlist and local automatic subtitles"
@@ -84,6 +118,10 @@ Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: 
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".f4v"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogm"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".dv"; ValueData: "Vitral.Media"
+Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".h264"; ValueData: "Vitral.Media"
+Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".hevc"; ValueData: "Vitral.Media"
+Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".av1"; ValueData: "Vitral.Media"
+Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ivf"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp3"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flac"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".opus"; ValueData: "Vitral.Media"
@@ -142,3 +180,12 @@ Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: 
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,Vitral}"; Flags: nowait postinstall skipifsilent
 Filename: "ms-settings:defaultapps"; Description: "Abrir Configuracion de Windows para elegir Vitral como aplicacion predeterminada"; Flags: postinstall nowait skipifsilent unchecked
 
+[Code]
+// Uninstalling removes the value, so one that belongs to another app stays.
+function NoOtherDefault(Extension: String): Boolean;
+var
+  Current: String;
+begin
+  Result := not RegQueryStringValue(HKCU, 'Software\Classes\' + Extension, '', Current)
+    or (Current = '') or (Current = 'Vitral.Media');
+end;

@@ -5,6 +5,9 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Vitral — video, audio and image player with a folder playlist"
 
+[workspace]
+members = ["thumbnailer"]
+
 [dependencies]
 gtk = { package = "gtk4", version = "0.11", features = ["v4_10", "v4_12", "v4_18"] }
 libadwaita = { version = "0.9", features = ["v1_6"] }

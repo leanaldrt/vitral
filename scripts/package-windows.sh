@@ -35,6 +35,10 @@ ldd "$DIST/vitral.exe" "$DIST/curl.exe" "${LOADERS[@]}" \
   | sort -u \
   | while read -r dll; do cp -n "$dll" "$DIST/"; done
 
+# Explorer thumbnails (see thumbnailer/). The *.dll copy above already took it.
+[ -f "$DIST/vitral_thumbnails.dll" ] \
+  || { echo "vitral_thumbnails.dll missing: build with --workspace" >&2; exit 1; }
+
 # libmpv decodes everything with the FFmpeg DLLs, and the app has no other decoder.
 for name in avcodec avformat avutil avfilter swresample swscale; do
   compgen -G "$DIST/$name-*.dll" > /dev/null \

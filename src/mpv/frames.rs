@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 /// How long one frame may take before the file counts as unreadable.
 const TIMEOUT: Duration = Duration::from_secs(8);
 
-/// A decoded picture: rows of 4 bytes per pixel, RGB plus one unused byte.
+/// A decoded picture: rows of 4 bytes per pixel, RGB and how opaque it is.
 pub struct Frame {
     pub width: i32,
     pub height: i32,
@@ -24,6 +24,36 @@ impl Frame {
     pub fn stride(&self) -> usize {
         self.width as usize * Self::BYTES_PER_PIXEL
     }
+
+    /// Turns the picture clockwise by the closest multiple of 90 degrees.
+    fn rotated(self, degrees: f64) -> Self {
+        let turns = (degrees / 90.0).round().rem_euclid(4.0) as i32;
+        if turns == 0 {
+            return self;
+        }
+        let (from_width, from_height) = (self.width, self.height);
+        let (width, height) = match turns {
+            2 => (from_width, from_height),
+            _ => (from_height, from_width),
+        };
+        let mut pixels = Vec::with_capacity(self.pixels.len());
+        for y in 0..height {
+            for x in 0..width {
+                let (column, row) = match turns {
+                    1 => (y, from_height - 1 - x),
+                    2 => (from_width - 1 - x, from_height - 1 - y),
+                    _ => (from_width - 1 - y, x),
+                };
+                let at = (row * from_width + column) as usize * Self::BYTES_PER_PIXEL;
+                pixels.extend_from_slice(&self.pixels[at..at + Self::BYTES_PER_PIXEL]);
+            }
+        }
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,6 +64,9 @@ pub enum Position {
     Near(f64),
     /// The frame at exactly these seconds.
     Exact(f64),
+    /// The keyframe closest to this share of the length, from 0 to 100.
+    #[allow(dead_code)] // Only the Explorer thumbnails use it.
+    Percent(f64),
 }
 
 /// Decodes frames one at a time. The last file stays open, so more frames of it
@@ -83,6 +116,12 @@ impl FrameGrabber {
         })
     }
 
+    /// Lets `grab` open `<protocol>://` addresses (see `Player::serve`).
+    #[allow(dead_code)] // Only the Explorer thumbnails use it.
+    pub fn serve(&self, protocol: &str, opener: super::source::Opener) -> Result<(), String> {
+        self.player.serve(protocol, opener)
+    }
+
     /// The frame of `path` at `position`, scaled to fit a square of `size`
     /// pixels. `None` when it has no picture there or `cancelled` turns true.
     pub fn grab(
@@ -96,18 +135,20 @@ impl FrameGrabber {
         while self.next_event().is_some() {}
         self.render.forget_frame();
         if same_file {
-            let (seconds, mode) = match position {
+            let (target, mode) = match position {
                 Position::Start => (0.0, "absolute+keyframes"),
                 Position::Near(seconds) => (seconds, "absolute+keyframes"),
                 Position::Exact(seconds) => (seconds, "absolute+exact"),
+                Position::Percent(share) => (share, "absolute-percent+keyframes"),
             };
-            self.player.command(&["seek", &format!("{seconds:.3}"), mode]).ok()?;
+            self.player.command(&["seek", &format!("{target:.3}"), mode]).ok()?;
         } else {
             self.open = None;
             let (start, exact) = match position {
                 Position::Start => ("none".to_string(), "no"),
                 Position::Near(seconds) => (format!("{seconds:.3}"), "no"),
                 Position::Exact(seconds) => (format!("{seconds:.3}"), "yes"),
+                Position::Percent(share) => (format!("{share:.3}%"), "no"),
             };
             self.player.set_property_string("start", &start).ok()?;
             self.player.set_property_string("hr-seek", exact).ok()?;
@@ -145,7 +186,10 @@ impl FrameGrabber {
             if let Some(settled) = settled {
                 if drawn {
                     let (width, height) = self.fitted_size(size)?;
-                    return self.render.draw(width, height);
+                    // Phones store upright videos sideways, and this renderer
+                    // leaves the turn to its caller.
+                    let turn = self.player.get_f64("video-out-params/rotate").unwrap_or(0.0);
+                    return self.render.draw(width, height).map(|frame| frame.rotated(turn));
                 }
                 // Audio without a cover settles and never draws anything.
                 if settled.elapsed() > Duration::from_millis(250) {
@@ -262,7 +306,7 @@ impl SoftwareRender {
             },
             sys::MpvRenderParam {
                 type_: sys::MPV_RENDER_PARAM_SW_FORMAT,
-                data: c"rgb0".as_ptr() as *mut c_void,
+                data: c"rgba".as_ptr() as *mut c_void,
             },
             sys::MpvRenderParam {
                 type_: sys::MPV_RENDER_PARAM_SW_STRIDE,
@@ -360,6 +404,21 @@ mod tests {
         assert_color(&frame, BLUE);
         drop(grabber);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn turns_pictures_clockwise() {
+        // Two rows of three pixels: 1 2 3 / 4 5 6.
+        let turned = |degrees| {
+            let pixels = (1..=6).flat_map(|value| [value; 4]).collect();
+            let frame = Frame { width: 3, height: 2, pixels }.rotated(degrees);
+            let values: Vec<u8> = frame.pixels.iter().step_by(4).copied().collect();
+            (frame.width, frame.height, values)
+        };
+        assert_eq!(turned(0.0), (3, 2, vec![1, 2, 3, 4, 5, 6]));
+        assert_eq!(turned(90.0), (2, 3, vec![4, 1, 5, 2, 6, 3]));
+        assert_eq!(turned(180.0), (3, 2, vec![6, 5, 4, 3, 2, 1]));
+        assert_eq!(turned(270.0), (2, 3, vec![3, 6, 2, 5, 1, 4]));
     }
 
     #[test]

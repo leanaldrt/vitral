@@ -29,8 +29,8 @@ pacman -S --needed --noconfirm \
   mingw-w64-ucrt-x86_64-shaderc \
   mingw-w64-ucrt-x86_64-spirv-headers
 
-cargo build --release --locked
-cargo test --locked
+cargo build --release --locked --workspace
+cargo test --locked --workspace
 
 bash scripts/package-windows.sh
 

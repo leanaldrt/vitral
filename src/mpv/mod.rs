@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 pub mod frames;
+pub mod source;
 pub mod sys;
+pub mod timeline;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,6 +17,8 @@ pub struct Player {
     watched: RefCell<Option<Watched>>,
     /// What events told since the last `poll`.
     changes: RefCell<Changes>,
+    /// What `serve` registered; libmpv uses it until the handle is destroyed.
+    openers: RefCell<Vec<Box<source::Opener>>>,
 }
 
 struct Watched {
@@ -157,6 +161,7 @@ impl Player {
                 handle,
                 watched: RefCell::new(None),
                 changes: RefCell::default(),
+                openers: RefCell::default(),
             };
 
             for (name, value) in options {
@@ -168,6 +173,7 @@ impl Player {
                 // Dropping `player` destroys the handle.
                 return Err(player.error_string(err));
             }
+            player.serve(timeline::PROTOCOL, Box::new(timeline::open))?;
             Ok(player)
         }
     }
@@ -255,6 +261,8 @@ impl Player {
                 &*wakeup as *const UpdateData as *mut c_void,
             );
         }
+        // `take_events` answers this one before each file of the playlist opens.
+        self.check(unsafe { sys::mpv_hook_add(self.handle, 0, c"on_load".as_ptr(), 0) })?;
         *self.watched.borrow_mut() = Some(Watched {
             values: HashMap::new(),
             _wakeup: wakeup,
@@ -288,6 +296,13 @@ impl Player {
                             changes.failure = Some(self.error_string(end.error));
                         }
                     }
+                    sys::MPV_EVENT_HOOK if !event.data.is_null() => {
+                        let hook = &*(event.data as *const sys::MpvEventHook);
+                        let id = hook.id;
+                        self.correct_timeline();
+                        // libmpv waits for this before it opens the file.
+                        sys::mpv_hook_continue(self.handle, id);
+                    }
                     sys::MPV_EVENT_PROPERTY_CHANGE if !event.data.is_null() => {
                         let property = &*(event.data as *const sys::MpvEventProperty);
                         let name = CStr::from_ptr(property.name).to_string_lossy();
@@ -296,6 +311,32 @@ impl Player {
                     }
                     _ => {}
                 }
+            }
+        }
+    }
+
+    /// Makes the file that is about to open play in sync when its clock is
+    /// wrong. `path` keeps naming the file itself.
+    fn correct_timeline(&self) {
+        // SAFETY: libmpv returns a string that has to go back to `mpv_free`.
+        let path = unsafe {
+            let text = sys::mpv_get_property_string(self.handle, c"path".as_ptr());
+            if text.is_null() {
+                return;
+            }
+            let path = CStr::from_ptr(text).to_string_lossy().into_owned();
+            sys::mpv_free(text.cast());
+            path
+        };
+        let address = timeline::corrected(&path).and_then(|address| CString::new(address).ok());
+        if let Some(address) = address {
+            eprintln!("Vitral: the audio and video times of {path} do not match; correcting them");
+            unsafe {
+                sys::mpv_set_property_string(
+                    self.handle,
+                    c"stream-open-filename".as_ptr(),
+                    address.as_ptr(),
+                );
             }
         }
     }
@@ -482,7 +523,13 @@ impl Player {
     }
 
     pub fn load_file(&self, path: &str, mode: &str) -> Result<(), String> {
-        self.command(&["loadfile", path, mode])
+        // A watched player corrects each file as it opens.
+        let corrected = if self.watched.borrow().is_none() {
+            timeline::corrected(path)
+        } else {
+            None
+        };
+        self.command(&["loadfile", corrected.as_deref().unwrap_or(path), mode])
     }
 
     /// Drains the pending events and reports how the file ended, if it did:

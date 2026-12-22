@@ -64,3 +64,19 @@ L4 (2026-12-22) "Arreglá los avisos": the five open notes of those reviews are 
 - Packaging fails without the FFmpeg DLLs, and the smoke runs with only the Windows folders in PATH. With `avcodec` removed the old smoke passed (exit 0) and the new one fails (exit 127). The CI smoke still called the `ffmpeg.exe` that no longer ships; it uses the MSYS2 one now. The CI job itself has not run yet.
 
 Checks: the five new tests failed first; then 65 unit and 2 integration tests passed, 1 ignored.
+
+L5 (2026-12-22) A downloaded MP4 played with late audio, and Explorer showed the app icon instead of a picture for some videos.
+
+- Audio: the MP4 index started the sound at 11.5 s and had a 10 s gap in the picture at 12:24, although both tracks are complete. Matching the burned-in subtitles to the voices by sample count gives the same 0.12 s in every part of the file. `src/mpv/timeline.rs` recognizes tracks that last the same, end together and still drift apart by a second or more, and corrects the index while reading; the file is not changed.
+- Thumbnails: the cause was the codec, not the orientation. This Windows makes no thumbnail for the user's AV1 episode or for their WebM. `thumbnailer/` is a thumbnail handler that uses libmpv, registered by the installer for the video extensions. The handler has to be under `.ext\ShellEx`: Windows reads it before `SystemFileAssociations`.
+- The software renderer ignores rotation, so `FrameGrabber` turns the picture itself.
+- Registry writes made from the Claude app go to a private copy that Explorer does not see: run the installer from a normal terminal.
+- Not tested: uninstalling.
+
+L6 (2026-12-22) Thumbnails with the Vitral icon for every video and image format, and Vitral as the default app for them.
+
+- Icon: Windows turns the small icon off for images (`SystemFileAssociations\image` has an empty `TypeOverlay`). `TypeOverlay` on `Vitral.Media` turns it on. Explorer always draws it at the bottom right, and only for the types that open with Vitral.
+- Pictures: the handler now covers the images that Windows cannot draw, keeps transparency and receives the file extension, because formats such as TGA have no mark in their content.
+- Defaults: the installer task `defaults` (off unless chosen) claims the 56 types. Where the user already had an app, only Windows Settings can change it; that was done by hand in Settings for 20 types. Audio was left alone.
+- Checked with the installed build in Explorer: 28 of 29 image and raw video samples, plus avi, mkv, mov, mpg, ts, webm and wmv. `.svgz` does not open in the engine. `.heic`, `.heif`, `.pnm` and `.3gp` had no sample.
+- Not tested: uninstalling.
