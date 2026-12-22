@@ -227,6 +227,7 @@ impl PlayerWindow {
             let playlist = this.playlist.clone();
             let settings = this.settings.clone();
             this.window.connect_close_request(move |_| {
+                settings::flush();
                 if settings.borrow().save_session == Some(false) {
                     return Propagation::Proceed;
                 }

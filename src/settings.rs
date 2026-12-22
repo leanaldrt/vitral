@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -104,12 +106,59 @@ pub fn apply_to_player(player: &crate::mpv::Player, settings: &Settings) {
     }
 }
 
+thread_local! {
+    static UNSAVED: RefCell<Option<Settings>> = const { RefCell::new(None) };
+}
+
+/// Saves the settings shortly after the last change: a slider changes them many
+/// times a second, and writing a file each time stalls the window.
 pub fn save(settings: &Settings) {
-    let path = path();
+    let waiting = UNSAVED.with(|unsaved| unsaved.replace(Some(settings.clone())).is_some());
+    if !waiting {
+        glib::timeout_add_local_once(Duration::from_millis(500), flush);
+    }
+}
+
+/// Writes the changes that `save` still holds. Call it before the app ends.
+pub fn flush() {
+    if let Some(settings) = UNSAVED.with(RefCell::take) {
+        write(&settings, &path());
+    }
+}
+
+/// Goes through a second file, so an interrupted write cannot lose the old one.
+fn write(settings: &Settings, path: &Path) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Ok(contents) = serde_json::to_string_pretty(settings) {
-        let _ = std::fs::write(path, contents);
+    let Ok(contents) = serde_json::to_string_pretty(settings) else {
+        return;
+    };
+    let partial = path.with_extension("json.part");
+    let written = std::fs::write(&partial, contents).and_then(|()| std::fs::rename(&partial, path));
+    if let Err(err) = written {
+        eprintln!("Vitral: cannot save the settings: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writing_replaces_the_previous_settings() {
+        let dir = std::env::temp_dir().join(format!("vitral-settings-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        for volume in [40.0, 80.0] {
+            let settings = Settings {
+                volume: Some(volume),
+                ..Default::default()
+            };
+            write(&settings, &path);
+            let saved = std::fs::read_to_string(&path).unwrap();
+            let saved: Settings = serde_json::from_str(&saved).unwrap();
+            assert_eq!(saved.volume, Some(volume));
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
