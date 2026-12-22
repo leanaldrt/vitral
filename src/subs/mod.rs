@@ -278,6 +278,33 @@ fn content_length(url: &str) -> Option<u64> {
         .next_back()
 }
 
+/// The status shown while the audio is extracted.
+pub const EXTRACTING: &str = "Extracting audio";
+
+/// The part of the progress of `generate` that the extraction takes.
+pub const EXTRACTION_SHARE: f64 = 0.25;
+
+/// How old a temporary WAV must be to belong to a run that was killed.
+const STALE_AUDIO: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Deletes the WAV files that killed runs left behind. A newer one may belong to
+/// another run that is still working.
+fn remove_stale_audio(dir: &Path) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let stale = name.starts_with("audio")
+            && name.ends_with(".wav")
+            && entry
+                .metadata()
+                .and_then(|data| data.modified())
+                .is_ok_and(|time| time.elapsed().is_ok_and(|age| age > STALE_AUDIO));
+        if stale {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Writes the subtitles of `media` and returns their file.
 pub fn generate(
     pack: &Pack,
@@ -287,15 +314,23 @@ pub fn generate(
 ) -> Result<PathBuf, String> {
     let temp = data_dir().join("tmp");
     fs::create_dir_all(&temp).map_err(|err| format!("cannot create {}: {err}", temp.display()))?;
-    // One file per run: the command line and the window can run together.
-    let wav = temp.join(unique_name("audio", "wav"));
-    let words = extract_wav(media, &wav, cancel, &|done| progress(done * 0.25, "Extracting audio"))
-        .and_then(|()| {
-            transcribe(pack, &wav, cancel, &|done| {
-                progress(0.25 + done * 0.75, "Transcribing with Parakeet v3");
-            })
-        });
-    if std::env::var_os("VITRAL_KEEP_WAV").is_none() {
+    remove_stale_audio(&temp);
+    // One file per run: the command line and the window can run together. A kept file
+    // has another name, so it is never taken for a stale one.
+    let keep = std::env::var_os("VITRAL_KEEP_WAV").is_some();
+    let wav = temp.join(unique_name(if keep { "kept-audio" } else { "audio" }, "wav"));
+    let words = extract_wav(media, &wav, cancel, &|done| {
+        progress(done * EXTRACTION_SHARE, EXTRACTING);
+    })
+    .and_then(|()| {
+        transcribe(pack, &wav, cancel, &|done| {
+            progress(
+                EXTRACTION_SHARE + done * (1.0 - EXTRACTION_SHARE),
+                "Transcribing with Parakeet v3",
+            );
+        })
+    });
+    if !keep {
         let _ = fs::remove_file(&wav);
     }
     let srt = subtitle_path(media, "auto");
@@ -929,6 +964,28 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let err = result.unwrap_err();
         assert!(err.contains("cannot extract audio"), "{err}");
+    }
+
+    #[test]
+    fn audio_left_by_killed_runs_is_removed() {
+        let dir = extraction_dir("stale");
+        let day_old = std::time::SystemTime::now() - STALE_AUDIO - Duration::from_secs(60);
+        let file = |name: &str, old: bool| {
+            let path = dir.join(name);
+            let file = fs::File::create(&path).unwrap();
+            if old {
+                file.set_modified(day_old).unwrap();
+            }
+            path
+        };
+        let stale = file("audio-1-0.wav", true);
+        let running = file("audio-2-0.wav", false);
+        let kept = file("kept-audio-3-0.wav", true);
+        let foreign = file("audio-notes.txt", true);
+        remove_stale_audio(&dir);
+        let left = [&stale, &running, &kept, &foreign].map(|path| path.exists());
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(left, [false, true, true, true]);
     }
 
     #[test]

@@ -241,20 +241,52 @@ pub fn present(
 
 /// The key of the user, or the one in the environment.
 pub fn api_key(settings: &Settings) -> Option<String> {
-    settings
-        .opensubtitles_key
-        .clone()
-        .or_else(|| std::env::var("VITRAL_OPENSUBTITLES_API_KEY").ok())
-        .filter(|key| !key.trim().is_empty())
+    pick_key(
+        settings.opensubtitles_key.clone(),
+        std::env::var("VITRAL_OPENSUBTITLES_API_KEY").ok(),
+    )
+}
+
+fn pick_key(saved: Option<String>, environment: Option<String>) -> Option<String> {
+    [saved, environment]
+        .into_iter()
+        .flatten()
+        .find(|key| !key.trim().is_empty())
+}
+
+/// What happened to a subtitle file that was ready for its video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    On,
+    /// Another file plays by now, so the subtitle was only saved.
+    OtherFile,
+    Failed,
+}
+
+impl Applied {
+    /// The text for the user: `done` when the subtitle is on.
+    pub fn message(self, done: &str, media: &Path) -> String {
+        match self {
+            Self::On => done.into(),
+            Self::OtherFile => {
+                let name = media.file_name().unwrap_or_default().to_string_lossy();
+                format!("Subtitles saved for {name}")
+            }
+            Self::Failed => "Subtitles saved, but they could not be turned on".into(),
+        }
+    }
 }
 
 /// Turns on a subtitle file for `media`, unless another file plays by now.
-pub fn apply(player: &Player, media: &Path, subtitle: &Path) -> bool {
+pub fn apply(player: &Player, media: &Path, subtitle: &Path) -> Applied {
     if player.get_string("path").as_deref() != Some(&*media.to_string_lossy()) {
-        return false;
+        return Applied::OtherFile;
     }
     let _ = player.set_flag("sub-visibility", true);
-    player.command(&["sub-add", &subtitle.to_string_lossy(), "select"]).is_ok()
+    match player.command(&["sub-add", &subtitle.to_string_lossy(), "select"]) {
+        Ok(()) => Applied::On,
+        Err(_) => Applied::Failed,
+    }
 }
 
 fn current_media(playlist: &Rc<RefCell<PlaylistState>>) -> Option<MediaItem> {
@@ -351,11 +383,8 @@ fn append_result(
                 match receiver.try_recv() {
                     Ok(DownloadEvent::Done(path)) => {
                         let applied = apply(&player, &media, &path);
-                        toast.add_toast(adw::Toast::new(if applied {
-                            "Subtitle downloaded"
-                        } else {
-                            "Subtitle saved next to its video"
-                        }));
+                        let message = applied.message("Subtitle downloaded", &media);
+                        toast.add_toast(adw::Toast::new(&message));
                         dialog.close();
                         glib::ControlFlow::Break
                     }
@@ -375,4 +404,77 @@ fn append_result(
     row_box.append(&download);
     row.set_child(Some(&row_box));
     list.append(&row);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(text: &str) -> Option<String> {
+        Some(text.into())
+    }
+
+    #[test]
+    fn a_blank_saved_key_does_not_hide_the_one_in_the_environment() {
+        assert_eq!(pick_key(key("  "), key("env")), key("env"));
+        assert_eq!(pick_key(None, key("env")), key("env"));
+        assert_eq!(pick_key(key("saved"), key("env")), key("saved"));
+        assert_eq!(pick_key(key(""), key(" ")), None);
+    }
+
+    #[test]
+    fn the_message_says_when_the_subtitle_was_only_saved() {
+        let media = Path::new("videos/First Film.mkv");
+        assert_eq!(Applied::On.message("Subtitles generated", media), "Subtitles generated");
+        assert_eq!(
+            Applied::OtherFile.message("Subtitles generated", media),
+            "Subtitles saved for First Film.mkv"
+        );
+        assert_eq!(
+            Applied::Failed.message("Subtitles generated", media),
+            "Subtitles saved, but they could not be turned on"
+        );
+    }
+
+    #[test]
+    fn a_subtitle_is_turned_on_only_for_the_file_that_plays() {
+        let dir = std::env::temp_dir().join(format!("vitral-apply-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let media = dir.join("playing.wav");
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 16_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&media, spec).unwrap();
+        for _ in 0..16_000 {
+            writer.write_sample(0i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        let subtitle = dir.join("words.srt");
+        std::fs::write(&subtitle, "1\n00:00:00,000 --> 00:00:01,000\nHello\n").unwrap();
+
+        let player = Player::new_probe().unwrap();
+        player.load_file(&media.to_string_lossy(), "replace").unwrap();
+        for _ in 0..200 {
+            if player.get_f64("duration").is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let other = apply(&player, &dir.join("other.wav"), &subtitle);
+        let selected_for_other = player.get_string("sid");
+        let missing = apply(&player, &media, &dir.join("missing.srt"));
+        let on = apply(&player, &media, &subtitle);
+        let selected = player.get_string("sid");
+        drop(player);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(other, Applied::OtherFile);
+        assert_ne!(selected_for_other.as_deref(), Some("1"));
+        assert_eq!(missing, Applied::Failed);
+        assert_eq!(on, Applied::On);
+        assert_eq!(selected.as_deref(), Some("1"));
+    }
 }

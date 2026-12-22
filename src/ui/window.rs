@@ -2257,8 +2257,9 @@ fn run_subtitle_pipeline(
                     label.set_text(&status);
                 }
                 Ok(SubtitleEvent::Done(path)) => {
-                    subtitles_dialog::apply(&player, &media, &path);
-                    toast.add_toast(adw::Toast::new("Subtitles generated"));
+                    let applied = subtitles_dialog::apply(&player, &media, &path);
+                    let message = applied.message("Subtitles generated", &media);
+                    toast.add_toast(adw::Toast::new(&message));
                     receiver_done.close();
                     return glib::ControlFlow::Break;
                 }
@@ -2371,13 +2372,14 @@ fn auto_subtitle(
     glib::timeout_add_local(Duration::from_millis(150), move || {
         match receiver.try_recv() {
             Ok(Ok(subtitle)) => {
-                subtitles_dialog::apply(&player, &path, &destination);
+                let applied = subtitles_dialog::apply(&player, &path, &destination);
                 let name = if subtitle.release.is_empty() {
                     subtitle.file_name
                 } else {
                     subtitle.release
                 };
-                toast.add_toast(adw::Toast::new(&format!("Subtitle: {name}")));
+                let message = applied.message(&format!("Subtitle: {name}"), &path);
+                toast.add_toast(adw::Toast::new(&message));
                 glib::ControlFlow::Break
             }
             Ok(Err(err)) => {

@@ -35,6 +35,12 @@ ldd "$DIST/vitral.exe" "$DIST/curl.exe" "${LOADERS[@]}" \
   | sort -u \
   | while read -r dll; do cp -n "$dll" "$DIST/"; done
 
+# libmpv decodes everything with the FFmpeg DLLs, and the app has no other decoder.
+for name in avcodec avformat avutil avfilter swresample swscale; do
+  compgen -G "$DIST/$name-*.dll" > /dev/null \
+    || { echo "$name DLL missing from the bundle" >&2; exit 1; }
+done
+
 # vitral.exe is started directly, with no launcher script: GTK finds schemas
 # and icons next to its DLLs, and gdk-pixbuf reads the loader cache shipped
 # under lib/, whose entries are relative to this folder. Fail if that changes.

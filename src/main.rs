@@ -122,20 +122,70 @@ Run the app and download it, or set VITRAL_PARAKEET_MODEL.",
         return glib::ExitCode::FAILURE;
     }
     let cancel = AtomicBool::new(false);
-    let status = std::cell::RefCell::new(String::new());
-    let progress = |_: f64, now: &str| {
-        if *status.borrow() != now {
-            eprintln!("{now}…");
-            status.replace(now.into());
-        }
+    let shown = std::cell::RefCell::new(ProgressText::default());
+    let progress = |fraction: f64, status: &str| {
+        eprint!("{}", shown.borrow_mut().update(fraction, status));
     };
     let srt = match subs::generate(&pack, std::path::Path::new(media), &cancel, &progress) {
         Ok(srt) => srt,
         Err(err) => {
-            eprintln!("{err}");
+            eprintln!("{}{err}", shown.borrow_mut().end_line());
             return glib::ExitCode::FAILURE;
         }
     };
     println!("{}", srt.display());
     glib::ExitCode::SUCCESS
+}
+
+/// The progress of `--generate-subtitles` as terminal text: one line per step, and a
+/// percentage under the extraction, the only step whose real progress is known.
+#[derive(Default)]
+struct ProgressText {
+    status: String,
+    percent: Option<u32>,
+}
+
+impl ProgressText {
+    fn update(&mut self, fraction: f64, status: &str) -> String {
+        let mut text = String::new();
+        if self.status != status {
+            text.push_str(self.end_line());
+            text.push_str(&format!("{status}…\n"));
+            self.status = status.into();
+        }
+        if status == subs::EXTRACTING {
+            let percent = (fraction / subs::EXTRACTION_SHARE * 100.0).round() as u32;
+            if self.percent != Some(percent) {
+                text.push_str(&format!("\r  {percent}%"));
+                self.percent = Some(percent);
+            }
+        }
+        text
+    }
+
+    /// Ends the line of the percentage, if one is open.
+    fn end_line(&mut self) -> &'static str {
+        if self.percent.take().is_some() {
+            "\n"
+        } else {
+            ""
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_line_shows_the_extraction_percentage() {
+        let mut shown = ProgressText::default();
+        let half = subs::EXTRACTION_SHARE / 2.0;
+        assert_eq!(shown.update(0.0, subs::EXTRACTING), "Extracting audio…\n\r  0%");
+        assert_eq!(shown.update(half, subs::EXTRACTING), "\r  50%");
+        assert_eq!(shown.update(half, subs::EXTRACTING), "");
+        assert_eq!(shown.update(0.25, "Transcribing"), "\nTranscribing…\n");
+        assert_eq!(shown.update(0.7, "Transcribing"), "");
+        assert_eq!(shown.end_line(), "");
+    }
 }

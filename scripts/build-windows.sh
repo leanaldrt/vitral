@@ -35,6 +35,9 @@ cargo test --locked
 bash scripts/package-windows.sh
 
 /ucrt64/bin/ffmpeg.exe -y -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 /tmp/vitral-smoke.wav
-./dist/vitral-windows-x64/vitral.exe --check-media /tmp/vitral-smoke.wav
+# Only the Windows folders are in PATH here, so a DLL that is missing from the bundle
+# fails instead of being found in the MSYS2 prefix.
+PATH="$(cygpath -S):$(cygpath -W)" \
+  ./dist/vitral-windows-x64/vitral.exe --check-media /tmp/vitral-smoke.wav
 
 echo "SMOKE OK"

@@ -106,6 +106,9 @@ jobs:
           if (-not (Test-Path .\dist\vitral-windows-x64\curl.exe)) { throw 'curl.exe missing from bundle' }
           if (-not (Test-Path .\dist\vitral-windows-x64\etc\ssl\certs\ca-bundle.crt)) { throw 'CA bundle missing from bundle etc/ssl/certs' }
           & .\dist\vitral-windows-x64\curl.exe --version | Select-Object -First 1
-          & .\dist\vitral-windows-x64\ffmpeg.exe -y -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 "$env:TEMP\smoke.wav"
+          & "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin\ffmpeg.exe" -y -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 "$env:TEMP\smoke.wav"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Only the Windows folders stay in PATH, so a DLL missing from the bundle fails here.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           & .\dist\vitral-windows-x64\vitral.exe --check-media "$env:TEMP\smoke.wav"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

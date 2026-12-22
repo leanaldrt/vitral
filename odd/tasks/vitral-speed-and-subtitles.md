@@ -55,10 +55,12 @@ L2 (2026-12-21) Results on the user's PC (Ryzen 7 5700U, integrated Radeon, 60 H
 
 L3 (2026-12-22) "Partí los commits": the main commit was too large for the native review, so it is now ten commits, each one compiled and tested. Reviews of 59cb7dc, a41cdc6, 721b42e and 1da16f1 approved and acknowledged; the other commits were medium risk and not reviewed. One correction in a41cdc6: words typed in the OpenSubtitles search are sent as they are, and a year is also tried as part of the title.
 
-Open follow-ups from the reviews, none blocking:
+L4 (2026-12-22) "Arreglá los avisos": the five open notes of those reviews are fixed.
 
-- The window says a subtitle was applied when another file plays by then and it was only saved (`src/ui/window.rs`, callers of `subtitles_dialog::apply`). `apply` has no test.
-- A blank saved API key hides `VITRAL_OPENSUBTITLES_API_KEY`.
-- A transcription that is killed leaves its temporary WAV behind.
-- The command line no longer shows the percentage while it extracts the audio.
-- The Windows smoke run does not check the FFmpeg libraries in the bundle.
+- The message says "Subtitles saved for <file>" when another file plays by then, and says so when the subtitle could not be turned on. `apply` has a test with a real player.
+- A blank saved API key no longer hides `VITRAL_OPENSUBTITLES_API_KEY`.
+- Each transcription deletes the temporary WAV files older than one day that killed runs left. Newer ones stay, since another run may use them; files kept with `VITRAL_KEEP_WAV` are named `kept-audio-*`.
+- `--generate-subtitles` shows the extraction percentage again.
+- Packaging fails without the FFmpeg DLLs, and the smoke runs with only the Windows folders in PATH. With `avcodec` removed the old smoke passed (exit 0) and the new one fails (exit 127). The CI smoke still called the `ffmpeg.exe` that no longer ships; it uses the MSYS2 one now. The CI job itself has not run yet.
+
+Checks: the five new tests failed first; then 65 unit and 2 integration tests passed, 1 ignored.
