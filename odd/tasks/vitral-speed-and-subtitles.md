@@ -52,3 +52,13 @@ L2 (2026-12-21) Results on the user's PC (Ryzen 7 5700U, integrated Radeon, 60 H
 - OpenSubtitles: parameters in the required order now get an answer from the real API (403 with a dummy key, before a 301). Search, redirect, quota error, download and choice by file hash are tested against a local server. Not tested with a real key: the user has none set.
 - Language: no migration. The time went to one ffmpeg process per picture, waiting for libmpv and building widgets, none of which depends on the language.
 - Tests: 61 passed. Real mouse input was not simulated, because the user was at the PC: panel, preview and subtitles were opened by a temporary build and captured.
+
+L3 (2026-12-22) "Partí los commits": the main commit was too large for the native review, so it is now ten commits, each one compiled and tested. Reviews of 59cb7dc, a41cdc6, 721b42e and 1da16f1 approved and acknowledged; the other commits were medium risk and not reviewed. One correction in a41cdc6: words typed in the OpenSubtitles search are sent as they are, and a year is also tried as part of the title.
+
+Open follow-ups from the reviews, none blocking:
+
+- The window says a subtitle was applied when another file plays by then and it was only saved (`src/ui/window.rs`, callers of `subtitles_dialog::apply`). `apply` has no test.
+- A blank saved API key hides `VITRAL_OPENSUBTITLES_API_KEY`.
+- A transcription that is killed leaves its temporary WAV behind.
+- The command line no longer shows the percentage while it extracts the audio.
+- The Windows smoke run does not check the FFmpeg libraries in the bundle.
