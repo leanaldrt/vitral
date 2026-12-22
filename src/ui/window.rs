@@ -7,7 +7,7 @@ use crate::media::{self, MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::mpris::{self, Command as MprisCommand, Snapshot as MprisSnapshot};
 use crate::media::Repeat;
 use crate::mpv::Player;
-use crate::opensubtitles;
+use crate::opensubtitles::{self, Client, Query, SubtitleResult};
 use crate::session;
 use crate::settings::{self, Settings};
 use crate::subs;
@@ -15,6 +15,7 @@ use crate::ui::autohide::AutoHide;
 use crate::ui::player_area::VideoArea;
 use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::preview::Preview;
+use crate::ui::subtitles_dialog;
 use gio::prelude::*;
 use glib::Propagation;
 use gtk::prelude::*;
@@ -372,7 +373,7 @@ impl PlayerWindow {
             let settings = settings.clone();
             let toast = toast.clone();
             opensubtitles_action.connect_activate(move |_, _| {
-                crate::ui::subtitles_dialog::present(
+                subtitles_dialog::present(
                     &window,
                     player.clone(),
                     playlist.clone(),
@@ -1284,7 +1285,7 @@ fn build_controls(
             let popover = subtitle_popover.clone();
             search_online.connect_clicked(move |_| {
                 popover.popdown();
-                crate::ui::subtitles_dialog::present(
+                subtitles_dialog::present(
                     &window,
                     player.clone(),
                     playlist.clone(),
@@ -2256,11 +2257,7 @@ fn run_subtitle_pipeline(
                     label.set_text(&status);
                 }
                 Ok(SubtitleEvent::Done(path)) => {
-                    let _ = player.command(&[
-                        "sub-add",
-                        &path.to_string_lossy(),
-                        "select",
-                    ]);
+                    subtitles_dialog::apply(&player, &media, &path);
                     toast.add_toast(adw::Toast::new("Subtitles generated"));
                     receiver_done.close();
                     return glib::ControlFlow::Break;
@@ -2339,13 +2336,7 @@ fn auto_subtitle(
         toast.add_toast(adw::Toast::new("Open a local video first"));
         return;
     };
-    let key = settings
-        .borrow()
-        .opensubtitles_key
-        .clone()
-        .filter(|key| !key.trim().is_empty())
-        .or_else(|| std::env::var("VITRAL_OPENSUBTITLES_API_KEY").ok());
-    let Some(key) = key else {
+    let Some(key) = subtitles_dialog::api_key(&settings.borrow()) else {
         toast.add_toast(adw::Toast::new(
             "Add your OpenSubtitles API key in Preferences → Subtitles",
         ));
@@ -2356,24 +2347,19 @@ fn auto_subtitle(
         .subtitle_language
         .clone()
         .unwrap_or_else(|| "es".into());
-    let path = std::path::PathBuf::from(&media.path);
-    let stem = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("subtitle");
-    let destination = path
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .join(format!("{stem}.{language}.opensubtitles.srt"));
+    let path = PathBuf::from(&media.path);
+    let destination = subs::subtitle_path(&path, &format!("{language}.opensubtitles"));
 
     toast.add_toast(adw::Toast::new("Searching OpenSubtitles…"));
-    let (sender, receiver) = mpsc::channel::<Result<(String, String), String>>();
-    let query = media.title.clone();
+    let (sender, receiver) = mpsc::channel::<Result<SubtitleResult, String>>();
+    let query = Query::parse(&media.title);
+    let media_path = path.clone();
     let destination_for_worker = destination.clone();
     std::thread::spawn(move || {
-        let result = opensubtitles::download_best(
-            &key,
+        let hash = opensubtitles::movie_hash(&media_path);
+        let result = Client::new(&key).download_best(
             &query,
+            hash.as_deref(),
             &language,
             &destination_for_worker,
         );
@@ -2384,13 +2370,14 @@ fn auto_subtitle(
     let toast = toast.clone();
     glib::timeout_add_local(Duration::from_millis(150), move || {
         match receiver.try_recv() {
-            Ok(Ok((release, _language))) => {
-                let _ = player.command(&[
-                    "sub-add",
-                    &destination.to_string_lossy(),
-                    "select",
-                ]);
-                toast.add_toast(adw::Toast::new(&format!("Subtitle: {release}")));
+            Ok(Ok(subtitle)) => {
+                subtitles_dialog::apply(&player, &path, &destination);
+                let name = if subtitle.release.is_empty() {
+                    subtitle.file_name
+                } else {
+                    subtitle.release
+                };
+                toast.add_toast(adw::Toast::new(&format!("Subtitle: {name}")));
                 glib::ControlFlow::Break
             }
             Ok(Err(err)) => {

@@ -5,13 +5,14 @@
 
 use crate::media::{MediaItem, MediaKind, PlaylistState};
 use crate::mpv::Player;
-use crate::opensubtitles::{self, SubtitleResult};
-use crate::settings::{self, Settings};
+use crate::opensubtitles::{self, Client, Query, SubtitleResult};
+use crate::settings::Settings;
+use crate::subs;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -67,15 +68,27 @@ pub fn present(
     let query = gtk::Entry::new();
     query.set_hexpand(true);
     query.set_placeholder_text(Some("Title or release name"));
-    if let Some(media) = &media {
-        query.set_text(&media.title);
-    }
+    let suggested = media
+        .as_ref()
+        .map(|media| Query::parse(&media.title))
+        .unwrap_or_default();
+    query.set_text(&suggested.to_string());
     controls.append(&query);
 
     let search = gtk::Button::with_label("Search");
     search.add_css_class("suggested-action");
     controls.append(&search);
     content.append(&controls);
+
+    let key_row = adw::PasswordEntryRow::new();
+    key_row.set_title("API key (free at opensubtitles.com/consumers)");
+    key_row.set_show_apply_button(true);
+    let key_list = gtk::ListBox::new();
+    key_list.set_selection_mode(gtk::SelectionMode::None);
+    key_list.add_css_class("boxed-list");
+    key_list.append(&key_row);
+    key_list.set_visible(api_key(&settings.borrow()).is_none());
+    content.append(&key_list);
 
     let status = gtk::Label::new(Some(""));
     status.add_css_class("dim-label");
@@ -94,18 +107,14 @@ pub fn present(
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("boxed-list");
+    // As high as its results, and nothing at all without any.
+    list.set_valign(gtk::Align::Start);
+    list.set_visible(false);
     scrolled.set_child(Some(&list));
     content.append(&scrolled);
 
     toolbar.set_content(Some(&content));
     dialog.set_child(Some(&toolbar));
-
-    let api_key = settings
-        .borrow()
-        .opensubtitles_key
-        .clone()
-        .filter(|key| !key.trim().is_empty())
-        .or_else(|| std::env::var("VITRAL_OPENSUBTITLES_API_KEY").ok());
 
     let has_media = media.is_some();
     let search_dialog = dialog.clone();
@@ -115,21 +124,13 @@ pub fn present(
         let spinner = spinner.clone();
         let language = language.clone();
         let query = query.clone();
-        let api_key = api_key.clone();
+        let key_list = key_list.clone();
         let settings = settings.clone();
         Rc::new(move || {
-            let key = api_key
-                .clone()
-                .filter(|key| !key.trim().is_empty())
-                .or_else(|| {
-                    settings
-                        .borrow()
-                        .opensubtitles_key
-                        .clone()
-                        .filter(|key| !key.trim().is_empty())
-                });
+            let key = api_key(&settings.borrow());
+            key_list.set_visible(key.is_none());
             let Some(key) = key else {
-                status.set_text("Add your OpenSubtitles API key in Preferences → Subtitles.");
+                status.set_text("OpenSubtitles needs a free API key to search.");
                 return;
             };
             let text = query.text().to_string();
@@ -144,11 +145,16 @@ pub fn present(
             while let Some(child) = list.first_child() {
                 list.remove(&child);
             }
+            list.set_visible(false);
 
             let (sender, receiver) = mpsc::channel::<SearchEvent>();
             let search_language = language_code.clone();
+            let wanted = Query::typed(&text, &suggested);
+            let path = media.as_ref().map(|media| PathBuf::from(&media.path));
             std::thread::spawn(move || {
-                let event = match opensubtitles::search(&key, &text, &search_language) {
+                let hash = path.and_then(|path| opensubtitles::movie_hash(&path));
+                let found = Client::new(&key).search(&wanted, hash.as_deref(), &search_language);
+                let event = match found {
                     Ok(results) => SearchEvent::Results(results),
                     Err(err) => SearchEvent::Failed(err),
                 };
@@ -173,6 +179,7 @@ pub fn present(
                         } else {
                             status.set_text(&format!("{} results", results.len()));
                         }
+                        list.set_visible(!results.is_empty());
                         for result in results {
                             append_result(
                                 &list,
@@ -212,6 +219,16 @@ pub fn present(
         query.connect_activate(move |_| run_search());
     }
 
+    {
+        let run_search = run_search.clone();
+        let settings = settings.clone();
+        key_row.connect_apply(move |row| {
+            settings.borrow_mut().opensubtitles_key = Some(row.text().trim().to_string());
+            crate::settings::save(&settings.borrow());
+            run_search();
+        });
+    }
+
     if settings.borrow().auto_search_subtitles.unwrap_or(true) && has_media {
         run_search();
     } else if !has_media {
@@ -220,6 +237,24 @@ pub fn present(
 
     crate::ui::dismiss::register(&dialog);
     dialog.present(Some(parent));
+}
+
+/// The key of the user, or the one in the environment.
+pub fn api_key(settings: &Settings) -> Option<String> {
+    settings
+        .opensubtitles_key
+        .clone()
+        .or_else(|| std::env::var("VITRAL_OPENSUBTITLES_API_KEY").ok())
+        .filter(|key| !key.trim().is_empty())
+}
+
+/// Turns on a subtitle file for `media`, unless another file plays by now.
+pub fn apply(player: &Player, media: &Path, subtitle: &Path) -> bool {
+    if player.get_string("path").as_deref() != Some(&*media.to_string_lossy()) {
+        return false;
+    }
+    let _ = player.set_flag("sub-visibility", true);
+    player.command(&["sub-add", &subtitle.to_string_lossy(), "select"]).is_ok()
 }
 
 fn current_media(playlist: &Rc<RefCell<PlaylistState>>) -> Option<MediaItem> {
@@ -259,8 +294,11 @@ fn append_result(
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     labels.append(&title);
     let subtitle = gtk::Label::new(Some(&format!(
-        "{} · {} downloads · {}",
-        result.language, result.downloads, result.file_name
+        "{}{} · {} downloads · {}",
+        if result.exact { "Matches this file · " } else { "" },
+        result.language,
+        result.downloads,
+        result.file_name
     )));
     subtitle.add_css_class("dim-label");
     subtitle.add_css_class("caption");
@@ -281,30 +319,23 @@ fn append_result(
         let media = media.clone();
         let download_button = download.clone();
         download.connect_clicked(move |_| {
-            download_button.set_sensitive(false);
-            download_button.set_label("…");
-            let key = settings
-                .borrow()
-                .opensubtitles_key
-                .clone()
-                .filter(|key| !key.trim().is_empty())
-                .or_else(|| std::env::var("VITRAL_OPENSUBTITLES_API_KEY").ok());
-            let Some(key) = key else {
+            let Some(key) = api_key(&settings.borrow()) else {
                 toast.add_toast(adw::Toast::new("Missing OpenSubtitles API key"));
                 return;
             };
             let Some(media) = &media else {
+                toast.add_toast(adw::Toast::new("Open a local video first"));
                 return;
             };
-            let destination = subtitle_path(media, &language);
+            download_button.set_sensitive(false);
+            download_button.set_label("…");
+            let media = PathBuf::from(&media.path);
+            let destination = subs::subtitle_path(&media, &format!("{language}.opensubtitles"));
             let (sender, receiver) = mpsc::channel::<DownloadEvent>();
-            let destination_clone = destination.clone();
             std::thread::spawn(move || {
-                let result = opensubtitles::download_link(&key, file_id)
-                    .and_then(|link| {
-                        opensubtitles::download_to(&link, &destination_clone)?;
-                        Ok(destination_clone)
-                    });
+                let result = Client::new(&key)
+                    .download(file_id, &destination)
+                    .map(|()| destination);
                 let event = match result {
                     Ok(path) => DownloadEvent::Done(path),
                     Err(err) => DownloadEvent::Failed(err),
@@ -319,8 +350,12 @@ fn append_result(
             glib::timeout_add_local(Duration::from_millis(120), move || {
                 match receiver.try_recv() {
                     Ok(DownloadEvent::Done(path)) => {
-                        let _ = player.command(&["sub-add", &path.to_string_lossy(), "select"]);
-                        toast.add_toast(adw::Toast::new("Subtitle downloaded"));
+                        let applied = apply(&player, &media, &path);
+                        toast.add_toast(adw::Toast::new(if applied {
+                            "Subtitle downloaded"
+                        } else {
+                            "Subtitle saved next to its video"
+                        }));
                         dialog.close();
                         glib::ControlFlow::Break
                     }
@@ -341,24 +376,3 @@ fn append_result(
     row.set_child(Some(&row_box));
     list.append(&row);
 }
-
-fn subtitle_path(media: &MediaItem, language: &str) -> PathBuf {
-    let path = PathBuf::from(&media.path);
-    let stem = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("subtitle");
-    let candidate_dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-    let candidate = candidate_dir.join(format!("{stem}.{language}.opensubtitles.srt"));
-    if candidate_dir.is_dir() {
-        candidate
-    } else {
-        let cache = settings::path()
-            .parent()
-            .map(|config| config.join("subtitles"))
-            .unwrap_or_else(|| PathBuf::from("."));
-        let _ = std::fs::create_dir_all(&cache);
-        cache.join(format!("{stem}.{language}.opensubtitles.srt"))
-    }
-}
-
