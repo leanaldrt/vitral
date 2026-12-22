@@ -93,3 +93,4 @@ Inicio: 2026-11-21
 - Pendientes: sweep de marca, `imgdiff`/capturas del clon, firma/instaladores (certificados), prueba en CI del wrapper PowerShell de empaquetado Windows (bloqueada por billing de GitHub Actions: run 48897573503 sin jobs arrancados) y smoke en máquinas físicas limpias
 - Notas: no hay cierre formal; el proyecto quedó con pendientes documentados.
 - Actualización 2026-12-11: empaquetado y paridad cerrados (ver Fase 5 y `replica/verificacion.md` § CI tri-OS). Publicación en VPS: no iniciada (opcional, sin pedido explícito). Plan de resolución de errores: `odd/tasks/vitral-native-error-resolution.md`.
+- Actualización 2026-12-21: playlist, previews, miniaturas, interfaz y OpenSubtitles rehechos y medidos en Windows (`replica/verificacion.md` § Velocidad e interfaz). La fase sigue en curso.

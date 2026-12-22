@@ -235,11 +235,18 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - Modelo de subtítulos vigente: Parakeet TDT 0.6B v3 oficial (el default de Hex), fijado por SHA-256 en `src/subs/mod.rs`; reemplaza al Ultra de las secciones históricas de este documento. Detalle: `odd/tasks/vitral-native-error-resolution.md`.
 - Recorrido principal en local: verificado históricamente en Linux (matriz de 28 formatos, secciones anteriores). En esta oleada, la evidencia nueva es de CI (build/test/smoke en runners limpios); el smoke en una Mac y un Windows físicos sin toolchain del proyecto sigue pendiente.
 
+## Velocidad e interfaz (2026-12-21)
+
+- 61 tests verdes en Windows. Abrir la playlist con 1023 archivos: 773 → 40 ms. Preview por keyframe: 325 → 38 ms (1080p60), 324 → 77 ms (4K60). Reproducción en ventana: 60 fps sin cuadros perdidos en 1080p60 y 4K60.
+- Transcripción: 11 min 34 s de voz en 38 s. Detalle y límites: `odd/tasks/vitral-speed-and-subtitles.md`.
+
 ## Pendiente / incógnitas
 
 - Drag & drop dentro de la playlist y agregar carpeta sin reemplazar.
 - Capítulos, velocidad, ajustes de video, capturas y miniaturas.
 - Empaquetado nativo por CI: hecho (AppImage, `.app` macOS zippeada y carpeta Windows; ver § CI tri-OS). Pendiente: instaladores `.msi`/`.dmg`, firma de código y notarización (requieren certificados), la prueba en CI del wrapper PowerShell de Windows (bloqueada por billing de Actions, ver arriba) y el smoke en máquinas físicas limpias.
 - Prueba del modelo v3 con GPU dedicada (Vulkan/Metal) en hardware real — no disponible en este equipo; en CI el backend se compila pero no se ejercita con GPU real.
-- El preview de scrubbing y las miniaturas usan el binario `ffmpeg`, hoy incluido en los tres paquetes (Windows, AppImage y `.app`); sin él, la barra sigue funcionando pero sin miniatura.
+- Desde 2026-12-21 el preview y las miniaturas se decodifican dentro de la app con libmpv. El paquete de Windows ya no incluye `ffmpeg.exe`; el AppImage y la `.app` todavía lo incluyen aunque no se usa (sacarlo requiere probar en esos sistemas).
+- OpenSubtitles con una clave real: sin probar (no hay clave configurada). El cliente está probado contra un servidor local.
+- Traducción de subtítulos: no existe en la app. Requiere un modelo aparte (unos 735 MB).
 - yt-dlp contra YouTube (depende de cambios del sitio).

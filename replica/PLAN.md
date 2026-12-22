@@ -176,6 +176,8 @@ modelo **Parakeet Ultra**.
 
 > **Actualización 2026-12-11**: por decisión del usuario, el modelo vigente es el Parakeet TDT 0.6B v3 oficial que Hex trae por defecto (`parakeet-tdt-0.6b-v3-Q8_0.gguf`, SHA-256 fijado en `src/subs/mod.rs`), no el Ultra de esta sección; y el runtime es transcribe.cpp en proceso propio, no `parakeet-cli`. Detalle: `odd/tasks/vitral-native-error-resolution.md` (S3/D1) y `odd/tasks/vitral-hex-transcription.md` (S4/L15).
 
+> **Actualización 2026-12-21**: el usuario preguntó por la traducción de subtítulos, que este plan dejaba afuera. Sigue sin existir; queda a su decisión (tarea T5b de `odd/tasks/vitral-speed-and-subtitles.md`).
+
 ## 10. Verificación
 
 - `python3 replica/scripts/parity.py replica/funciones.csv --markdown`.

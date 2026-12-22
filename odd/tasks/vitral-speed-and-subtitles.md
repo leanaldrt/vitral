@@ -1,0 +1,54 @@
+# Vitral: speed, subtitles and look
+
+Objective: make every part of Vitral respond at once, make subtitles work end to end, and refresh the interface.
+Branch: `feat/multiplatform-platform-layer`. Delivery: ask-on-risk, local commits only. Tests: `cargo test --release --locked` in the MSYS2 UCRT64 shell.
+
+## Specs
+
+- **S1 Language decision.** "ponga a considerar si para hacer que sea más rápido migramos a un lenguaje de programación aún más ligero o más rápido". Answer with measurements.
+- **S2 Playlist.** "cuando abro la playlist se demora mucho en abrir". It opens at once with any number of files, and thumbnails also load while a video plays.
+- **S3 Seek preview.** "la preview de los fotogramas cuando pasas el cursor por arriba de la barra de reproducción". The picture follows the pointer.
+- **S4 Interface.** "la interfaz a una interfaz un poco más bonita".
+- **S5 Transcription and translation.** "si la traducción y la transcripción se hace correctamente".
+- **S6 OpenSubtitles.** "si busca los subtítulos en Open Subtitles bien y los aplica bien".
+- **S7 Playback quality.** "la calidad de la reproducción sea la mejor posible", without losing frames.
+- **S8 Responsiveness.** "que funcione mucho más rápido de lo que funciona ahora cada uno de los apartados": the interface never waits for libmpv.
+
+## Findings (measured 2026-12-21, Ryzen 7 5700U, integrated GPU, 60 Hz)
+
+| Part | Cause | Before |
+|---|---|---|
+| Seek preview | One `ffmpeg` process per frame (147 ms only to start), cancelled whenever the pointer moved | 325 ms at 1080p, 324 to 720 ms at 4K |
+| Thumbnails | Same process per file, held while a video plays; pictures decoded at full size on the interface thread | 225 ms per file |
+| Seeking | The interface thread asks libmpv for properties while libmpv waits for that thread to draw | up to 200 ms per read |
+| Playlist | Every row and its thumbnail built before showing, in an animated dialog | grows with the folder |
+| OpenSubtitles | Unsorted parameters: the server answers every search with a 301. Error text dropped by `--fail`. Whole file name used as the query | needs an API key, none is set |
+| Translation | Does not exist; `replica/PLAN.md` left it out of scope | none |
+| Folder scan (Windows) | Unknown extensions open the file to guess a type, and the result is never a MIME type there | wasted reads |
+
+S1: stay on Rust. The time goes to starting processes, waiting and copying, which any language would repeat. Decoding is already C and assembly (FFmpeg) and drawing is already on the GPU.
+
+## Tasks
+
+- [x] T1 (S3, S8) In-process frame decoder, `src/mpv/frames.rs`; seek preview on it. Inline.
+- [x] T2 (S8, S7) libmpv reads from observed values, commands without waiting. Inline.
+- [x] T3 (S2, S4) Playlist side panel with recycled rows; thumbnails on the decoder. Inline.
+- [x] T4 (S6) OpenSubtitles: file hash, clean title, sorted parameters, readable errors, key entry in the dialog. Inline.
+- [x] T5a (S5) Transcription checks and cue splitting. Inline.
+- [ ] T5b (S5) Translation of subtitles with a local model. Blocked: Vitral has never had this feature, and it cannot be built and tested without downloading a 735 MB model, which needs the user's permission.
+- [x] T6 (S4) Interface refresh. Inline.
+- [ ] T7 Final measurements, installer, installed app.
+
+## Log
+
+- L1 (2026-12-21, user, verbatim): "Mira, audita el proyecto por completo y ponga a considerar si para hacer que sea más rápido migramos a un lenguaje de programación aún más ligero o más rápido. Quiero que todos los apartados que veas que están lentos, como la playlist, ya que cuando abro la playlist se demora mucho en abrir, la parte de los fotogramas, la preview de los fotogramas cuando pasas el cursor por arriba de la barra de reproducción, la interfaz a una interfaz un poco más bonita. Quiero que audites todo y mejores y corrijas todos los errores que tienes, veas que funciona, si la traducción y la transcripción se hace correctamente, si busca los subtítulos en Open Subtitles bien y los aplica bien. Quiero que hagas un análisis completo de toda la aplicación y generes un plan para hacer que funcione correctamente todo y que funcione mucho más rápido de lo que funciona ahora cada uno de los apartados, y la calidad de la reproducción sea la mejor posible, obviamente."
+
+L2 (2026-12-21) Results on the user's PC (Ryzen 7 5700U, integrated Radeon, 60 Hz), GPU composition on:
+
+- Playlist with 1023 files: opening held the window for 773 ms with GTK's own row building, 40 ms now that rows are built when they come near.
+- Preview, keyframe: 1080p60 325 -> 38 ms, 4K60 324 -> 77 ms. Exact frame: 1080p60 404 -> 215-408 ms.
+- Playback in a window: 1080p60 60.0 fps and 4K60 60.0 fps with 0 dropped. While the panel opens: 3 and 10 dropped in 5 s. With 10 previews a second: 0 and 25 dropped in 5 s.
+- Transcription: 11 min 34 s of speech in 38 s; 168 cues, none over 42 characters a line.
+- OpenSubtitles: parameters in the required order now get an answer from the real API (403 with a dummy key, before a 301). Search, redirect, quota error, download and choice by file hash are tested against a local server. Not tested with a real key: the user has none set.
+- Language: no migration. The time went to one ffmpeg process per picture, waiting for libmpv and building widgets, none of which depends on the language.
+- Tests: 61 passed. Real mouse input was not simulated, because the user was at the PC: panel, preview and subtitles were opened by a temporary build and captured.
