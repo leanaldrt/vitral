@@ -24,6 +24,8 @@ struct Job {
     path: String,
     kind: MediaKind,
     size: i32,
+    /// Seconds into a video, instead of near its beginning.
+    at: Option<u32>,
 }
 
 struct Thumbs {
@@ -65,6 +67,17 @@ pub fn load(
     size: i32,
     listener: impl Fn(Option<&gdk::MemoryTexture>) + 'static,
 ) {
+    load_at(path, kind, size, None, listener);
+}
+
+/// Like `load`, with the frame near `at` seconds of a video.
+pub fn load_at(
+    path: &str,
+    kind: MediaKind,
+    size: i32,
+    at: Option<f64>,
+    listener: impl Fn(Option<&gdk::MemoryTexture>) + 'static,
+) {
     if path.starts_with("http") {
         listener(None);
         return;
@@ -73,6 +86,7 @@ pub fn load(
         path: path.into(),
         kind,
         size,
+        at: at.map(|seconds| seconds as u32),
     };
     THUMBS.with(|thumbs| {
         let known = thumbs.cache.borrow().get(&job).cloned();
@@ -163,7 +177,10 @@ impl Thumbs {
 fn decode(grabber: &mut FrameGrabber, job: &Job) -> Option<Frame> {
     let mut grab = |position| grabber.grab(&job.path, position, job.size, &|| false);
     match job.kind {
-        MediaKind::Video => grab(Position::Near(VIDEO_START)).or_else(|| grab(Position::Start)),
+        MediaKind::Video => {
+            let at = job.at.map_or(VIDEO_START, f64::from);
+            grab(Position::Near(at)).or_else(|| grab(Position::Start))
+        }
         _ => grab(Position::Start),
     }
 }
@@ -190,6 +207,7 @@ mod tests {
             path: path.into(),
             kind: MediaKind::Image,
             size: 1,
+            at: None,
         };
         queue.lock().extend([job("old"), job("new")]);
         assert_eq!(queue.next(Duration::ZERO), Some(job("new")));
@@ -209,6 +227,7 @@ mod tests {
             path: path.to_string_lossy().into_owned(),
             kind: MediaKind::Video,
             size: 32,
+            at: None,
         };
         let frame = decode(&mut FrameGrabber::new().unwrap(), &job);
         let _ = std::fs::remove_dir_all(dir);

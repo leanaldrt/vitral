@@ -26,7 +26,7 @@ pub fn run() -> glib::ExitCode {
         // output once the video area is realized, and a file loaded earlier
         // plays with a black picture.
         window.present();
-        window.restore_session();
+        window.start();
     });
     app.connect_open(|app, files, _hint| {
         let window = crate::ui::window::PlayerWindow::new(app);

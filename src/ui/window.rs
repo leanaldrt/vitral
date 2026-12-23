@@ -15,6 +15,7 @@ use crate::settings::{self, Settings};
 use crate::subs;
 use crate::ui::autohide::AutoHide;
 use crate::platform::media_controls::Button;
+use crate::ui::home::Home;
 use crate::ui::now_playing::NowPlaying;
 use crate::ui::player_area::VideoArea;
 use crate::ui::playlist_panel::PlaylistPanel;
@@ -55,6 +56,8 @@ pub struct PlayerWindow {
     last_history: Rc<RefCell<Option<String>>>,
     filter_ui: FilterUi,
     panel: Rc<PlaylistPanel>,
+    home: Rc<Home>,
+    home_button: gtk::Button,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -128,6 +131,12 @@ impl PlayerWindow {
         open_button.set_menu_model(Some(&open_menu));
         header.pack_start(&open_button);
 
+        let home_button = gtk::Button::from_icon_name("go-home-symbolic");
+        home_button.set_tooltip_text(Some(tr("Home")));
+        home_button.set_action_name(Some("win.home"));
+        home_button.set_visible(false);
+        header.pack_start(&home_button);
+
         let main_menu = gio::Menu::new();
         main_menu.append(Some(tr("History")), Some("win.history"));
         main_menu.append(Some(tr("Preferences")), Some("win.preferences"));
@@ -157,8 +166,18 @@ impl PlayerWindow {
         let stack = gtk::Stack::new();
         stack.set_transition_type(gtk::StackTransitionType::Crossfade);
 
-        let empty = build_empty_state();
-        stack.add_named(&empty.widget, Some("empty"));
+        let home = {
+            let player = player.clone();
+            let playlist = playlist.clone();
+            Home::new(move |path| {
+                if path.starts_with("http") {
+                    open_url(&player, &playlist, path);
+                } else {
+                    play_file(&player, &playlist, path);
+                }
+            })
+        };
+        stack.add_named(&home.widget, Some("empty"));
 
         let video = VideoArea::new(player.clone());
         stack.add_named(&video.widget, Some("video"));
@@ -239,11 +258,13 @@ impl PlayerWindow {
             last_history: Rc::new(RefCell::new(None)),
             filter_ui: filter_ui.clone(),
             panel,
+            home,
+            home_button,
             last_seek: Rc::default(),
             quality_scaling,
         };
 
-        this.connect_actions(&empty.open_file, &empty.open_folder);
+        this.connect_actions();
         this.connect_playback(&controls);
         this.connect_keys();
         this.connect_drop();
@@ -260,7 +281,7 @@ impl PlayerWindow {
             this.window.connect_close_request(move |_| {
                 settings::flush();
                 positions::flush();
-                if settings.borrow().save_session == Some(false) {
+                if settings.borrow().save_session != Some(true) {
                     return Propagation::Proceed;
                 }
                 let state = playlist.borrow();
@@ -276,8 +297,16 @@ impl PlayerWindow {
         this
     }
 
-    pub fn restore_session(&self) {
-        if self.settings.borrow().save_session == Some(false) {
+    /// Shows the home page, or the last playlist if the user prefers that.
+    pub fn start(&self) {
+        self.restore_session();
+        if self.playlist.borrow().items.is_empty() {
+            self.home.enter();
+        }
+    }
+
+    fn restore_session(&self) {
+        if self.settings.borrow().save_session != Some(true) {
             return;
         }
         let Some(session) = session::load() else {
@@ -414,7 +443,7 @@ impl PlayerWindow {
         }
     }
 
-    fn connect_actions(&self, empty_open_file: &gtk::Button, empty_open_folder: &gtk::Button) {
+    fn connect_actions(&self) {
         let window = self.window.clone();
         let player = self.player.clone();
         let playlist = self.playlist.clone();
@@ -620,24 +649,27 @@ impl PlayerWindow {
         }
         window.add_action(&quit);
 
+        let home = gio::SimpleAction::new("home", None);
         {
-            let window = self.window.clone();
-            let player = self.player.clone();
-            let playlist = self.playlist.clone();
-            let toast = self.toast.clone();
-            empty_open_file.connect_clicked(move |_| {
-                open_files_dialog(&window, &player, &playlist, &toast)
+            let window = window.clone();
+            let header = self.header.clone();
+            let button = self.fullscreen_button.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let panel = self.panel.clone();
+            let last_history = self.last_history.clone();
+            home.connect_activate(move |_, _| {
+                let _ = player.command(&["stop"]);
+                playlist.borrow_mut().replace_items(None, Vec::new(), None);
+                // Opening the same file again is news for the history.
+                last_history.take();
+                panel.set_open(false);
+                if window.is_fullscreen() {
+                    toggle_fullscreen(&window, &header, &button);
+                }
             });
         }
-        {
-            let window = self.window.clone();
-            let player = self.player.clone();
-            let playlist = self.playlist.clone();
-            let toast = self.toast.clone();
-            empty_open_folder.connect_clicked(move |_| {
-                open_folder_dialog(&window, &player, &playlist, &toast)
-            });
-        }
+        window.add_action(&home);
     }
 
     fn connect_playback(&self, controls: &Controls) {
@@ -871,6 +903,9 @@ impl PlayerWindow {
         let file_failed = failed.clone();
         let awake = Cell::new(Awake::No);
         let now_playing = self.connect_media_buttons();
+        let home = self.home.clone();
+        let home_button = self.home_button.clone();
+        let bar = controls.widget.clone();
         let refresh = Rc::new(move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
             let length = player.get_f64("duration").unwrap_or(0.0);
@@ -993,10 +1028,17 @@ impl PlayerWindow {
                 crate::platform::keep_awake(wanted);
             }
             now_playing.update(&player, &playlist.borrow(), playing);
-            if playlist.borrow().items.is_empty() {
+            // At home there is nothing to control.
+            let at_home = playlist.borrow().items.is_empty();
+            bar.set_visible(!at_home);
+            home_button.set_visible(!at_home);
+            if at_home {
                 stack.set_visible_child_name("empty");
+                title.set_subtitle(tr("Video, audio and images"));
+                home.enter();
                 return;
             }
+            home.leave();
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
                 let mut fast = fast_scaling.get();
@@ -1111,51 +1153,6 @@ const SEEK_HOLD: Duration = Duration::from_millis(500);
 
 fn recent(moment: &Cell<Option<Instant>>, limit: Duration) -> bool {
     moment.get().is_some_and(|moment| moment.elapsed() < limit)
-}
-
-struct EmptyState {
-    widget: gtk::Box,
-    open_file: gtk::Button,
-    open_folder: gtk::Button,
-}
-
-fn build_empty_state() -> EmptyState {
-    let widget = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    widget.set_valign(gtk::Align::Center);
-    widget.set_halign(gtk::Align::Center);
-    widget.add_css_class("empty-state");
-
-    let icon = gtk::Image::from_icon_name("video-x-generic-symbolic");
-    icon.set_pixel_size(96);
-    icon.add_css_class("empty-icon");
-    widget.append(&icon);
-
-    let title = gtk::Label::new(Some(tr("Drop in something to play")));
-    title.add_css_class("title-1");
-    widget.append(&title);
-
-    let subtitle = gtk::Label::new(Some(
-        tr("Video, audio and images from the same folder become one playlist."),
-    ));
-    subtitle.add_css_class("dim-label");
-    subtitle.set_justify(gtk::Justification::Center);
-    subtitle.set_wrap(true);
-    widget.append(&subtitle);
-
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::Center);
-    let open_file = gtk::Button::with_label(tr("Open Files"));
-    open_file.add_css_class("suggested-action");
-    let open_folder = gtk::Button::with_label(tr("Open Folder"));
-    buttons.append(&open_file);
-    buttons.append(&open_folder);
-    widget.append(&buttons);
-
-    EmptyState {
-        widget,
-        open_file,
-        open_folder,
-    }
 }
 
 #[derive(Clone)]
@@ -1298,6 +1295,7 @@ fn build_controls(
 ) -> Controls {
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 4);
     controls.add_css_class("controls");
+    controls.set_visible(false);
 
     let seek_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let elapsed = gtk::Label::new(Some("0:00"));
@@ -2268,7 +2266,7 @@ fn open_folder_dialog(
     });
 }
 
-fn media_item(path: &str) -> MediaItem {
+pub(crate) fn media_item(path: &str) -> MediaItem {
     let path_ref = std::path::Path::new(path);
     MediaItem {
         path: path.to_string(),

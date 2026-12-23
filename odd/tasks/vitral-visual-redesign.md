@@ -1,0 +1,26 @@
+# Vitral: visual redesign (block 2)
+
+Objective: the redesign of the approved proposal, keeping the dark glass and the violet. Branch: `feat/multiplatform-platform-layer`. Delivery: ask-on-risk. Tests: `cargo test --locked --workspace` in MSYS2 UCRT64.
+
+## Specs
+
+- S1. "Inicio: hoy es un ícono gris en una pantalla vacía. Pondría "Seguir viendo", con miniaturas y barra de avance, y los archivos recientes."
+- S2. "Reproductor: menos botones a la vista, con velocidad, audio, subtítulos e imagen en un solo panel."
+- S3. "También marcas de capítulos en la barra y avisos breves al cambiar volumen o saltar."
+- S4. "Música: fondo con los colores de la carátula."
+- S5. "Fin del episodio: tarjeta de "Siguiente episodio"."
+
+Assumptions: Vitral opens on the home page, so "Restore the last session" is now off unless the user turns it on; a home button returns there. The card shows in the last 20 seconds of videos of 5 minutes or more, and cancelling it stops at the end of the file. The colours are a gradient and not a blurred cover, to keep the window fast.
+
+## Tasks
+
+- T1. Home (S1). Inline. Done: 116 tests green.
+- T2. One options panel (S2). Inline. Pending.
+- T3. Chapter marks and jump notes (S3). Inline. Pending.
+- T4. Music background (S4). Inline. Pending.
+- T5. Next episode card (S5). Inline. Pending.
+- T6. Check in the running app; README and `replica/` updated. Inline. Pending.
+
+## Log
+
+- L1 (2026-12-23), user, verbatim: "Arrancá el bloque 2". The block is section 2 of the proposal quoted in S1-S5.

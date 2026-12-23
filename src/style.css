@@ -81,7 +81,7 @@ popover > contents,
   padding: 48px;
 }
 
-.empty-state button {
+.open-button {
   padding: 8px 20px;
   border-radius: 12px;
 }
@@ -307,4 +307,52 @@ window.gpu-window tooltip {
 /* Above the controls, so a notice never covers the playback buttons. */
 toast {
   margin-bottom: 108px;
+}
+
+.home {
+  padding: 74px 24px 28px;
+}
+
+.media-card {
+  padding: 8px;
+  border-radius: 16px;
+  font-weight: 600;
+}
+
+.card-frame {
+  border-radius: 11px;
+  background-color: alpha(white, 0.06);
+}
+
+.media-card progressbar {
+  margin: 0 8px 8px;
+}
+
+.media-card progressbar > trough {
+  min-height: 4px;
+  border-radius: 4px;
+  background-color: alpha(black, 0.55);
+}
+
+.media-card progressbar > trough > progress {
+  min-height: 4px;
+  border-radius: 4px;
+  background-image: linear-gradient(to right, #9a7dff, #5f8bff);
+}
+
+.card-remove {
+  margin: 14px;
+  padding: 0;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 14px;
+  background-color: alpha(black, 0.66);
+  color: white;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.card-root:hover .card-remove,
+.card-remove:focus-visible {
+  opacity: 1;
 }

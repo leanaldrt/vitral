@@ -98,6 +98,12 @@ const TEXTS: &[(&str, &str)] = &[
     ("Open", "Abrir"),
     ("Cancel", "Cancelar"),
     ("Media", "Contenido multimedia"),
+    // Home.
+    ("Home", "Inicio"),
+    ("Continue watching", "Seguir viendo"),
+    ("Recent", "Recientes"),
+    ("{} left", "Quedan {}"),
+    ("Remove from this list", "Quitar de esta lista"),
     // Kinds of media.
     ("Video", "Video"),
     ("Audio", "Audio"),

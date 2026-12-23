@@ -217,6 +217,14 @@ pub fn note(path: &str, position: f64, duration: f64) {
     });
 }
 
+/// Every file that has something left to play.
+pub fn all() -> Vec<(String, Entry)> {
+    POSITIONS.with_borrow(|positions| {
+        let entries = positions.entries.iter();
+        entries.map(|(path, entry)| (path.clone(), entry.clone())).collect()
+    })
+}
+
 pub fn forget(path: &str) {
     POSITIONS.with_borrow_mut(|positions| positions.forget(path));
     flush();
