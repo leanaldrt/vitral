@@ -5,7 +5,9 @@
 use crate::i18n::tr_with;
 use crate::mpv::Player;
 use crate::ui::options::build_list;
-use crate::ui::window::{format_time, Osd};
+use crate::ui::window::{format_time, x_of, Osd};
+use gtk::prelude::*;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 #[derive(Debug, PartialEq)]
@@ -57,6 +59,102 @@ fn chapter_from(chapters: &[Chapter], position: f64, direction: i32) -> Option<u
     }
 }
 
+/// Cuts in the seek bar where each chapter begins.
+pub struct Marks {
+    /// The bar with the marks over it.
+    pub widget: gtk::Overlay,
+    area: gtk::DrawingArea,
+    chapters: RefCell<Vec<Chapter>>,
+    duration: Cell<f64>,
+}
+
+impl Marks {
+    const WIDTH: f64 = 3.0;
+    const HEIGHT: f64 = 8.0;
+
+    pub fn new(seek: &gtk::Scale) -> Rc<Self> {
+        let area = gtk::DrawingArea::new();
+        area.set_can_target(false);
+        let widget = gtk::Overlay::new();
+        widget.set_hexpand(true);
+        widget.set_child(Some(seek));
+        widget.add_overlay(&area);
+        let this = Rc::new(Self {
+            widget,
+            area,
+            chapters: RefCell::default(),
+            duration: Cell::default(),
+        });
+        {
+            let marks = Rc::downgrade(&this);
+            let seek = seek.downgrade();
+            this.area.set_draw_func(move |_, context, _, _| {
+                if let (Some(marks), Some(seek)) = (marks.upgrade(), seek.upgrade()) {
+                    marks.draw(&seek, context);
+                }
+            });
+        }
+        {
+            let marks = Rc::downgrade(&this);
+            seek.connect_value_changed(move |_| {
+                // The marks under the handle change as it moves.
+                if let Some(marks) = marks.upgrade().filter(|marks| marks.any()) {
+                    marks.area.queue_draw();
+                }
+            });
+        }
+        this
+    }
+
+    pub fn update(&self, chapters: Vec<Chapter>, duration: f64) {
+        if *self.chapters.borrow() != chapters || self.duration.get() != duration {
+            self.chapters.replace(chapters);
+            self.duration.set(duration);
+            self.area.queue_draw();
+        }
+    }
+
+    pub fn any(&self) -> bool {
+        !self.chapters.borrow().is_empty()
+    }
+
+    /// The name of the chapter at `position`.
+    pub fn title_at(&self, position: f64) -> Option<String> {
+        let chapters = self.chapters.borrow();
+        chapter_at(&chapters, position).map(|index| chapters[index].title.clone())
+    }
+
+    fn draw(&self, seek: &gtk::Scale, context: &gtk::cairo::Context) {
+        let trough = seek.range_rect();
+        let middle = f64::from(trough.y()) + f64::from(trough.height()) / 2.0;
+        let (start, end) = seek.slider_range();
+        let handle = f64::from(start)..=f64::from(end);
+        context.set_source_rgb(0.09, 0.08, 0.12);
+        for part in mark_fractions(&self.chapters.borrow(), self.duration.get()) {
+            let x = x_of(seek, part);
+            if !handle.contains(&x) {
+                context.rectangle(
+                    x - Self::WIDTH / 2.0,
+                    middle - Self::HEIGHT / 2.0,
+                    Self::WIDTH,
+                    Self::HEIGHT,
+                );
+            }
+        }
+        let _ = context.fill();
+    }
+}
+
+/// Where the chapters begin, from 0 to 1. The start and the end of the file
+/// need no mark.
+fn mark_fractions(chapters: &[Chapter], duration: f64) -> Vec<f64> {
+    chapters
+        .iter()
+        .filter(|chapter| chapter.time > 0.5 && chapter.time < duration - 0.5)
+        .map(|chapter| chapter.time / duration)
+        .collect()
+}
+
 pub fn step_chapter(player: &Player, osd: &Rc<Osd>, direction: i32) {
     let chapters = chapters(player);
     let position = player.get_f64("time-pos").unwrap_or(0.0);
@@ -96,6 +194,13 @@ pub fn build_page(player: Rc<Player>, popover: &gtk::Popover) -> gtk::ScrolledWi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ends_of_the_file_have_no_mark() {
+        let list = parse_chapters(r#"[{"time":0.0},{"time":25.0},{"time":50.0},{"time":100.0}]"#);
+        assert_eq!(mark_fractions(&list, 100.0), [0.25, 0.5]);
+        assert!(mark_fractions(&list, 0.0).is_empty());
+    }
 
     #[test]
     fn chapters_step_from_the_current_position() {

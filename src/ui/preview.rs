@@ -69,6 +69,7 @@ impl Preview {
         picture.set_size_request(WIDTH, HEIGHT);
         let time = gtk::Label::new(None);
         time.add_css_class("scrub-time");
+        time.set_ellipsize(gtk::pango::EllipsizeMode::End);
         time.set_halign(gtk::Align::Center);
         time.set_valign(gtk::Align::End);
         let stage = gtk::Overlay::new();
@@ -106,9 +107,21 @@ impl Preview {
         this
     }
 
-    /// Shows the picture of `path` at `seconds`, above the point `x` of `seek`.
-    pub fn show(&self, seek: &gtk::Scale, x: f64, path: &str, seconds: f64) {
-        self.time.set_text(&super::window::format_time(seconds));
+    /// Shows the picture of `path` at `seconds`, above the point `x` of `seek`,
+    /// with the name of its chapter if it has one.
+    pub fn show(
+        &self,
+        seek: &gtk::Scale,
+        x: f64,
+        path: &str,
+        seconds: f64,
+        chapter: Option<&str>,
+    ) {
+        let time = super::window::format_time(seconds);
+        self.time.set_text(&match chapter {
+            Some(chapter) => format!("{time} · {chapter}"),
+            None => time,
+        });
         self.place(seek, x);
         let target = Target::new(path, seconds);
         let mut cache = self.cache.borrow_mut();

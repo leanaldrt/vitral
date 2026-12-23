@@ -100,7 +100,7 @@ impl Options {
     }
 
     /// Leaves only the pages that the current file has a use for.
-    pub fn sync(&self, kind: MediaKind) {
+    pub fn sync(&self, kind: MediaKind, chapters: bool) {
         let show = |page: Page, shown| {
             if let Some(child) = self.pages.child_by_name(page.name()) {
                 let stack_page = self.pages.page(&child);
@@ -111,7 +111,7 @@ impl Options {
             }
         };
         show(Page::Picture, kind == MediaKind::Video);
-        show(Page::Chapters, !chapters::chapters(&self.player).is_empty());
+        show(Page::Chapters, chapters);
         // The bar has no room to tell the speed, but a hint costs nothing.
         if (speed_of(&self.player) - 1.0).abs() < 0.01 {
             self.button.remove_css_class("accent");

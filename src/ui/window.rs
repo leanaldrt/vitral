@@ -15,7 +15,7 @@ use crate::settings::{self, Settings};
 use crate::subs;
 use crate::ui::autohide::AutoHide;
 use crate::platform::media_controls::Button;
-use crate::ui::chapters::step_chapter;
+use crate::ui::chapters::{chapters, step_chapter, Marks};
 use crate::ui::home::Home;
 use crate::ui::now_playing::NowPlaying;
 use crate::ui::options::{next_speed, set_speed, speed_of, Options, Page};
@@ -211,7 +211,13 @@ impl PlayerWindow {
         overlay.add_overlay(&preview.widget);
         let osd = Osd::new();
         overlay.add_overlay(&osd.label);
-        connect_preview(&controls.seek, preview, player.clone(), playlist.clone());
+        connect_preview(
+            &controls.seek,
+            &controls.marks,
+            preview,
+            player.clone(),
+            playlist.clone(),
+        );
         toast.set_child(Some(&overlay));
         toolbar.set_content(Some(&toast));
         window.set_content(Some(&toolbar));
@@ -800,11 +806,11 @@ impl PlayerWindow {
                     Propagation::Stop
                 }
                 gdk::Key::Left => {
-                    let _ = player.command(&["seek", "-5", "relative+exact"]);
+                    jump(&player, &osd, -5.0);
                     Propagation::Stop
                 }
                 gdk::Key::Right => {
-                    let _ = player.command(&["seek", "5", "relative+exact"]);
+                    jump(&player, &osd, 5.0);
                     Propagation::Stop
                 }
                 gdk::Key::Up => {
@@ -877,6 +883,7 @@ impl PlayerWindow {
         let kind = self.kind.clone();
         let audio = self.audio.clone();
         let options = controls.options.clone();
+        let marks = controls.marks.clone();
         let volume = controls.volume.clone();
         let image_mode = Rc::new(Cell::new(false));
         let last_history = self.last_history.clone();
@@ -1016,7 +1023,8 @@ impl PlayerWindow {
             home.leave();
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
-                options.sync(current_kind);
+                marks.update(chapters(&player), length);
+                options.sync(current_kind, marks.any());
                 let mut fast = fast_scaling.get();
                 player.adapt_scaling(
                     current_kind == MediaKind::Video,
@@ -1137,6 +1145,7 @@ struct FilterUi {
 struct Controls {
     widget: gtk::Box,
     seek: gtk::Scale,
+    marks: Rc<Marks>,
     elapsed: gtk::Label,
     total: gtk::Label,
     play_button: gtk::Button,
@@ -1276,7 +1285,8 @@ fn build_controls(
     seek.set_hexpand(true);
     seek.add_css_class("seek");
     seek_row.append(&elapsed);
-    seek_row.append(&seek);
+    let marks = Marks::new(&seek);
+    seek_row.append(&marks.widget);
     seek_row.append(&total);
     controls.append(&seek_row);
 
@@ -1354,6 +1364,7 @@ fn build_controls(
     Controls {
         widget: controls,
         seek,
+        marks,
         elapsed,
         total,
         play_button,
@@ -1367,6 +1378,7 @@ fn build_controls(
 /// Shows the picture at the position under the pointer, drags included.
 fn connect_preview(
     seek: &gtk::Scale,
+    marks: &Rc<Marks>,
     preview: Rc<Preview>,
     player: Rc<Player>,
     playlist: Rc<RefCell<PlaylistState>>,
@@ -1377,6 +1389,7 @@ fn connect_preview(
     {
         let preview = preview.clone();
         let seek = seek.clone();
+        let marks = marks.clone();
         motion.connect_motion(move |_, x, _y| {
             let duration = player.get_f64("duration").unwrap_or(0.0);
             let state = playlist.borrow();
@@ -1386,8 +1399,9 @@ fn connect_preview(
                 .filter(|item| item.kind == MediaKind::Video && !item.path.starts_with("http"));
             match video {
                 Some(video) if duration > 0.0 => {
-                    let fraction = fraction_at(&seek, x);
-                    preview.show(&seek, x, &video.path, duration * fraction);
+                    let seconds = duration * fraction_at(&seek, x);
+                    let chapter = marks.title_at(seconds);
+                    preview.show(&seek, x, &video.path, seconds, chapter.as_deref());
                 }
                 _ => preview.hide(),
             }
@@ -1407,6 +1421,31 @@ fn fraction_at(seek: &gtk::Scale, x: f64) -> f64 {
         return 0.0;
     }
     ((x - f64::from(trough.x()) - slider / 2.0) / length).clamp(0.0, 1.0)
+}
+
+/// The opposite of `fraction_at`.
+pub(crate) fn x_of(seek: &gtk::Scale, fraction: f64) -> f64 {
+    let trough = seek.range_rect();
+    let (start, end) = seek.slider_range();
+    let slider = f64::from(end - start);
+    let length = f64::from(trough.width()) - slider;
+    f64::from(trough.x()) + slider / 2.0 + length * fraction
+}
+
+fn jump(player: &Player, osd: &Rc<Osd>, seconds: f64) {
+    let position = player.get_f64("time-pos").unwrap_or(0.0);
+    let length = player.get_f64("duration").unwrap_or(0.0);
+    let _ = player.command(&["seek", &seconds.to_string(), "relative+exact"]);
+    if length > 0.0 {
+        osd.show(&jump_note(position, length, seconds));
+    }
+}
+
+/// How far a jump goes and where it lands.
+fn jump_note(position: f64, length: f64, seconds: f64) -> String {
+    let target = (position + seconds).clamp(0.0, length);
+    let sign = if seconds < 0.0 { '−' } else { '+' };
+    format!("{sign}{} s  ·  {}", seconds.abs(), format_time(target))
 }
 
 /// Changes the volume through its button, which also sets and saves it.
@@ -2179,6 +2218,13 @@ mod tests {
             selected_items(&paths).into_iter().map(|item| item.title).collect();
         assert_eq!(titles, ["song", "Ep 2", "Ep 10"]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_jump_tells_where_it_lands() {
+        assert_eq!(jump_note(60.0, 600.0, 5.0), "+5 s  ·  1:05");
+        assert_eq!(jump_note(3.0, 600.0, -5.0), "−5 s  ·  0:00");
+        assert_eq!(jump_note(598.0, 600.0, 5.0), "+5 s  ·  10:00");
     }
 
     #[test]
