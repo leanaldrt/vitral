@@ -17,7 +17,7 @@ Assumptions: files under 5 minutes always start at the beginning; the last 5% co
 
 - T1. Drop and stay awake (S1, S2). Inline. Done: 95 tests green.
 - T2. Resume (S3). Inline. Done: 100 tests green.
-- T3. Speed, chapters, wheel, double click (S4). Inline. Pending.
+- T3. Speed, chapters, wheel, double click (S4). Inline. Done: 102 tests green.
 - T4. Windows media controls (S5). Inline. Pending.
 - T5. Spanish and shortcut list (S6). Inline. Pending.
 - T6. Check in the running app; README and `replica/` updated. Inline. Pending.

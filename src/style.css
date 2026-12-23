@@ -280,3 +280,18 @@ window.gpu-window tooltip {
   outline-offset: -6px;
   box-shadow: none;
 }
+
+.osd-note {
+  margin-top: 74px;
+  padding: 8px 18px;
+  border-radius: 12px;
+  background-color: alpha(#17151e, 0.86);
+  color: white;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+
+.controls menubutton > button.text-button {
+  padding: 0 8px;
+  font-feature-settings: "tnum";
+}

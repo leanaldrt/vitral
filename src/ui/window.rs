@@ -46,6 +46,8 @@ pub struct PlayerWindow {
     video_button: gtk::MenuButton,
     repeat_button: gtk::Button,
     fullscreen_button: gtk::Button,
+    volume: gtk::ScaleButton,
+    osd: Rc<Osd>,
     settings: Rc<RefCell<Settings>>,
     last_history: Rc<RefCell<Option<String>>>,
     filter_ui: FilterUi,
@@ -186,6 +188,8 @@ impl PlayerWindow {
         overlay.add_overlay(&controls_revealer);
         let preview = Preview::new();
         overlay.add_overlay(&preview.widget);
+        let osd = Osd::new();
+        overlay.add_overlay(&osd.label);
         connect_preview(&controls.seek, preview, player.clone(), playlist.clone());
         toast.set_child(Some(&overlay));
         toolbar.set_content(Some(&toast));
@@ -203,6 +207,8 @@ impl PlayerWindow {
                 &controls.audio_button,
                 &controls.subtitle_button,
                 &controls.video_button,
+                &controls.speed_button,
+                &controls.chapter_button,
             ],
             &[&controls.volume.clone().upcast::<gtk::Widget>()],
         );
@@ -224,6 +230,8 @@ impl PlayerWindow {
             video_button: controls.video_button.clone(),
             repeat_button: controls.repeat_button.clone(),
             fullscreen_button: controls.fullscreen_button.clone(),
+            volume: controls.volume.clone(),
+            osd,
             settings: settings.clone(),
             last_history: Rc::new(RefCell::new(None)),
             filter_ui: filter_ui.clone(),
@@ -236,6 +244,7 @@ impl PlayerWindow {
         this.connect_playback(&controls);
         this.connect_keys();
         this.connect_drop();
+        this.connect_pointer();
         this.start_timer(&controls, bars);
         this.set_accels();
         if crate::platform::gpu_composition() {
@@ -299,6 +308,48 @@ impl PlayerWindow {
     pub fn open_paths(&self, paths: &[String]) {
         self.stack.set_visible_child_name("video");
         open_paths(&self.player, &self.playlist, &self.toast, paths);
+    }
+
+    /// The wheel changes the volume, or the zoom of an image, and a double
+    /// click switches to fullscreen and back.
+    fn connect_pointer(&self) {
+        let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        {
+            let stack = self.stack.clone();
+            let player = self.player.clone();
+            let kind = self.kind.clone();
+            let volume = self.volume.clone();
+            let osd = self.osd.clone();
+            scroll.connect_scroll(move |scroll, _, dy| {
+                if stack.visible_child_name().as_deref() == Some("empty") {
+                    return Propagation::Proceed;
+                }
+                let steps = match scroll.unit() {
+                    // A touchpad reports pixels instead of wheel steps.
+                    gdk::ScrollUnit::Surface => dy / 40.0,
+                    _ => dy,
+                };
+                if kind.get() == MediaKind::Image {
+                    zoom_image(&player, -0.1 * steps);
+                } else {
+                    change_volume(&volume, &osd, -5.0 * steps);
+                }
+                Propagation::Stop
+            });
+        }
+        self.stack.add_controller(scroll);
+
+        let click = gtk::GestureClick::new();
+        click.set_button(gdk::BUTTON_PRIMARY);
+        {
+            let stack = self.stack.clone();
+            click.connect_pressed(move |_, presses, _, _| {
+                if presses == 2 && stack.visible_child_name().as_deref() != Some("empty") {
+                    let _ = stack.activate_action("win.fullscreen", None);
+                }
+            });
+        }
+        self.stack.add_controller(click);
     }
 
     /// Files and folders dropped anywhere on the window play right away.
@@ -630,6 +681,8 @@ impl PlayerWindow {
         let subtitle_button = self.subtitle_button.clone();
         let audio_button = self.audio_button.clone();
         let panel = self.panel.clone();
+        let volume = self.volume.clone();
+        let osd = self.osd.clone();
         controller.connect_key_pressed(move |_, key, _code, state| {
             if crate::ui::dismiss::any_open() || has_editable_focus(&window) {
                 return Propagation::Proceed;
@@ -712,13 +765,33 @@ impl PlayerWindow {
                     Propagation::Stop
                 }
                 gdk::Key::Up => {
-                    let volume = player.get_f64("volume").unwrap_or(100.0);
-                    let _ = player.set_property_string("volume", &(volume + 5.0).min(150.0).to_string());
+                    change_volume(&volume, &osd, 5.0);
                     Propagation::Stop
                 }
                 gdk::Key::Down => {
-                    let volume = player.get_f64("volume").unwrap_or(100.0);
-                    let _ = player.set_property_string("volume", &(volume - 5.0).max(0.0).to_string());
+                    change_volume(&volume, &osd, -5.0);
+                    Propagation::Stop
+                }
+                // The angle brackets have a key of their own on Spanish
+                // keyboards, where the square ones need AltGr.
+                gdk::Key::bracketleft | gdk::Key::less if !is_image => {
+                    set_speed(&player, &osd, next_speed(speed_of(&player), -1));
+                    Propagation::Stop
+                }
+                gdk::Key::bracketright | gdk::Key::greater if !is_image => {
+                    set_speed(&player, &osd, next_speed(speed_of(&player), 1));
+                    Propagation::Stop
+                }
+                gdk::Key::BackSpace if !is_image => {
+                    set_speed(&player, &osd, 1.0);
+                    Propagation::Stop
+                }
+                gdk::Key::Page_Up if !is_image => {
+                    step_chapter(&player, &osd, -1);
+                    Propagation::Stop
+                }
+                gdk::Key::Page_Down if !is_image => {
+                    step_chapter(&player, &osd, 1);
                     Propagation::Stop
                 }
                 gdk::Key::f | gdk::Key::F11 => {
@@ -764,6 +837,8 @@ impl PlayerWindow {
         let audio_button = controls.audio_button.clone();
         let subtitle_button = controls.subtitle_button.clone();
         let video_button = controls.video_button.clone();
+        let speed_button = controls.speed_button.clone();
+        let chapter_button = controls.chapter_button.clone();
         let volume = controls.volume.clone();
         let image_mode = Rc::new(Cell::new(false));
         let last_history = self.last_history.clone();
@@ -870,6 +945,9 @@ impl PlayerWindow {
                 }
             }
 
+            speed_button.set_label(&speed_label(speed_of(&player)));
+            chapter_button.set_visible(!chapters(&player).is_empty());
+
             let repeat = playlist.borrow().repeat;
             repeat_button.set_icon_name(repeat_icon(repeat));
             if repeat == Repeat::Off {
@@ -916,6 +994,7 @@ impl PlayerWindow {
                     subtitle_button.set_visible(chrome);
                     play_button.set_visible(chrome);
                     video_button.set_visible(chrome);
+                    speed_button.set_visible(chrome);
                     repeat_button.set_visible(chrome);
                     volume.set_visible(chrome);
                 }
@@ -1077,6 +1156,8 @@ struct Controls {
     repeat_button: gtk::Button,
     fullscreen_button: gtk::Button,
     volume: gtk::ScaleButton,
+    speed_button: gtk::MenuButton,
+    chapter_button: gtk::MenuButton,
 }
 
 #[derive(Clone)]
@@ -1331,6 +1412,13 @@ fn build_controls(
     subtitle_button.set_popover(Some(&subtitle_popover));
     left.append(&subtitle_button);
 
+    let chapter_button = gtk::MenuButton::new();
+    chapter_button.set_icon_name("user-bookmarks-symbolic");
+    chapter_button.set_tooltip_text(Some("Chapters"));
+    chapter_button.set_popover(Some(&build_chapter_popover(player.clone())));
+    chapter_button.set_visible(false);
+    left.append(&chapter_button);
+
     let prev = gtk::Button::from_icon_name("media-skip-backward-symbolic");
     prev.add_css_class("flat");
     prev.set_tooltip_text(Some("Previous"));
@@ -1388,6 +1476,12 @@ fn build_controls(
     }
     right.append(&volume);
 
+    let speed_button = gtk::MenuButton::new();
+    speed_button.set_label(&speed_label(1.0));
+    speed_button.set_tooltip_text(Some("Playback speed"));
+    speed_button.set_popover(Some(&build_speed_popover(player.clone())));
+    right.append(&speed_button);
+
     let video_button = gtk::MenuButton::new();
     video_button.set_icon_name("video-display-symbolic");
     video_button.set_tooltip_text(Some("Video adjustments"));
@@ -1444,6 +1538,8 @@ fn build_controls(
         repeat_button,
         fullscreen_button: fullscreen,
         volume,
+        speed_button,
+        chapter_button,
     }
 }
 
@@ -1755,6 +1851,217 @@ fn track_entries(player: &Player, kind: &str) -> Vec<(i64, String, bool)> {
             (id, title, selected)
         })
         .collect()
+}
+
+const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+fn speed_of(player: &Player) -> f64 {
+    player.get_f64("speed").unwrap_or(1.0)
+}
+
+fn speed_label(speed: f64) -> String {
+    format!("{speed}×")
+}
+
+/// The next speed of the list in `direction`, or the same one at its ends.
+fn next_speed(current: f64, direction: i32) -> f64 {
+    let next = if direction > 0 {
+        SPEEDS.iter().find(|speed| **speed > current + 0.01)
+    } else {
+        SPEEDS.iter().rev().find(|speed| **speed < current - 0.01)
+    };
+    next.copied().unwrap_or(current)
+}
+
+fn set_speed(player: &Player, osd: &Rc<Osd>, speed: f64) {
+    let _ = player.set_property_string("speed", &speed.to_string());
+    osd.show(&speed_label(speed));
+}
+
+/// A popover whose list is built each time it opens. `entries` gives the label
+/// of each row and whether it is the active one, `pick` gets the row number.
+fn build_list_popover(
+    entries: impl Fn() -> Vec<(String, bool)> + 'static,
+    pick: impl Fn(usize) + 'static,
+) -> gtk::Popover {
+    let popover = gtk::Popover::new();
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    list.add_css_class("track-list");
+    let scrolled = gtk::ScrolledWindow::new();
+    scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scrolled.set_propagate_natural_height(true);
+    scrolled.set_max_content_height(320);
+    scrolled.set_child(Some(&list));
+    popover.set_child(Some(&scrolled));
+    let pick = Rc::new(pick);
+    popover.connect_map(move |popover| {
+        while let Some(child) = list.first_child() {
+            list.remove(&child);
+        }
+        for (index, (text, active)) in entries().into_iter().enumerate() {
+            let label = gtk::Label::new(Some(&text));
+            label.set_halign(gtk::Align::Start);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            label.set_max_width_chars(44);
+            let button = gtk::Button::new();
+            button.set_child(Some(&label));
+            button.add_css_class("flat");
+            if active {
+                button.add_css_class("accent");
+            }
+            let pick = pick.clone();
+            let popover = popover.downgrade();
+            button.connect_clicked(move |_| {
+                if let Some(popover) = popover.upgrade() {
+                    popover.popdown();
+                }
+                pick(index);
+            });
+            list.append(&button);
+        }
+    });
+    popover
+}
+
+fn build_speed_popover(player: Rc<Player>) -> gtk::Popover {
+    let reader = player.clone();
+    build_list_popover(
+        move || {
+            let current = speed_of(&reader);
+            SPEEDS
+                .iter()
+                .map(|speed| (speed_label(*speed), (speed - current).abs() < 0.01))
+                .collect()
+        },
+        move |index| {
+            let _ = player.set_property_string("speed", &SPEEDS[index].to_string());
+        },
+    )
+}
+
+#[derive(Debug, PartialEq)]
+struct Chapter {
+    title: String,
+    time: f64,
+}
+
+fn chapters(player: &Player) -> Vec<Chapter> {
+    parse_chapters(&player.get_string("chapter-list").unwrap_or_default())
+}
+
+fn parse_chapters(json: &str) -> Vec<Chapter> {
+    let value: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let Some(list) = value.as_array() else {
+        return Vec::new();
+    };
+    list.iter()
+        .enumerate()
+        .filter_map(|(index, chapter)| {
+            let title = chapter["title"].as_str().filter(|title| !title.trim().is_empty());
+            Some(Chapter {
+                title: title.map_or_else(|| format!("Chapter {}", index + 1), Into::into),
+                time: chapter["time"].as_f64()?,
+            })
+        })
+        .collect()
+}
+
+/// The chapter that `position` is in.
+fn chapter_at(chapters: &[Chapter], position: f64) -> Option<usize> {
+    // An exact seek may land a moment before the chapter it went to.
+    chapters.iter().rposition(|chapter| chapter.time <= position + 0.1)
+}
+
+/// The chapter to go to from `position`. Going back returns to the start of
+/// the current one first, unless it has just begun.
+fn chapter_from(chapters: &[Chapter], position: f64, direction: i32) -> Option<usize> {
+    let current = chapter_at(chapters, position);
+    if direction > 0 {
+        let next = current.map_or(0, |index| index + 1);
+        return (next < chapters.len()).then_some(next);
+    }
+    let current = current?;
+    if position - chapters[current].time > 3.0 {
+        Some(current)
+    } else {
+        current.checked_sub(1)
+    }
+}
+
+fn step_chapter(player: &Player, osd: &Rc<Osd>, direction: i32) {
+    let chapters = chapters(player);
+    let position = player.get_f64("time-pos").unwrap_or(0.0);
+    if let Some(index) = chapter_from(&chapters, position, direction) {
+        let chapter = &chapters[index];
+        let _ = player.command(&["seek", &format!("{:.3}", chapter.time), "absolute+exact"]);
+        osd.show(&chapter.title);
+    }
+}
+
+fn build_chapter_popover(player: Rc<Player>) -> gtk::Popover {
+    let reader = player.clone();
+    build_list_popover(
+        move || {
+            let chapters = chapters(&reader);
+            let position = reader.get_f64("time-pos").unwrap_or(0.0);
+            let current = chapter_at(&chapters, position);
+            chapters
+                .iter()
+                .enumerate()
+                .map(|(index, chapter)| {
+                    let text = format!("{}  {}", format_time(chapter.time), chapter.title);
+                    (text, current == Some(index))
+                })
+                .collect()
+        },
+        move |index| {
+            if let Some(chapter) = chapters(&player).get(index) {
+                let time = format!("{:.3}", chapter.time);
+                let _ = player.command(&["seek", &time, "absolute+exact"]);
+            }
+        },
+    )
+}
+
+/// Changes the volume through its button, which also sets and saves it.
+fn change_volume(volume: &gtk::ScaleButton, osd: &Rc<Osd>, delta: f64) {
+    volume.set_value((volume.value() + delta).clamp(0.0, 150.0));
+    osd.show(&format!("Volume {:.0}%", volume.value()));
+}
+
+/// A short note over the picture, for changes made without a visible control.
+struct Osd {
+    label: gtk::Label,
+    timer: RefCell<Option<glib::SourceId>>,
+}
+
+impl Osd {
+    fn new() -> Rc<Self> {
+        let label = gtk::Label::new(None);
+        label.add_css_class("osd-note");
+        label.set_halign(gtk::Align::Center);
+        label.set_valign(gtk::Align::Start);
+        label.set_can_target(false);
+        label.set_visible(false);
+        Rc::new(Self {
+            label,
+            timer: RefCell::default(),
+        })
+    }
+
+    fn show(self: &Rc<Self>, text: &str) {
+        self.label.set_text(text);
+        self.label.set_visible(true);
+        if let Some(timer) = self.timer.take() {
+            timer.remove();
+        }
+        let this = self.clone();
+        let timer = glib::timeout_add_local_once(Duration::from_millis(1100), move || {
+            this.timer.take();
+            this.label.set_visible(false);
+        });
+        self.timer.replace(Some(timer));
+    }
 }
 
 fn open_url_dialog(
@@ -2493,6 +2800,34 @@ mod tests {
             selected_items(&paths).into_iter().map(|item| item.title).collect();
         assert_eq!(titles, ["song", "Ep 2", "Ep 10"]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn speed_moves_along_the_list_and_stops_at_its_ends() {
+        assert_eq!(next_speed(1.0, 1), 1.25);
+        assert_eq!(next_speed(1.0, -1), 0.75);
+        assert_eq!(next_speed(2.0, 1), 2.0);
+        assert_eq!(next_speed(0.25, -1), 0.25);
+        assert_eq!(speed_label(1.0), "1×");
+        assert_eq!(speed_label(1.25), "1.25×");
+    }
+
+    #[test]
+    fn chapters_step_from_the_current_position() {
+        let list = parse_chapters(
+            r#"[{"title":"Intro","time":0.0},{"title":"","time":90.0},{"time":600.5}]"#,
+        );
+        assert_eq!(list[1], Chapter { title: "Chapter 2".into(), time: 90.0 });
+        assert_eq!(list[2].title, "Chapter 3");
+        assert_eq!(chapter_from(&list, 10.0, 1), Some(1));
+        assert_eq!(chapter_from(&list, 700.0, 1), None);
+        assert_eq!(chapter_from(&list, 100.0, -1), Some(1));
+        assert_eq!(chapter_from(&list, 91.0, -1), Some(0));
+        assert_eq!(chapter_from(&list, 1.0, -1), None);
+        // Right after a jump that landed a moment early.
+        assert_eq!(chapter_from(&list, 89.95, 1), Some(2));
+        assert!(parse_chapters("").is_empty());
+        assert_eq!(chapter_from(&[], 5.0, 1), None);
     }
 
     #[test]

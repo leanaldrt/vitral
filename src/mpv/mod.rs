@@ -63,6 +63,7 @@ const WATCHED: &[(&str, c_int)] = &[
     ("video-params/w", sys::MPV_FORMAT_DOUBLE),
     ("video-params/h", sys::MPV_FORMAT_DOUBLE),
     ("playlist-pos", sys::MPV_FORMAT_DOUBLE),
+    ("speed", sys::MPV_FORMAT_DOUBLE),
     ("pause", sys::MPV_FORMAT_FLAG),
     ("eof-reached", sys::MPV_FORMAT_FLAG),
     ("demuxer-via-network", sys::MPV_FORMAT_FLAG),
@@ -71,6 +72,7 @@ const WATCHED: &[(&str, c_int)] = &[
     ("media-title", sys::MPV_FORMAT_STRING),
     ("metadata", sys::MPV_FORMAT_STRING),
     ("track-list", sys::MPV_FORMAT_STRING),
+    ("chapter-list", sys::MPV_FORMAT_STRING),
 ];
 
 /// What happened since the last call to `Player::poll`.
