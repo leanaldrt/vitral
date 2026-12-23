@@ -125,8 +125,8 @@ impl Marks {
     }
 
     fn draw(&self, seek: &gtk::Scale, context: &gtk::cairo::Context) {
-        let trough = seek.range_rect();
-        let middle = f64::from(trough.y()) + f64::from(trough.height()) / 2.0;
+        // The bar runs through the middle of its widget.
+        let middle = f64::from(self.area.height()) / 2.0;
         let (start, end) = seek.slider_range();
         let handle = f64::from(start)..=f64::from(end);
         context.set_source_rgb(0.09, 0.08, 0.12);

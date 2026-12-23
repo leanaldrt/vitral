@@ -313,6 +313,12 @@ toast {
   padding: 74px 24px 28px;
 }
 
+/* The card inside shows the pointer and the focus. */
+.home flowboxchild {
+  padding: 0;
+  background: none;
+}
+
 .media-card {
   padding: 8px;
   border-radius: 16px;

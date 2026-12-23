@@ -95,6 +95,10 @@ impl Options {
     }
 
     pub fn open(&self, page: Page) {
+        // Neither the home page nor an image has these options.
+        if !self.button.is_visible() {
+            return;
+        }
         self.pages.set_visible_child_name(page.name());
         self.button.popup();
     }
@@ -338,6 +342,7 @@ fn picture_page(
         let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, min, max, 0.5);
         scale.set_value(value);
         scale.set_draw_value(true);
+        scale.set_value_pos(gtk::PositionType::Right);
         scale.set_hexpand(true);
         {
             let settings = settings.clone();
