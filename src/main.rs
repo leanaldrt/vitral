@@ -7,6 +7,7 @@
 
 mod app;
 mod history;
+mod i18n;
 mod media;
 mod mpv;
 mod opensubtitles;

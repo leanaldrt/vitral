@@ -16,6 +16,7 @@ pub struct Settings {
     pub repeat: Option<String>,
     pub save_session: Option<bool>,
     pub resume: Option<bool>,
+    pub language: Option<String>,
     pub hwdec: Option<bool>,
     pub gpu_next: Option<bool>,
     pub video_brightness: Option<f64>,

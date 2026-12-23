@@ -2,6 +2,7 @@ use libadwaita as adw;
 // Main window: playback surface, controls and file opening.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::i18n::{tr, tr_message, tr_with};
 use crate::history::{self, HistoryEntry};
 use crate::media::{self, MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::media::Repeat;
@@ -113,32 +114,32 @@ impl PlayerWindow {
         let toolbar = adw::ToolbarView::new();
         toolbar.set_extend_content_to_top_edge(true);
         let header = adw::HeaderBar::new();
-        let title = adw::WindowTitle::new("Vitral", "Video, audio and images");
+        let title = adw::WindowTitle::new("Vitral", tr("Video, audio and images"));
         header.set_title_widget(Some(&title));
 
         let open_menu = gio::Menu::new();
-        open_menu.append(Some("Open Files…"), Some("win.open-file"));
-        open_menu.append(Some("Open Folder…"), Some("win.open-folder"));
-        open_menu.append(Some("Open URL…"), Some("win.open-url"));
+        open_menu.append(Some(tr("Open Files…")), Some("win.open-file"));
+        open_menu.append(Some(tr("Open Folder…")), Some("win.open-folder"));
+        open_menu.append(Some(tr("Open URL…")), Some("win.open-url"));
 
         let open_button = gtk::MenuButton::new();
         open_button.set_icon_name("folder-open-symbolic");
-        open_button.set_tooltip_text(Some("Open media"));
+        open_button.set_tooltip_text(Some(tr("Open media")));
         open_button.set_menu_model(Some(&open_menu));
         header.pack_start(&open_button);
 
         let main_menu = gio::Menu::new();
-        main_menu.append(Some("History"), Some("win.history"));
-        main_menu.append(Some("Preferences"), Some("win.preferences"));
-        main_menu.append(Some("Video Settings"), Some("win.preferences-video"));
-        main_menu.append(Some("Subtitle Settings"), Some("win.preferences-subtitles"));
-        main_menu.append(Some("Keyboard Shortcuts"), Some("win.shortcuts"));
-        main_menu.append(Some("About Vitral"), Some("win.about"));
-        main_menu.append(Some("Quit"), Some("win.quit"));
+        main_menu.append(Some(tr("History")), Some("win.history"));
+        main_menu.append(Some(tr("Preferences")), Some("win.preferences"));
+        main_menu.append(Some(tr("Video Settings")), Some("win.preferences-video"));
+        main_menu.append(Some(tr("Subtitle Settings")), Some("win.preferences-subtitles"));
+        main_menu.append(Some(tr("Keyboard Shortcuts")), Some("win.shortcuts"));
+        main_menu.append(Some(tr("About Vitral")), Some("win.about"));
+        main_menu.append(Some(tr("Quit")), Some("win.quit"));
 
         let menu_button = gtk::MenuButton::new();
         menu_button.set_icon_name("open-menu-symbolic");
-        menu_button.set_tooltip_text(Some("Main menu"));
+        menu_button.set_tooltip_text(Some(tr("Main menu")));
         menu_button.set_menu_model(Some(&main_menu));
         header.pack_end(&menu_button);
 
@@ -147,7 +148,7 @@ impl PlayerWindow {
         header.pack_end(&filter_button);
 
         let playlist_button = gtk::Button::from_icon_name("view-list-symbolic");
-        playlist_button.set_tooltip_text(Some("Playlist (Ctrl+P)"));
+        playlist_button.set_tooltip_text(Some(tr("Playlist (Ctrl+P)")));
         playlist_button.set_action_name(Some("win.playlist"));
         header.pack_end(&playlist_button);
 
@@ -408,6 +409,7 @@ impl PlayerWindow {
             app.set_accels_for_action("win.screenshot", &["<primary><shift>P"]);
             app.set_accels_for_action("win.auto-subtitle", &["<primary><shift>A"]);
             app.set_accels_for_action("win.fullscreen", &["F11"]);
+            app.set_accels_for_action("win.shortcuts", &["F1"]);
             app.set_accels_for_action("win.quit", &["<primary>q"]);
         }
     }
@@ -499,7 +501,7 @@ impl PlayerWindow {
             let toast = toast.clone();
             screenshot_action.connect_activate(move |_, _| {
                 let _ = player.command(&["screenshot"]);
-                toast.add_toast(adw::Toast::new("Screenshot saved to Pictures/Vitral"));
+                toast.add_toast(adw::Toast::new(tr("Screenshot saved to Pictures/Vitral")));
             });
         }
         window.add_action(&screenshot_action);
@@ -586,11 +588,9 @@ impl PlayerWindow {
 
         let shortcuts = gio::SimpleAction::new("shortcuts", None);
         {
-            let toast = self.toast.clone();
+            let window = window.clone();
             shortcuts.connect_activate(move |_, _| {
-                toast.add_toast(adw::Toast::new(
-                    "Space play/pause · ←/→ seek · ↑/↓ volume · F fullscreen",
-                ));
+                crate::ui::shortcuts_dialog::present(&window);
             });
         }
         window.add_action(&shortcuts);
@@ -602,10 +602,10 @@ impl PlayerWindow {
                 let dialog = adw::AboutDialog::builder()
                     .application_name("Vitral")
                     .application_icon(crate::app::APP_ID)
-                    .developer_name("Vitral contributors")
+                    .developer_name(tr("Vitral contributors"))
                     .version(env!("CARGO_PKG_VERSION"))
                     .license_type(gtk::License::Gpl30)
-                    .comments("Video, audio and images in one playlist")
+                    .comments(tr("Video, audio and images in one playlist"))
                     .build();
                 crate::ui::dismiss::register(&dialog);
                 dialog.present(Some(&window));
@@ -1070,7 +1070,7 @@ impl PlayerWindow {
                     let changes = player.poll();
                     if let Some(reason) = changes.failure {
                         failed.set(true);
-                        toast.add_toast(adw::Toast::new(&format!("Cannot play the file: {reason}")));
+                        toast.add_toast(adw::Toast::new(&tr_with("Cannot play the file: {}", tr_message(&reason))));
                     }
                     if let Some((path, position)) = changes.resumed {
                         toast.add_toast(resumed_toast(&player, path, position));
@@ -1090,8 +1090,8 @@ impl PlayerWindow {
 
 /// Tells that a file did not start at the beginning, and offers to.
 fn resumed_toast(player: &Rc<Player>, path: String, position: f64) -> adw::Toast {
-    let toast = adw::Toast::new(&format!("Continuing at {}", format_time(position)));
-    toast.set_button_label(Some("Start Over"));
+    let toast = adw::Toast::new(&tr_with("Continuing at {}", format_time(position)));
+    toast.set_button_label(Some(tr("Start Over")));
     let player = player.clone();
     toast.connect_button_clicked(move |_| {
         if player.get_string("path").as_ref() == Some(&path) {
@@ -1130,12 +1130,12 @@ fn build_empty_state() -> EmptyState {
     icon.add_css_class("empty-icon");
     widget.append(&icon);
 
-    let title = gtk::Label::new(Some("Drop in something to play"));
+    let title = gtk::Label::new(Some(tr("Drop in something to play")));
     title.add_css_class("title-1");
     widget.append(&title);
 
     let subtitle = gtk::Label::new(Some(
-        "Video, audio and images from the same folder become one playlist.",
+        tr("Video, audio and images from the same folder become one playlist."),
     ));
     subtitle.add_css_class("dim-label");
     subtitle.set_justify(gtk::Justification::Center);
@@ -1144,9 +1144,9 @@ fn build_empty_state() -> EmptyState {
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::Center);
-    let open_file = gtk::Button::with_label("Open Files");
+    let open_file = gtk::Button::with_label(tr("Open Files"));
     open_file.add_css_class("suggested-action");
-    let open_folder = gtk::Button::with_label("Open Folder");
+    let open_folder = gtk::Button::with_label(tr("Open Folder"));
     buttons.append(&open_file);
     buttons.append(&open_folder);
     widget.append(&buttons);
@@ -1226,7 +1226,7 @@ fn build_audio_page() -> AudioPage {
     square_height.set_child(Some(&square));
     widget.append(&square_height);
 
-    let title = gtk::Label::new(Some("Unknown title"));
+    let title = gtk::Label::new(Some(tr("Unknown title")));
     title.add_css_class("title-1");
     title.set_wrap(true);
     title.set_justify(gtk::Justification::Center);
@@ -1273,7 +1273,7 @@ fn update_audio_page(audio: &AudioPage, player: &Player, state: &PlaylistState) 
     let title = if title.is_empty() {
         player
             .get_string("media-title")
-            .unwrap_or_else(|| "Unknown title".into())
+            .unwrap_or_else(|| tr("Unknown title").into())
     } else {
         title
     };
@@ -1321,17 +1321,17 @@ fn build_controls(
 
     let audio_button = gtk::MenuButton::new();
     audio_button.set_icon_name("audio-x-generic-symbolic");
-    audio_button.set_tooltip_text(Some("Audio track"));
+    audio_button.set_tooltip_text(Some(tr("Audio track")));
     let (audio_popover, _) = build_track_popover(player.clone(), "audio", "aid");
     audio_button.set_popover(Some(&audio_popover));
     left.append(&audio_button);
 
     let subtitle_button = gtk::MenuButton::new();
     subtitle_button.set_icon_name("media-view-subtitles-symbolic");
-    subtitle_button.set_tooltip_text(Some("Subtitles"));
+    subtitle_button.set_tooltip_text(Some(tr("Subtitles")));
     let (subtitle_popover, subtitle_actions) = build_track_popover(player.clone(), "sub", "sid");
     {
-        let add = gtk::Button::with_label("Add Subtitle File…");
+        let add = gtk::Button::with_label(tr("Add Subtitle File…"));
         add.add_css_class("flat");
         add.set_halign(gtk::Align::Fill);
         {
@@ -1345,7 +1345,7 @@ fn build_controls(
         }
         subtitle_actions.append(&add);
 
-        let generate = gtk::Button::with_label("Generate Subtitles (Parakeet v3)");
+        let generate = gtk::Button::with_label(tr("Generate Subtitles (Parakeet v3)"));
         generate.add_css_class("flat");
         generate.set_halign(gtk::Align::Fill);
         {
@@ -1361,7 +1361,7 @@ fn build_controls(
         }
         subtitle_actions.append(&generate);
 
-        let search_online = gtk::Button::with_label("Search OpenSubtitles…");
+        let search_online = gtk::Button::with_label(tr("Search OpenSubtitles…"));
         search_online.add_css_class("flat");
         search_online.set_halign(gtk::Align::Fill);
         {
@@ -1384,7 +1384,7 @@ fn build_controls(
         }
         subtitle_actions.append(&search_online);
 
-        let auto_online = gtk::Button::with_label("Download Best Match");
+        let auto_online = gtk::Button::with_label(tr("Download Best Match"));
         auto_online.add_css_class("flat");
         auto_online.set_halign(gtk::Align::Fill);
         {
@@ -1434,14 +1434,14 @@ fn build_controls(
 
     let chapter_button = gtk::MenuButton::new();
     chapter_button.set_icon_name("user-bookmarks-symbolic");
-    chapter_button.set_tooltip_text(Some("Chapters"));
+    chapter_button.set_tooltip_text(Some(tr("Chapters")));
     chapter_button.set_popover(Some(&build_chapter_popover(player.clone())));
     chapter_button.set_visible(false);
     left.append(&chapter_button);
 
     let prev = gtk::Button::from_icon_name("media-skip-backward-symbolic");
     prev.add_css_class("flat");
-    prev.set_tooltip_text(Some("Previous"));
+    prev.set_tooltip_text(Some(tr("Previous")));
     {
         let player = player.clone();
         let playlist = playlist.clone();
@@ -1450,11 +1450,11 @@ fn build_controls(
 
     let play_button = gtk::Button::from_icon_name("media-playback-start-symbolic");
     play_button.add_css_class("play");
-    play_button.set_tooltip_text(Some("Play / Pause"));
+    play_button.set_tooltip_text(Some(tr("Play / Pause")));
 
     let next = gtk::Button::from_icon_name("media-skip-forward-symbolic");
     next.add_css_class("flat");
-    next.set_tooltip_text(Some("Next"));
+    next.set_tooltip_text(Some(tr("Next")));
     {
         let player = player.clone();
         let playlist = playlist.clone();
@@ -1484,7 +1484,7 @@ fn build_controls(
     );
     volume.set_adjustment(&volume_adjustment);
     volume.set_value(settings.borrow().volume.unwrap_or(100.0));
-    volume.set_tooltip_text(Some("Volume"));
+    volume.set_tooltip_text(Some(tr("Volume")));
     {
         let player = player.clone();
         let settings = settings.clone();
@@ -1498,13 +1498,13 @@ fn build_controls(
 
     let speed_button = gtk::MenuButton::new();
     speed_button.set_label(&speed_label(1.0));
-    speed_button.set_tooltip_text(Some("Playback speed"));
+    speed_button.set_tooltip_text(Some(tr("Playback speed")));
     speed_button.set_popover(Some(&build_speed_popover(player.clone())));
     right.append(&speed_button);
 
     let video_button = gtk::MenuButton::new();
     video_button.set_icon_name("video-display-symbolic");
-    video_button.set_tooltip_text(Some("Video adjustments"));
+    video_button.set_tooltip_text(Some(tr("Video adjustments")));
     video_button.set_popover(Some(&build_video_popover(
         player.clone(),
         settings.clone(),
@@ -1514,7 +1514,7 @@ fn build_controls(
 
     let repeat_button = gtk::Button::from_icon_name("media-playlist-repeat-symbolic");
     repeat_button.add_css_class("flat");
-    repeat_button.set_tooltip_text(Some("Repeat: off / playlist / file"));
+    repeat_button.set_tooltip_text(Some(tr("Repeat: off / playlist / file")));
     {
         let playlist = playlist.clone();
         let settings = settings.clone();
@@ -1540,7 +1540,7 @@ fn build_controls(
 
     let fullscreen = gtk::Button::from_icon_name("view-fullscreen-symbolic");
     fullscreen.add_css_class("flat");
-    fullscreen.set_tooltip_text(Some("Fullscreen (F11)"));
+    fullscreen.set_tooltip_text(Some(tr("Fullscreen (F11)")));
     fullscreen.set_action_name(Some("win.fullscreen"));
     right.append(&fullscreen);
 
@@ -1622,17 +1622,17 @@ fn build_video_popover(
     content.set_margin_end(12);
     content.set_size_request(300, -1);
 
-    let heading = gtk::Label::new(Some("Picture"));
+    let heading = gtk::Label::new(Some(tr("Picture")));
     heading.add_css_class("heading");
     heading.set_halign(gtk::Align::Start);
     content.append(&heading);
 
     let fields: [(&str, &str, f64); 5] = [
-        ("Brightness", "brightness", settings.borrow().video_brightness.unwrap_or(0.0)),
-        ("Contrast", "contrast", settings.borrow().video_contrast.unwrap_or(0.0)),
-        ("Gamma", "gamma", settings.borrow().video_gamma.unwrap_or(0.0)),
-        ("Saturation", "saturation", settings.borrow().video_saturation.unwrap_or(0.0)),
-        ("Zoom", "video-zoom", settings.borrow().video_zoom.unwrap_or(0.0)),
+        (tr("Brightness"), "brightness", settings.borrow().video_brightness.unwrap_or(0.0)),
+        (tr("Contrast"), "contrast", settings.borrow().video_contrast.unwrap_or(0.0)),
+        (tr("Gamma"), "gamma", settings.borrow().video_gamma.unwrap_or(0.0)),
+        (tr("Saturation"), "saturation", settings.borrow().video_saturation.unwrap_or(0.0)),
+        (tr("Zoom"), "video-zoom", settings.borrow().video_zoom.unwrap_or(0.0)),
     ];
     for (label, property, value) in fields {
         let row = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1677,7 +1677,7 @@ fn build_video_popover(
     content.append(&separator);
 
     let geometry = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let rotate = gtk::Button::with_label("Rotate 90°");
+    let rotate = gtk::Button::with_label(tr("Rotate 90°"));
     rotate.add_css_class("flat");
     {
         let settings = settings.clone();
@@ -1687,13 +1687,13 @@ fn build_video_popover(
             settings.borrow_mut().video_rotate = Some(next);
             settings::save(&settings.borrow());
             let _ = player.set_property_string("video-rotate", &next.to_string());
-            button.set_label(&format!("Rotate {next}°"));
+            button.set_label(&tr_with("Rotate {}°", next));
         });
     }
     geometry.append(&rotate);
 
     let flip_h = gtk::ToggleButton::with_label("H");
-    flip_h.set_tooltip_text(Some("Flip horizontally"));
+    flip_h.set_tooltip_text(Some(tr("Flip horizontally")));
     flip_h.set_active(settings.borrow().flip_h.unwrap_or(false));
     {
         let settings = settings.clone();
@@ -1707,7 +1707,7 @@ fn build_video_popover(
     geometry.append(&flip_h);
 
     let flip_v = gtk::ToggleButton::with_label("V");
-    flip_v.set_tooltip_text(Some("Flip vertically"));
+    flip_v.set_tooltip_text(Some(tr("Flip vertically")));
     flip_v.set_active(settings.borrow().flip_v.unwrap_or(false));
     {
         let settings = settings.clone();
@@ -1723,7 +1723,7 @@ fn build_video_popover(
 
     let aspect = gtk::ComboBoxText::new();
     for (value, label) in [
-        ("auto", "Auto aspect"),
+        ("auto", tr("Auto aspect")),
         ("16:9", "16:9"),
         ("4:3", "4:3"),
         ("21:9", "21:9"),
@@ -1750,14 +1750,14 @@ fn build_video_popover(
     content.append(&aspect);
 
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let screenshot = gtk::Button::with_label("Screenshot");
+    let screenshot = gtk::Button::with_label(tr("Screenshot"));
     screenshot.add_css_class("flat");
     {
         let player = player.clone();
         let toast = toast.clone();
         screenshot.connect_clicked(move |_| {
             let _ = player.command(&["screenshot"]);
-            toast.add_toast(adw::Toast::new("Screenshot saved to Pictures/Vitral"));
+            toast.add_toast(adw::Toast::new(tr("Screenshot saved to Pictures/Vitral")));
         });
     }
     actions.append(&screenshot);
@@ -1813,9 +1813,9 @@ fn fill_tracks(content: &gtk::Box, player: &Rc<Player>, kind: &'static str, prop
         Rc::new(std::cell::RefCell::new(None));
 
     let none_label = if kind == "audio" {
-        "No audio"
+        tr("No audio")
     } else {
-        "No subtitles"
+        tr("No subtitles")
     };
     let none = gtk::CheckButton::with_label(none_label);
     none.set_halign(gtk::Align::Start);
@@ -1865,7 +1865,7 @@ fn track_entries(player: &Player, kind: &str) -> Vec<(i64, String, bool)> {
             let title = track["title"]
                 .as_str()
                 .or_else(|| track["lang"].as_str())
-                .unwrap_or("Track")
+                .unwrap_or(tr("Track"))
                 .to_string();
             let selected = track["selected"].as_bool().unwrap_or(false);
             (id, title, selected)
@@ -1979,7 +1979,7 @@ fn parse_chapters(json: &str) -> Vec<Chapter> {
         .filter_map(|(index, chapter)| {
             let title = chapter["title"].as_str().filter(|title| !title.trim().is_empty());
             Some(Chapter {
-                title: title.map_or_else(|| format!("Chapter {}", index + 1), Into::into),
+                title: title.map_or_else(|| tr_with("Chapter {}", index + 1), Into::into),
                 time: chapter["time"].as_f64()?,
             })
         })
@@ -2046,7 +2046,7 @@ fn build_chapter_popover(player: Rc<Player>) -> gtk::Popover {
 /// Changes the volume through its button, which also sets and saves it.
 fn change_volume(volume: &gtk::ScaleButton, osd: &Rc<Osd>, delta: f64) {
     volume.set_value((volume.value() + delta).clamp(0.0, 150.0));
-    osd.show(&format!("Volume {:.0}%", volume.value()));
+    osd.show(&tr_with("Volume {}%", volume.value().round()));
 }
 
 /// A short note over the picture, for changes made without a visible control.
@@ -2093,12 +2093,12 @@ fn open_url_dialog(
     entry.set_placeholder_text(Some("https://…"));
     entry.set_activates_default(true);
     let dialog = adw::AlertDialog::builder()
-        .heading("Open URL")
-        .body("Video or audio from a network URL. yt-dlp handles supported sites.")
+        .heading(tr("Open URL"))
+        .body(tr("Video or audio from a network URL. yt-dlp handles supported sites."))
         .build();
     dialog.set_extra_child(Some(&entry));
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response("open", "Open");
+    dialog.add_response("cancel", tr("Cancel"));
+    dialog.add_response("open", tr("Open"));
     dialog.set_response_appearance("open", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("open"));
     dialog.set_close_response("cancel");
@@ -2142,9 +2142,9 @@ fn open_files_dialog(
     toast: &adw::ToastOverlay,
 ) {
     let dialog = gtk::FileDialog::new();
-    dialog.set_title("Open Files");
+    dialog.set_title(tr("Open Files"));
     let filter = gtk::FileFilter::new();
-    filter.set_name(Some("Media"));
+    filter.set_name(Some(tr("Media")));
     for mime in ["video/*", "audio/*", "image/*"] {
         filter.add_mime_type(mime);
     }
@@ -2189,7 +2189,7 @@ fn open_paths(
             current.is_some_and(|item| item.kind == MediaKind::Video)
         };
         if !playing {
-            toast.add_toast(adw::Toast::new("Open a video first"));
+            toast.add_toast(adw::Toast::new(tr("Open a video first")));
             return;
         }
         for path in paths {
@@ -2207,7 +2207,7 @@ fn open_paths(
         _ => {
             let items = selected_items(paths);
             if items.is_empty() {
-                toast.add_toast(adw::Toast::new("No playable media found"));
+                toast.add_toast(adw::Toast::new(tr("No playable media found")));
                 return;
             }
             {
@@ -2255,7 +2255,7 @@ fn open_folder_dialog(
     toast: &adw::ToastOverlay,
 ) {
     let dialog = gtk::FileDialog::new();
-    dialog.set_title("Open Folder");
+    dialog.set_title(tr("Open Folder"));
     let player = player.clone();
     let playlist = playlist.clone();
     let toast = toast.clone();
@@ -2320,7 +2320,7 @@ fn play_folder(
 ) {
     let items = media::scan_folder(std::path::Path::new(folder));
     if items.is_empty() {
-        toast.add_toast(adw::Toast::new("No playable media found in this folder"));
+        toast.add_toast(adw::Toast::new(tr("No playable media found in this folder")));
         return;
     }
     let start = {
@@ -2366,8 +2366,8 @@ fn build_filter_button(
     let syncing = Rc::new(Cell::new(false));
     let mut switches: Vec<(u8, gtk::Switch)> = Vec::new();
     let button = gtk::MenuButton::new();
-    button.set_label("Types");
-    button.set_tooltip_text(Some("Media types in the playlist"));
+    button.set_label(tr("Types"));
+    button.set_tooltip_text(Some(tr("Media types in the playlist")));
 
     let popover = gtk::Popover::new();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -2375,15 +2375,15 @@ fn build_filter_button(
     content.set_margin_bottom(10);
     content.set_margin_start(12);
     content.set_margin_end(12);
-    let heading = gtk::Label::new(Some("Show in the playlist"));
+    let heading = gtk::Label::new(Some(tr("Show in the playlist")));
     heading.add_css_class("heading");
     heading.set_halign(gtk::Align::Start);
     content.append(&heading);
 
     for (label, flag) in [
-        ("Video", 0u8),
-        ("Audio", 1u8),
-        ("Images", 2u8),
+        (tr("Video"), 0u8),
+        (tr("Audio"), 1u8),
+        (tr("Images"), 2u8),
     ] {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let name = gtk::Label::new(Some(label));
@@ -2445,9 +2445,9 @@ fn build_filter_button(
 
 fn add_subtitle_dialog(window: &adw::ApplicationWindow, player: &Rc<Player>) {
     let dialog = gtk::FileDialog::new();
-    dialog.set_title("Add Subtitle");
+    dialog.set_title(tr("Add Subtitle"));
     let filter = gtk::FileFilter::new();
-    filter.set_name(Some("Subtitles"));
+    filter.set_name(Some(tr("Subtitles")));
     for suffix in SUBTITLE_EXTS {
         filter.add_suffix(suffix);
     }
@@ -2487,26 +2487,26 @@ fn start_subtitle_job(
             .cloned()
     };
     let Some(media) = media else {
-        toast.add_toast(adw::Toast::new("Open a video first"));
+        toast.add_toast(adw::Toast::new(tr("Open a video first")));
         return;
     };
     if media.kind != MediaKind::Video {
-        toast.add_toast(adw::Toast::new("Automatic subtitles need a video file"));
+        toast.add_toast(adw::Toast::new(tr("Automatic subtitles need a video file")));
         return;
     }
 
     let pack = subs::pack();
     if !subs::pack_ready(&pack) {
         if let Some(err) = subs::missing_unmanaged_error(&pack) {
-            toast.add_toast(adw::Toast::new(&err));
+            toast.add_toast(adw::Toast::new(&tr_message(&err)));
             return;
         }
         let dialog = adw::AlertDialog::builder()
-            .heading("Download the Parakeet v3 pack?")
-            .body("Subtitles run locally: nothing is uploaded. The app needs the Parakeet v3 model (about 740 MB), downloaded once and checked with SHA-256.")
+            .heading(tr("Download the Parakeet v3 pack?"))
+            .body(tr("Subtitles run locally: nothing is uploaded. The app needs the Parakeet v3 model (about 740 MB), downloaded once and checked with SHA-256."))
             .build();
-        dialog.add_response("cancel", "Cancel");
-        dialog.add_response("download", "Download");
+        dialog.add_response("cancel", tr("Cancel"));
+        dialog.add_response("download", tr("Download"));
         dialog.set_response_appearance("download", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("download"));
         dialog.set_close_response("cancel");
@@ -2546,12 +2546,12 @@ fn run_subtitle_pipeline(
     content.set_margin_bottom(18);
     content.set_margin_start(18);
     content.set_margin_end(18);
-    let label = gtk::Label::new(Some("Preparing…"));
+    let label = gtk::Label::new(Some(tr("Preparing…")));
     label.set_halign(gtk::Align::Start);
     label.set_wrap(true);
     let progress = gtk::ProgressBar::new();
     progress.set_show_text(true);
-    let cancel = gtk::Button::with_label("Cancel");
+    let cancel = gtk::Button::with_label(tr("Cancel"));
     content.append(&label);
     content.append(&progress);
     content.append(&cancel);
@@ -2628,18 +2628,18 @@ fn run_subtitle_pipeline(
                         return glib::ControlFlow::Break;
                     }
                     progress.set_fraction(fraction.clamp(0.0, 1.0));
-                    label.set_text(&status);
+                    label.set_text(&tr_message(&status));
                 }
                 Ok(SubtitleEvent::Done(path)) => {
                     let applied = subtitles_dialog::apply(&player, &media, &path);
-                    let message = applied.message("Subtitles generated", &media);
+                    let message = applied.message(tr("Subtitles generated"), &media);
                     toast.add_toast(adw::Toast::new(&message));
                     receiver_done.close();
                     return glib::ControlFlow::Break;
                 }
                 Ok(SubtitleEvent::Failed(err)) => {
                     eprintln!("Vitral: subtitle generation failed: {err}");
-                    toast.add_toast(adw::Toast::new(&format!("Subtitles failed: {err}")));
+                    toast.add_toast(adw::Toast::new(&tr_with("Subtitles failed: {}", tr_message(&err))));
                     receiver_done.close();
                     return glib::ControlFlow::Break;
                 }
@@ -2687,9 +2687,9 @@ fn toggle_fullscreen(
         "view-fullscreen-symbolic"
     });
     button.set_tooltip_text(Some(if enter {
-        "Exit fullscreen (F11)"
+        tr("Exit fullscreen (F11)")
     } else {
-        "Fullscreen (F11)"
+        tr("Fullscreen (F11)")
     }));
 }
 
@@ -2708,12 +2708,12 @@ fn auto_subtitle(
             .cloned()
     };
     let Some(media) = media else {
-        toast.add_toast(adw::Toast::new("Open a local video first"));
+        toast.add_toast(adw::Toast::new(tr("Open a local video first")));
         return;
     };
     let Some(key) = subtitles_dialog::api_key(&settings.borrow()) else {
         toast.add_toast(adw::Toast::new(
-            "Add your OpenSubtitles API key in Preferences → Subtitles",
+            tr("Add your OpenSubtitles API key in Preferences → Subtitles"),
         ));
         return;
     };
@@ -2725,7 +2725,7 @@ fn auto_subtitle(
     let path = PathBuf::from(&media.path);
     let destination = subs::subtitle_path(&path, &format!("{language}.opensubtitles"));
 
-    toast.add_toast(adw::Toast::new("Searching OpenSubtitles…"));
+    toast.add_toast(adw::Toast::new(tr("Searching OpenSubtitles…")));
     let (sender, receiver) = mpsc::channel::<Result<SubtitleResult, String>>();
     let query = Query::parse(&media.title);
     let media_path = path.clone();
@@ -2752,13 +2752,13 @@ fn auto_subtitle(
                 } else {
                     subtitle.release
                 };
-                let message = applied.message(&format!("Subtitle: {name}"), &path);
+                let message = applied.message(&tr_with("Subtitle: {}", name), &path);
                 toast.add_toast(adw::Toast::new(&message));
                 glib::ControlFlow::Break
             }
             Ok(Err(err)) => {
                 eprintln!("Vitral: automatic subtitle failed: {err}");
-                toast.add_toast(adw::Toast::new(&format!("Subtitles: {err}")));
+                toast.add_toast(adw::Toast::new(&tr_with("Subtitles: {}", tr_message(&err))));
                 glib::ControlFlow::Break
             }
             Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,

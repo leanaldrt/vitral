@@ -3,6 +3,7 @@
 // Preferences dialog: playback, video adjustments and subtitles.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::i18n::tr;
 use crate::mpv::Player;
 use crate::settings::{self, Settings};
 use gtk::prelude::*;
@@ -50,7 +51,7 @@ pub fn present_at(
     page: Page,
 ) {
     let dialog = adw::PreferencesDialog::new();
-    dialog.set_title("Preferences");
+    dialog.set_title(tr("Preferences"));
 
     let playback = playback_page(&player, &settings);
     let video = video_page(&player, &settings);
@@ -70,15 +71,35 @@ pub fn present_at(
 
 fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
-    page.set_title("Playback");
+    page.set_title(tr("Playback"));
     page.set_icon_name(Some("media-playback-start-symbolic"));
 
     let group = adw::PreferencesGroup::new();
-    group.set_title("Playback");
+    group.set_title(tr("Playback"));
+
+    let language = adw::ComboRow::new();
+    language.set_title(tr("Language"));
+    language.set_subtitle(tr("Applies the next time Vitral starts"));
+    // Each language under its own name, whatever the current one is.
+    let languages = [(None, tr("Same as Windows")), (Some("en"), "English"), (Some("es"), "Español")];
+    language.set_model(Some(&gtk::StringList::new(&languages.map(|(_, name)| name))));
+    let chosen = settings.borrow().language.clone();
+    language.set_selected(
+        languages.iter().position(|(code, _)| *code == chosen.as_deref()).unwrap_or(0) as u32,
+    );
+    {
+        let settings = settings.clone();
+        language.connect_selected_notify(move |row| {
+            let code = languages.get(row.selected() as usize).and_then(|(code, _)| *code);
+            settings.borrow_mut().language = code.map(Into::into);
+            settings::save(&settings.borrow());
+        });
+    }
+    group.add(&language);
 
     let hwdec = adw::SwitchRow::new();
-    hwdec.set_title("Hardware decoding");
-    hwdec.set_subtitle("Decode video on the graphics card when possible");
+    hwdec.set_title(tr("Hardware decoding"));
+    hwdec.set_subtitle(tr("Decode video on the graphics card when possible"));
     hwdec.set_active(settings.borrow().hwdec.unwrap_or(true));
     {
         let settings = settings.clone();
@@ -93,8 +114,8 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
     group.add(&hwdec);
 
     let session = adw::SwitchRow::new();
-    session.set_title("Restore the last session");
-    session.set_subtitle("Reopen the last playlist on startup");
+    session.set_title(tr("Restore the last session"));
+    session.set_subtitle(tr("Reopen the last playlist on startup"));
     session.set_active(settings.borrow().save_session.unwrap_or(true));
     {
         let settings = settings.clone();
@@ -106,8 +127,8 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
     group.add(&session);
 
     let resume = adw::SwitchRow::new();
-    resume.set_title("Continue where you left off");
-    resume.set_subtitle("Long videos and audio open at the last position");
+    resume.set_title(tr("Continue where you left off"));
+    resume.set_subtitle(tr("Long videos and audio open at the last position"));
     resume.set_active(settings.borrow().resume.unwrap_or(true));
     {
         let settings = settings.clone();
@@ -119,8 +140,8 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
     group.add(&resume);
 
     let auto_search = adw::SwitchRow::new();
-    auto_search.set_title("Search subtitles automatically");
-    auto_search.set_subtitle("Pre-fill the OpenSubtitles search for the current video");
+    auto_search.set_title(tr("Search subtitles automatically"));
+    auto_search.set_subtitle(tr("Pre-fill the OpenSubtitles search for the current video"));
     auto_search.set_active(settings.borrow().auto_search_subtitles.unwrap_or(true));
     {
         let settings = settings.clone();
@@ -137,13 +158,13 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
 
 fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
-    page.set_title("Video");
+    page.set_title(tr("Video"));
     page.set_icon_name(Some("video-display-symbolic"));
 
     let color = adw::PreferencesGroup::new();
-    color.set_title("Picture");
+    color.set_title(tr("Picture"));
 
-    let brightness = scale_row(&color, "Brightness", -100.0, 100.0, settings.borrow().video_brightness.unwrap_or(0.0));
+    let brightness = scale_row(&color, tr("Brightness"), -100.0, 100.0, settings.borrow().video_brightness.unwrap_or(0.0));
     {
         let settings = settings.clone();
         let player = player.clone();
@@ -153,7 +174,7 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
             let _ = player.set_property_string("brightness", &scale.value().to_string());
         });
     }
-    let contrast = scale_row(&color, "Contrast", -100.0, 100.0, settings.borrow().video_contrast.unwrap_or(0.0));
+    let contrast = scale_row(&color, tr("Contrast"), -100.0, 100.0, settings.borrow().video_contrast.unwrap_or(0.0));
     {
         let settings = settings.clone();
         let player = player.clone();
@@ -163,7 +184,7 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
             let _ = player.set_property_string("contrast", &scale.value().to_string());
         });
     }
-    let gamma = scale_row(&color, "Gamma", -100.0, 100.0, settings.borrow().video_gamma.unwrap_or(0.0));
+    let gamma = scale_row(&color, tr("Gamma"), -100.0, 100.0, settings.borrow().video_gamma.unwrap_or(0.0));
     {
         let settings = settings.clone();
         let player = player.clone();
@@ -173,7 +194,7 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
             let _ = player.set_property_string("gamma", &scale.value().to_string());
         });
     }
-    let saturation = scale_row(&color, "Saturation", -100.0, 100.0, settings.borrow().video_saturation.unwrap_or(0.0));
+    let saturation = scale_row(&color, tr("Saturation"), -100.0, 100.0, settings.borrow().video_saturation.unwrap_or(0.0));
     {
         let settings = settings.clone();
         let player = player.clone();
@@ -183,7 +204,7 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
             let _ = player.set_property_string("saturation", &scale.value().to_string());
         });
     }
-    let zoom = scale_row(&color, "Zoom", -1.0, 2.0, settings.borrow().video_zoom.unwrap_or(0.0));
+    let zoom = scale_row(&color, tr("Zoom"), -1.0, 2.0, settings.borrow().video_zoom.unwrap_or(0.0));
     zoom.set_digits(2);
     {
         let settings = settings.clone();
@@ -197,11 +218,11 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
     page.add(&color);
 
     let geometry = adw::PreferencesGroup::new();
-    geometry.set_title("Geometry");
+    geometry.set_title(tr("Geometry"));
 
     let aspect = adw::ComboRow::new();
-    aspect.set_title("Aspect ratio");
-    let aspects = gtk::StringList::new(&["Auto", "16:9", "4:3", "21:9", "1:1"]);
+    aspect.set_title(tr("Aspect ratio"));
+    let aspects = gtk::StringList::new(&[tr("Auto"), "16:9", "4:3", "21:9", "1:1"]);
     aspect.set_model(Some(&aspects));
     let aspect_values = ["auto", "16:9", "4:3", "21:9", "1:1"];
     let current_aspect = settings
@@ -231,7 +252,7 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
     geometry.add(&aspect);
 
     let rotation = adw::ComboRow::new();
-    rotation.set_title("Rotation");
+    rotation.set_title(tr("Rotation"));
     let rotations = gtk::StringList::new(&["0°", "90°", "180°", "270°"]);
     rotation.set_model(Some(&rotations));
     let current_rotation = settings.borrow().video_rotate.unwrap_or(0);
@@ -249,7 +270,7 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
     geometry.add(&rotation);
 
     let flip_h = adw::SwitchRow::new();
-    flip_h.set_title("Flip horizontally");
+    flip_h.set_title(tr("Flip horizontally"));
     flip_h.set_active(settings.borrow().flip_h.unwrap_or(false));
     {
         let settings = settings.clone();
@@ -263,7 +284,7 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
     geometry.add(&flip_h);
 
     let flip_v = adw::SwitchRow::new();
-    flip_v.set_title("Flip vertically");
+    flip_v.set_title(tr("Flip vertically"));
     flip_v.set_active(settings.borrow().flip_v.unwrap_or(false));
     {
         let settings = settings.clone();
@@ -297,14 +318,14 @@ fn subtitles_page(
     settings: &Rc<RefCell<Settings>>,
 ) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
-    page.set_title("Subtitles");
+    page.set_title(tr("Subtitles"));
     page.set_icon_name(Some("format-justify-left-symbolic"));
 
     let style = adw::PreferencesGroup::new();
-    style.set_title("Style");
+    style.set_title(tr("Style"));
 
     let font = adw::EntryRow::new();
-    font.set_title("Font");
+    font.set_title(tr("Font"));
     font.set_text(&settings.borrow().sub_font.clone().unwrap_or_else(|| "sans-serif".into()));
     {
         let settings = settings.clone();
@@ -320,7 +341,7 @@ fn subtitles_page(
 
     let scale = spin_row(
         &style,
-        "Scale",
+        tr("Scale"),
         0.5,
         3.0,
         0.05,
@@ -342,7 +363,7 @@ fn subtitles_page(
         .sub_color
         .clone()
         .unwrap_or_else(|| "#FFFFFF".into());
-    let text_color = color_row(&style, "Text color", &text_color_hex);
+    let text_color = color_row(&style, tr("Text color"), &text_color_hex);
     {
         let settings = settings.clone();
         let player = player.clone();
@@ -365,7 +386,7 @@ fn subtitles_page(
         .sub_background
         .clone()
         .unwrap_or_else(|| "#80000000".into());
-    let background = color_row(&style, "Background", &background_hex);
+    let background = color_row(&style, tr("Background"), &background_hex);
     {
         let settings = settings.clone();
         let player = player.clone();
@@ -385,7 +406,7 @@ fn subtitles_page(
 
     let border = spin_row(
         &style,
-        "Outline size",
+        tr("Outline size"),
         0.0,
         8.0,
         0.5,
@@ -404,7 +425,7 @@ fn subtitles_page(
 
     let margin = spin_row(
         &style,
-        "Bottom margin",
+        tr("Bottom margin"),
         0.0,
         150.0,
         1.0,
@@ -429,10 +450,10 @@ fn subtitles_page(
     online.set_title("OpenSubtitles");
 
     let language = adw::ComboRow::new();
-    language.set_title("Preferred language");
+    language.set_title(tr("Preferred language"));
     let names: Vec<String> = SUBTITLE_LANGUAGES
         .iter()
-        .map(|(code, name)| format!("{name} ({code})"))
+        .map(|(code, name)| format!("{} ({code})", tr(name)))
         .collect();
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let language_model = gtk::StringList::new(&name_refs);
@@ -462,7 +483,7 @@ fn subtitles_page(
     online.add(&language);
 
     let key = adw::PasswordEntryRow::new();
-    key.set_title("API key");
+    key.set_title(tr("API key"));
     key.set_text(&settings.borrow().opensubtitles_key.clone().unwrap_or_default());
     {
         let settings = settings.clone();
@@ -474,9 +495,9 @@ fn subtitles_page(
     online.add(&key);
 
     let help = adw::ActionRow::new();
-    help.set_title("Get an API key");
+    help.set_title(tr("Get an API key"));
     help.set_subtitle("opensubtitles.com → Consumers → API");
-    let link = gtk::Button::with_label("Open");
+    let link = gtk::Button::with_label(tr("Open"));
     link.add_css_class("flat");
     {
         let parent = parent.clone();

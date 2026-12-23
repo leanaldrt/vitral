@@ -3,6 +3,7 @@
 // OpenSubtitles search dialog: language filter, auto-search and download.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::i18n::{tr, tr_message, tr_with};
 use crate::media::{MediaItem, MediaKind, PlaylistState};
 use crate::mpv::Player;
 use crate::opensubtitles::{self, Client, Query, SubtitleResult};
@@ -42,7 +43,7 @@ pub fn present(
 
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new("OpenSubtitles", "Search subtitles for this item");
+    let title = adw::WindowTitle::new("OpenSubtitles", tr("Search subtitles for this item"));
     header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
@@ -55,7 +56,7 @@ pub fn present(
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let language = gtk::ComboBoxText::new();
     for (code, name) in opensubtitles::LANGUAGES {
-        language.append(Some(code), &format!("{name} ({code})"));
+        language.append(Some(code), &format!("{} ({code})", tr(name)));
     }
     let preferred = settings
         .borrow()
@@ -67,7 +68,7 @@ pub fn present(
 
     let query = gtk::Entry::new();
     query.set_hexpand(true);
-    query.set_placeholder_text(Some("Title or release name"));
+    query.set_placeholder_text(Some(tr("Title or release name")));
     let suggested = media
         .as_ref()
         .map(|media| Query::parse(&media.title))
@@ -75,13 +76,13 @@ pub fn present(
     query.set_text(&suggested.to_string());
     controls.append(&query);
 
-    let search = gtk::Button::with_label("Search");
+    let search = gtk::Button::with_label(tr("Search"));
     search.add_css_class("suggested-action");
     controls.append(&search);
     content.append(&controls);
 
     let key_row = adw::PasswordEntryRow::new();
-    key_row.set_title("API key (free at opensubtitles.com/consumers)");
+    key_row.set_title(tr("API key (free at opensubtitles.com/consumers)"));
     key_row.set_show_apply_button(true);
     let key_list = gtk::ListBox::new();
     key_list.set_selection_mode(gtk::SelectionMode::None);
@@ -130,16 +131,16 @@ pub fn present(
             let key = api_key(&settings.borrow());
             key_list.set_visible(key.is_none());
             let Some(key) = key else {
-                status.set_text("OpenSubtitles needs a free API key to search.");
+                status.set_text(tr("OpenSubtitles needs a free API key to search."));
                 return;
             };
             let text = query.text().to_string();
             if text.trim().is_empty() {
-                status.set_text("Type a title or release name.");
+                status.set_text(tr("Type a title or release name."));
                 return;
             }
             let language_code = language.active_id().unwrap_or_else(|| "es".into());
-            status.set_text("Searching…");
+            status.set_text(tr("Searching…"));
             spinner.set_visible(true);
             spinner.start();
             while let Some(child) = list.first_child() {
@@ -175,9 +176,9 @@ pub fn present(
                         spinner.stop();
                         spinner.set_visible(false);
                         if results.is_empty() {
-                            status.set_text("No subtitles found for that language.");
+                            status.set_text(tr("No subtitles found for that language."));
                         } else {
-                            status.set_text(&format!("{} results", results.len()));
+                            status.set_text(&tr_with("{} results", results.len()));
                         }
                         list.set_visible(!results.is_empty());
                         for result in results {
@@ -196,7 +197,7 @@ pub fn present(
                     Ok(SearchEvent::Failed(err)) => {
                         spinner.stop();
                         spinner.set_visible(false);
-                        status.set_text(&err);
+                        status.set_text(&tr_message(&err));
                         glib::ControlFlow::Break
                     }
                     Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
@@ -232,7 +233,7 @@ pub fn present(
     if settings.borrow().auto_search_subtitles.unwrap_or(true) && has_media {
         run_search();
     } else if !has_media {
-        status.set_text("Open a local video first.");
+        status.set_text(tr("Open a local video first."));
     }
 
     crate::ui::dismiss::register(&dialog);
@@ -270,9 +271,9 @@ impl Applied {
             Self::On => done.into(),
             Self::OtherFile => {
                 let name = media.file_name().unwrap_or_default().to_string_lossy();
-                format!("Subtitles saved for {name}")
+                tr_with("Subtitles saved for {}", name)
             }
-            Self::Failed => "Subtitles saved, but they could not be turned on".into(),
+            Self::Failed => tr("Subtitles saved, but they could not be turned on").into(),
         }
     }
 }
@@ -325,13 +326,15 @@ fn append_result(
     title.set_halign(gtk::Align::Start);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     labels.append(&title);
-    let subtitle = gtk::Label::new(Some(&format!(
-        "{}{} · {} downloads · {}",
-        if result.exact { "Matches this file · " } else { "" },
-        result.language,
-        result.downloads,
-        result.file_name
-    )));
+    let mut details = vec![
+        result.language.clone(),
+        tr_with("{} downloads", result.downloads),
+        result.file_name.clone(),
+    ];
+    if result.exact {
+        details.insert(0, tr("Matches this file").into());
+    }
+    let subtitle = gtk::Label::new(Some(&details.join(" · ")));
     subtitle.add_css_class("dim-label");
     subtitle.add_css_class("caption");
     subtitle.set_halign(gtk::Align::Start);
@@ -339,7 +342,7 @@ fn append_result(
     labels.append(&subtitle);
     row_box.append(&labels);
 
-    let download = gtk::Button::with_label("Download");
+    let download = gtk::Button::with_label(tr("Download"));
     download.add_css_class("flat");
     {
         let file_id = result.file_id;
@@ -352,11 +355,11 @@ fn append_result(
         let download_button = download.clone();
         download.connect_clicked(move |_| {
             let Some(key) = api_key(&settings.borrow()) else {
-                toast.add_toast(adw::Toast::new("Missing OpenSubtitles API key"));
+                toast.add_toast(adw::Toast::new(tr("Missing OpenSubtitles API key")));
                 return;
             };
             let Some(media) = &media else {
-                toast.add_toast(adw::Toast::new("Open a local video first"));
+                toast.add_toast(adw::Toast::new(tr("Open a local video first")));
                 return;
             };
             download_button.set_sensitive(false);
@@ -383,15 +386,15 @@ fn append_result(
                 match receiver.try_recv() {
                     Ok(DownloadEvent::Done(path)) => {
                         let applied = apply(&player, &media, &path);
-                        let message = applied.message("Subtitle downloaded", &media);
+                        let message = applied.message(tr("Subtitle downloaded"), &media);
                         toast.add_toast(adw::Toast::new(&message));
                         dialog.close();
                         glib::ControlFlow::Break
                     }
                     Ok(DownloadEvent::Failed(err)) => {
                         eprintln!("Vitral: OpenSubtitles download failed: {err}");
-                        toast.add_toast(adw::Toast::new(&format!("Download failed: {err}")));
-                        download_button.set_label("Download");
+                        toast.add_toast(adw::Toast::new(&tr_with("Download failed: {}", tr_message(&err))));
+                        download_button.set_label(tr("Download"));
                         download_button.set_sensitive(true);
                         glib::ControlFlow::Break
                     }

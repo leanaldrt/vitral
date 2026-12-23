@@ -2,6 +2,7 @@
 // folder with thousands of files opens as fast as a small one.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::i18n::{tr, tr_with};
 use crate::media::{MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::mpv::Player;
 use crate::ui::thumbs;
@@ -64,7 +65,7 @@ impl PlaylistPanel {
         list.set_single_click_activate(true);
         list.add_css_class("playlist");
 
-        let title = gtk::Label::new(Some("Playlist"));
+        let title = gtk::Label::new(Some(tr("Playlist")));
         title.add_css_class("heading");
         let count = gtk::Label::new(None);
         count.add_css_class("dim-label");
@@ -73,10 +74,10 @@ impl PlaylistPanel {
         count.set_halign(gtk::Align::Start);
         let clear = gtk::Button::from_icon_name("edit-clear-all-symbolic");
         clear.add_css_class("flat");
-        clear.set_tooltip_text(Some("Clear the playlist"));
+        clear.set_tooltip_text(Some(tr("Clear the playlist")));
         let close = gtk::Button::from_icon_name("window-close-symbolic");
         close.add_css_class("flat");
-        close.set_tooltip_text(Some("Close (Esc)"));
+        close.set_tooltip_text(Some(tr("Close (Esc)")));
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         for child in [title.upcast_ref::<gtk::Widget>(), count.upcast_ref()] {
             header.append(child);
@@ -85,12 +86,12 @@ impl PlaylistPanel {
         header.append(&close);
 
         let search = gtk::SearchEntry::new();
-        search.set_placeholder_text(Some("Search"));
+        search.set_placeholder_text(Some(tr("Search")));
         let scrolled = gtk::ScrolledWindow::new();
         scrolled.set_vexpand(true);
         scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         scrolled.set_child(Some(&list));
-        let nothing = gtk::Label::new(Some("Nothing to show"));
+        let nothing = gtk::Label::new(Some(tr("Nothing to show")));
         nothing.add_css_class("dim-label");
         let pages = gtk::Stack::new();
         pages.add_named(&nothing, Some("nothing"));
@@ -471,7 +472,7 @@ impl Row {
         labels.append(&detail);
 
         let remove = gtk::Button::from_icon_name("user-trash-symbolic");
-        remove.set_tooltip_text(Some("Remove from the playlist"));
+        remove.set_tooltip_text(Some(tr("Remove from the playlist")));
         remove.set_valign(gtk::Align::Center);
         remove.add_css_class("flat");
         remove.add_css_class("row-action");
@@ -532,7 +533,7 @@ impl Row {
         };
         let kind = self.item.borrow().as_ref().map_or("", |item| kind_label(item.kind));
         if self.playing.get() {
-            contents.detail.set_text(&format!("Now playing · {kind}"));
+            contents.detail.set_text(&tr_with("Now playing · {}", kind));
         } else {
             contents.detail.set_text(kind);
         }
@@ -550,10 +551,10 @@ fn kind_icon(kind: MediaKind) -> &'static str {
 
 fn kind_label(kind: MediaKind) -> &'static str {
     match kind {
-        MediaKind::Video => "Video",
-        MediaKind::Audio => "Audio",
-        MediaKind::Image => "Image",
-        MediaKind::Other => "Other",
+        MediaKind::Video => tr("Video"),
+        MediaKind::Audio => tr("Audio"),
+        MediaKind::Image => tr("Image"),
+        MediaKind::Other => tr("Other"),
     }
 }
 

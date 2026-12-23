@@ -12,6 +12,8 @@ pub fn run() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
 
+    crate::i18n::init(crate::settings::load().language.as_deref());
+
     app.connect_startup(|_| {
         // Pictures and video look best on a dark surround.
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);

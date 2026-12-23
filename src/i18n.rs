@@ -1,0 +1,384 @@
+// The texts of the interface in English, which are written in the code, and in
+// Spanish, which are looked up here.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static SPANISH: AtomicBool = AtomicBool::new(false);
+
+/// Picks the language: `choice` from the preferences ("en" or "es"), or the
+/// first preferred language of Windows. Call it before building the interface.
+pub fn init(choice: Option<&str>) {
+    let language = match choice {
+        Some(choice @ ("en" | "es")) => choice.to_string(),
+        _ => crate::platform::preferred_language().unwrap_or_default(),
+    };
+    SPANISH.store(is_spanish(&language), Ordering::Relaxed);
+}
+
+fn is_spanish(language: &str) -> bool {
+    language.split(['-', '_']).next().is_some_and(|main| main.eq_ignore_ascii_case("es"))
+}
+
+/// The text in the language of the interface.
+pub fn tr(text: &'static str) -> &'static str {
+    if SPANISH.load(Ordering::Relaxed) {
+        spanish(text).unwrap_or(text)
+    } else {
+        text
+    }
+}
+
+/// Like `tr`, with `value` in place of the `{}` of the text.
+pub fn tr_with(text: &'static str, value: impl std::fmt::Display) -> String {
+    tr(text).replacen("{}", &value.to_string(), 1)
+}
+
+/// A message made elsewhere, such as an error. One that ends in a detail is
+/// found by its beginning; an unknown one stays as it is.
+pub fn tr_message(text: &str) -> String {
+    if SPANISH.load(Ordering::Relaxed) {
+        spanish_message(text)
+    } else {
+        text.into()
+    }
+}
+
+fn spanish(text: &str) -> Option<&'static str> {
+    TEXTS.iter().find(|(english, _)| *english == text).map(|(_, spanish)| *spanish)
+}
+
+fn spanish_message(text: &str) -> String {
+    if let Some(text) = spanish(text) {
+        return text.into();
+    }
+    TEXTS
+        .iter()
+        .filter_map(|(english, spanish)| {
+            let detail = text.strip_prefix(english.strip_suffix("{}")?)?;
+            Some((english.len(), spanish.replacen("{}", detail, 1)))
+        })
+        .max_by_key(|(length, _)| *length)
+        .map_or_else(|| text.into(), |(_, text)| text)
+}
+
+const TEXTS: &[(&str, &str)] = &[
+    // Window and menus.
+    ("Video, audio and images", "Video, audio e imágenes"),
+    ("Video, audio and images in one playlist", "Video, audio e imágenes en una sola lista"),
+    ("Vitral contributors", "Colaboradores de Vitral"),
+    ("Open Files…", "Abrir archivos…"),
+    ("Open Folder…", "Abrir carpeta…"),
+    ("Open URL…", "Abrir URL…"),
+    ("Open media", "Abrir contenido"),
+    ("History", "Historial"),
+    ("Preferences", "Preferencias"),
+    ("Video Settings", "Ajustes de video"),
+    ("Subtitle Settings", "Ajustes de subtítulos"),
+    ("Keyboard Shortcuts", "Atajos de teclado"),
+    ("About Vitral", "Acerca de Vitral"),
+    ("Quit", "Salir"),
+    ("Main menu", "Menú principal"),
+    ("Playlist (Ctrl+P)", "Lista (Ctrl+P)"),
+    ("Types", "Tipos"),
+    ("Media types in the playlist", "Tipos de contenido en la lista"),
+    ("Show in the playlist", "Mostrar en la lista"),
+    ("Drop in something to play", "Arrastra algo para reproducir"),
+    (
+        "Video, audio and images from the same folder become one playlist.",
+        "Los videos, audios e imágenes de una misma carpeta forman una sola lista.",
+    ),
+    ("Open Files", "Abrir archivos"),
+    ("Open Folder", "Abrir carpeta"),
+    ("Open URL", "Abrir URL"),
+    (
+        "Video or audio from a network URL. yt-dlp handles supported sites.",
+        "Video o audio desde una dirección de red. yt-dlp se ocupa de los sitios compatibles.",
+    ),
+    ("Open", "Abrir"),
+    ("Cancel", "Cancelar"),
+    ("Media", "Contenido multimedia"),
+    // Kinds of media.
+    ("Video", "Video"),
+    ("Audio", "Audio"),
+    ("Image", "Imagen"),
+    ("Images", "Imágenes"),
+    ("Other", "Otro"),
+    // Playback bar.
+    ("Audio track", "Pista de audio"),
+    ("Subtitles", "Subtítulos"),
+    ("Chapters", "Capítulos"),
+    ("Chapter {}", "Capítulo {}"),
+    ("Previous", "Anterior"),
+    ("Play / Pause", "Reproducir / Pausar"),
+    ("Next", "Siguiente"),
+    ("Volume", "Volumen"),
+    ("Volume {}%", "Volumen {}%"),
+    ("Playback speed", "Velocidad de reproducción"),
+    ("Video adjustments", "Ajustes de imagen"),
+    ("Repeat: off / playlist / file", "Repetir: no / lista / archivo"),
+    ("Fullscreen (F11)", "Pantalla completa (F11)"),
+    ("Exit fullscreen (F11)", "Salir de pantalla completa (F11)"),
+    ("No audio", "Sin audio"),
+    ("No subtitles", "Sin subtítulos"),
+    ("Track", "Pista"),
+    ("Add Subtitle File…", "Agregar archivo de subtítulos…"),
+    ("Generate Subtitles (Parakeet v3)", "Generar subtítulos (Parakeet v3)"),
+    ("Search OpenSubtitles…", "Buscar en OpenSubtitles…"),
+    ("Download Best Match", "Descargar el más parecido"),
+    ("Add Subtitle", "Agregar subtítulos"),
+    // Picture.
+    ("Picture", "Imagen"),
+    ("Brightness", "Brillo"),
+    ("Contrast", "Contraste"),
+    ("Gamma", "Gamma"),
+    ("Saturation", "Saturación"),
+    ("Zoom", "Zoom"),
+    ("Rotate 90°", "Girar 90°"),
+    ("Rotate {}°", "Girar {}°"),
+    ("Flip horizontally", "Voltear horizontalmente"),
+    ("Flip vertically", "Voltear verticalmente"),
+    ("Auto aspect", "Proporción automática"),
+    ("Screenshot", "Captura de pantalla"),
+    ("Screenshot saved to Pictures/Vitral", "Captura guardada en Imágenes/Vitral"),
+    // Notices.
+    ("No playable media found", "No se encontró nada para reproducir"),
+    (
+        "No playable media found in this folder",
+        "No se encontró nada para reproducir en esta carpeta",
+    ),
+    ("Cannot play the file: {}", "No se puede reproducir el archivo: {}"),
+    ("loading failed", "falló la carga"),
+    ("unrecognized file format", "formato de archivo no reconocido"),
+    ("no audio or video data played", "no tiene audio ni video que reproducir"),
+    ("audio output initialization failed", "no se pudo iniciar la salida de audio"),
+    ("Continuing at {}", "Continúa en {}"),
+    ("Start Over", "Desde el principio"),
+    ("Unknown title", "Título desconocido"),
+    // Playlist and history.
+    ("Playlist", "Lista"),
+    ("Clear the playlist", "Vaciar la lista"),
+    ("Close (Esc)", "Cerrar (Esc)"),
+    ("Search", "Buscar"),
+    ("Nothing to show", "Nada para mostrar"),
+    ("Remove from the playlist", "Quitar de la lista"),
+    ("Now playing · {}", "Reproduciendo · {}"),
+    ("Recently played", "Reproducido recientemente"),
+    ("Clear", "Borrar"),
+    ("Clear the history", "Borrar el historial"),
+    ("Nothing played yet", "Todavía no se reprodujo nada"),
+    ("Remove from history", "Quitar del historial"),
+    // Preferences.
+    ("Playback", "Reproducción"),
+    ("Language", "Idioma"),
+    ("Applies the next time Vitral starts", "Se aplica la próxima vez que se abra Vitral"),
+    ("Same as Windows", "El de Windows"),
+    ("Hardware decoding", "Decodificación por hardware"),
+    (
+        "Decode video on the graphics card when possible",
+        "Decodifica el video en la tarjeta gráfica cuando es posible",
+    ),
+    ("Restore the last session", "Restaurar la última sesión"),
+    ("Reopen the last playlist on startup", "Vuelve a abrir la última lista al iniciar"),
+    ("Continue where you left off", "Continuar desde el último punto"),
+    (
+        "Long videos and audio open at the last position",
+        "Los videos y audios largos se abren en la última posición",
+    ),
+    ("Search subtitles automatically", "Buscar subtítulos automáticamente"),
+    (
+        "Pre-fill the OpenSubtitles search for the current video",
+        "Completa la búsqueda de OpenSubtitles con el video actual",
+    ),
+    ("Geometry", "Geometría"),
+    ("Aspect ratio", "Relación de aspecto"),
+    ("Auto", "Automática"),
+    ("Rotation", "Rotación"),
+    ("Style", "Estilo"),
+    ("Font", "Fuente"),
+    ("Scale", "Escala"),
+    ("Text color", "Color del texto"),
+    ("Background", "Fondo"),
+    ("Outline size", "Tamaño del contorno"),
+    ("Bottom margin", "Margen inferior"),
+    ("Preferred language", "Idioma preferido"),
+    ("API key", "Clave de API"),
+    ("Get an API key", "Obtener una clave de API"),
+    // Languages of the subtitles.
+    ("Spanish", "Español"),
+    ("English", "Inglés"),
+    ("Portuguese (Brazil)", "Portugués (Brasil)"),
+    ("Portuguese", "Portugués"),
+    ("French", "Francés"),
+    ("German", "Alemán"),
+    ("Italian", "Italiano"),
+    ("Russian", "Ruso"),
+    ("Japanese", "Japonés"),
+    ("Chinese (Simplified)", "Chino (simplificado)"),
+    ("Arabic", "Árabe"),
+    ("Dutch", "Neerlandés"),
+    ("Polish", "Polaco"),
+    ("Turkish", "Turco"),
+    // OpenSubtitles.
+    ("Search subtitles for this item", "Buscar subtítulos para este video"),
+    ("Title or release name", "Título o nombre de la versión"),
+    (
+        "API key (free at opensubtitles.com/consumers)",
+        "Clave de API (gratis en opensubtitles.com/consumers)",
+    ),
+    (
+        "OpenSubtitles needs a free API key to search.",
+        "OpenSubtitles necesita una clave de API gratuita para buscar.",
+    ),
+    ("Type a title or release name.", "Escribe un título o nombre de versión."),
+    ("Searching…", "Buscando…"),
+    ("No subtitles found for that language.", "No se encontraron subtítulos en ese idioma."),
+    ("no subtitles found for that language", "no se encontraron subtítulos en ese idioma"),
+    ("{} results", "{} resultados"),
+    ("{} downloads", "{} descargas"),
+    ("Matches this file", "Coincide con este archivo"),
+    ("Download", "Descargar"),
+    ("Download failed: {}", "Falló la descarga: {}"),
+    ("Missing OpenSubtitles API key", "Falta la clave de API de OpenSubtitles"),
+    ("missing API key", "falta la clave de API"),
+    ("Open a video first", "Abre un video primero"),
+    ("Open a local video first", "Abre un video de esta PC primero"),
+    ("Open a local video first.", "Abre un video de esta PC primero."),
+    (
+        "Add your OpenSubtitles API key in Preferences → Subtitles",
+        "Agrega tu clave de API de OpenSubtitles en Preferencias → Subtítulos",
+    ),
+    ("Searching OpenSubtitles…", "Buscando en OpenSubtitles…"),
+    ("Subtitle downloaded", "Subtítulos descargados"),
+    ("Subtitle: {}", "Subtítulos: {}"),
+    ("Subtitles: {}", "Subtítulos: {}"),
+    ("Subtitles saved for {}", "Subtítulos guardados para {}"),
+    (
+        "Subtitles saved, but they could not be turned on",
+        "Los subtítulos se guardaron, pero no se pudieron activar",
+    ),
+    (
+        "OpenSubtitles rejected the API key",
+        "OpenSubtitles rechazó la clave de API",
+    ),
+    (
+        "OpenSubtitles rejected the API key: {}",
+        "OpenSubtitles rechazó la clave de API: {}",
+    ),
+    (
+        "OpenSubtitles: too many requests, try again in a moment",
+        "OpenSubtitles: demasiadas solicitudes, intenta de nuevo en un momento",
+    ),
+    ("cannot reach OpenSubtitles: {}", "no se puede conectar con OpenSubtitles: {}"),
+    ("cannot run curl: {}", "no se puede ejecutar curl: {}"),
+    // Automatic subtitles.
+    (
+        "Automatic subtitles need a video file",
+        "Los subtítulos automáticos necesitan un archivo de video",
+    ),
+    ("Download the Parakeet v3 pack?", "¿Descargar el modelo Parakeet v3?"),
+    (
+        "Subtitles run locally: nothing is uploaded. The app needs the Parakeet v3 model (about 740 MB), downloaded once and checked with SHA-256.",
+        "Los subtítulos se generan en esta PC: no se sube nada. La app necesita el modelo Parakeet v3 (unos 740 MB), que se descarga una sola vez y se verifica con SHA-256.",
+    ),
+    ("Preparing…", "Preparando…"),
+    (
+        "Downloading the Parakeet v3 model (about 740 MB)",
+        "Descargando el modelo Parakeet v3 (unos 740 MB)",
+    ),
+    ("Downloading", "Descargando"),
+    ("Checking the model", "Verificando el modelo"),
+    ("Parakeet model ready", "Modelo Parakeet listo"),
+    ("Extracting audio", "Extrayendo el audio"),
+    ("Transcribing with Parakeet v3", "Transcribiendo con Parakeet v3"),
+    ("Subtitles generated", "Subtítulos generados"),
+    ("Subtitles failed: {}", "Fallaron los subtítulos: {}"),
+    ("cancelled", "cancelado"),
+    ("download failed: {}", "falló la descarga: {}"),
+    ("no words recognized{}", "no se reconoció ninguna palabra{}"),
+    ("cannot extract audio: {}", "no se puede extraer el audio: {}"),
+    ("cannot load the Parakeet model: {}", "no se puede cargar el modelo Parakeet: {}"),
+    ("transcription failed: {}", "falló la transcripción: {}"),
+    // Shortcuts.
+    ("General", "General"),
+    ("Images only", "Solo en imágenes"),
+    ("Back / forward 5 seconds", "Retroceder / avanzar 5 segundos"),
+    ("Slower / faster", "Más lento / más rápido"),
+    ("Normal speed", "Velocidad normal"),
+    ("Previous / next chapter", "Capítulo anterior / siguiente"),
+    ("Volume up / down", "Subir / bajar el volumen"),
+    ("Mouse wheel", "Rueda del mouse"),
+    ("Fullscreen", "Pantalla completa"),
+    ("Double click", "Doble clic"),
+    ("Close a panel or leave fullscreen", "Cerrar un panel o salir de pantalla completa"),
+    ("Audio tracks", "Pistas de audio"),
+    ("Subtitle tracks", "Pistas de subtítulos"),
+    ("Subtitles earlier / later", "Adelantar / atrasar los subtítulos"),
+    ("Generate subtitles", "Generar subtítulos"),
+    ("Search OpenSubtitles", "Buscar en OpenSubtitles"),
+    ("Download the best match", "Descargar el más parecido"),
+    ("Previous / next image", "Imagen anterior / siguiente"),
+    ("Zoom in / out", "Acercar / alejar"),
+    ("Original size", "Tamaño original"),
+    ("Move the image", "Mover la imagen"),
+    ("Space", "Espacio"),
+    ("Backspace", "Retroceso"),
+    ("Page Up", "Re Pág"),
+    ("Page Down", "Av Pág"),
+    ("Arrows", "Flechas"),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regions_of_spanish_count_and_other_languages_do_not() {
+        for language in ["es", "es-US", "es_AR", "ES-mx"] {
+            assert!(is_spanish(language), "{language}");
+        }
+        for language in ["", "en-US", "est", "pt-BR"] {
+            assert!(!is_spanish(language), "{language}");
+        }
+    }
+
+    #[test]
+    fn errors_keep_their_detail() {
+        assert_eq!(spanish_message("cannot run curl: 5"), "no se puede ejecutar curl: 5");
+        assert_eq!(spanish_message("cancelled"), "cancelado");
+        assert_eq!(spanish_message("something else: 5"), "something else: 5");
+        assert_eq!(spanish_message("OpenSubtitles rejected the API key"), "OpenSubtitles rechazó la clave de API");
+    }
+
+    #[test]
+    fn every_text_has_one_translation_with_the_same_gaps() {
+        for (index, (english, spanish)) in TEXTS.iter().enumerate() {
+            assert!(!spanish.is_empty(), "{english}");
+            assert_eq!(english.matches("{}").count(), spanish.matches("{}").count(), "{english}");
+            let again = TEXTS[..index].iter().any(|(earlier, _)| earlier == english);
+            assert!(!again, "twice: {english}");
+        }
+    }
+
+    /// Reads the interface code: a new text without a translation fails here.
+    #[test]
+    fn every_text_of_the_interface_is_translated() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui");
+        let mut found = 0;
+        for file in std::fs::read_dir(folder).unwrap() {
+            let code = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            for call in ["tr(", "tr_with("] {
+                for (start, _) in code.match_indices(call) {
+                    let rest = code[start + call.len()..].trim_start();
+                    let Some(text) = rest.strip_prefix('"').and_then(|rest| rest.split('"').next())
+                    else {
+                        continue;
+                    };
+                    assert!(spanish(text).is_some(), "not translated: {text}");
+                    found += 1;
+                }
+            }
+        }
+        assert!(found > 100, "only {found} texts found");
+    }
+}

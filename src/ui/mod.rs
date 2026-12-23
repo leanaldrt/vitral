@@ -5,6 +5,7 @@ pub mod player_area;
 pub mod history_dialog;
 pub mod now_playing;
 pub mod preferences;
+pub mod shortcuts_dialog;
 pub mod subtitles_dialog;
 pub mod thumbs;
 pub mod playlist_panel;

@@ -295,3 +295,11 @@ window.gpu-window tooltip {
   padding: 0 8px;
   font-feature-settings: "tnum";
 }
+
+.key-cap {
+  padding: 3px 9px;
+  border-radius: 7px;
+  background-color: alpha(white, 0.10);
+  border-bottom: 2px solid alpha(white, 0.16);
+  font-size: 0.85rem;
+}

@@ -193,6 +193,47 @@ pub fn round_corners(widget: &impl gtk::glib::object::IsA<gtk::Native>) {
     }
 }
 
+/// The first language in the list of the Windows settings, such as "es-AR". The
+/// language of Windows itself can be another one.
+pub fn preferred_language() -> Option<String> {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegGetValueW(
+            key: *mut c_void,
+            path: *const u16,
+            name: *const u16,
+            flags: u32,
+            kind: *mut u32,
+            data: *mut c_void,
+            size: *mut u32,
+        ) -> i32;
+    }
+    const HKEY_CURRENT_USER: *mut c_void = 0x8000_0001_u32 as i32 as isize as *mut c_void;
+    const RRF_RT_REG_MULTI_SZ: u32 = 0x20;
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let path = wide(r"Control Panel\International\User Profile");
+    let name = wide("Languages");
+    let mut list = [0_u16; 256];
+    let mut size = size_of_val(&list) as u32;
+    // SAFETY: valid pointers, and `size` is the size of the buffer.
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            path.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_MULTI_SZ,
+            std::ptr::null_mut(),
+            list.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    let listed = (result == 0)
+        .then(|| list.split(|unit| *unit == 0).next().map(String::from_utf16_lossy))
+        .flatten()
+        .filter(|language| !language.is_empty());
+    listed.or_else(|| glib::language_names().first().map(ToString::to_string))
+}
+
 /// What playback needs Windows to keep on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Awake {

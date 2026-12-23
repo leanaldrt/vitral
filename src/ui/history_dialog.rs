@@ -2,6 +2,7 @@ use libadwaita as adw;
 // History dialog: recent playback, grouped by day.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::i18n::tr;
 use crate::history::{self, HistoryEntry};
 use crate::media::PlaylistState;
 use crate::mpv::Player;
@@ -21,11 +22,11 @@ pub fn present(
         .build();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new("History", "Recently played");
+    let title = adw::WindowTitle::new(tr("History"), tr("Recently played"));
     header.set_title_widget(Some(&title));
 
-    let clear = gtk::Button::with_label("Clear");
-    clear.set_tooltip_text(Some("Clear the history"));
+    let clear = gtk::Button::with_label(tr("Clear"));
+    clear.set_tooltip_text(Some(tr("Clear the history")));
     header.pack_end(&clear);
     toolbar.add_top_bar(&header);
 
@@ -94,7 +95,7 @@ fn fill(
     paths.borrow_mut().clear();
     let entries = history::list();
     if entries.is_empty() {
-        let empty = gtk::Label::new(Some("Nothing played yet"));
+        let empty = gtk::Label::new(Some(tr("Nothing played yet")));
         empty.add_css_class("dim-label");
         empty.set_margin_top(24);
         empty.set_margin_bottom(24);
@@ -145,7 +146,7 @@ fn fill(
         row_box.append(&labels);
         let remove = gtk::Button::from_icon_name("user-trash-symbolic");
         remove.add_css_class("flat");
-        remove.set_tooltip_text(Some("Remove from history"));
+        remove.set_tooltip_text(Some(tr("Remove from history")));
         {
             let entry: HistoryEntry = entry.clone();
             let list = list.clone();
