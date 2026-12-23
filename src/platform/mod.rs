@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 pub mod gl;
+pub mod media_controls;
 
 use crate::media::MediaKind;
-use std::ffi::{c_char, c_int, OsStr};
+use std::ffi::{c_char, c_int, c_void, OsStr};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -83,7 +84,6 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 /// diagnostics are still printed there. Attaching replaces the standard
 /// handles, so output already sent to a file or a pipe is put back.
 pub fn attach_parent_console() {
-    use std::ffi::c_void;
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn AttachConsole(process_id: u32) -> i32;
@@ -147,13 +147,26 @@ pub fn gpu_composition() -> bool {
     std::env::var("GDK_DEBUG").is_ok_and(|value| value.contains("dcomp"))
 }
 
+/// The window that Windows knows `widget` by, once it is realized.
+pub fn window_handle(widget: &impl gtk::glib::object::IsA<gtk::Native>) -> Option<*mut c_void> {
+    use glib::translate::ToGlibPtr;
+    use gtk::prelude::NativeExt;
+    unsafe extern "C" {
+        // Exported by GTK itself, which is already linked.
+        fn gdk_win32_surface_get_handle(surface: *mut c_void) -> *mut c_void;
+    }
+    let surface = widget.surface()?;
+    let surface: *mut gdk::ffi::GdkSurface = surface.to_glib_none().0;
+    // SAFETY: the surface is alive for the call, and on Windows every
+    // GdkSurface is a win32 surface with a window handle.
+    let window = unsafe { gdk_win32_surface_get_handle(surface.cast()) };
+    (!window.is_null()).then_some(window)
+}
+
 /// Asks Windows 11 to round the corners of `widget`'s own window, in place of
 /// the corners GTK can only draw on a transparent surface. Earlier versions of
 /// Windows ignore it and keep square corners.
 pub fn round_corners(widget: &impl gtk::glib::object::IsA<gtk::Native>) {
-    use glib::translate::ToGlibPtr;
-    use gtk::prelude::NativeExt;
-    use std::ffi::c_void;
     #[link(name = "dwmapi")]
     unsafe extern "system" {
         fn DwmSetWindowAttribute(
@@ -163,21 +176,14 @@ pub fn round_corners(widget: &impl gtk::glib::object::IsA<gtk::Native>) {
             size: u32,
         ) -> i32;
     }
-    unsafe extern "C" {
-        // Exported by GTK itself, which is already linked.
-        fn gdk_win32_surface_get_handle(surface: *mut c_void) -> *mut c_void;
-    }
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
     static DWMWCP_ROUND: u32 = 2;
 
-    let Some(surface) = widget.surface() else {
+    let Some(window) = window_handle(widget) else {
         return;
     };
-    let surface: *mut gdk::ffi::GdkSurface = surface.to_glib_none().0;
-    // SAFETY: the surface is alive for the call, and on Windows every
-    // GdkSurface is a win32 surface with a window handle.
+    // SAFETY: a plain call with a live window and a value of the given size.
     unsafe {
-        let window = gdk_win32_surface_get_handle(surface.cast());
         DwmSetWindowAttribute(
             window,
             DWMWA_WINDOW_CORNER_PREFERENCE,

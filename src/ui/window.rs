@@ -13,6 +13,8 @@ use crate::session;
 use crate::settings::{self, Settings};
 use crate::subs;
 use crate::ui::autohide::AutoHide;
+use crate::platform::media_controls::Button;
+use crate::ui::now_playing::NowPlaying;
 use crate::ui::player_area::VideoArea;
 use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::preview::Preview;
@@ -308,6 +310,24 @@ impl PlayerWindow {
     pub fn open_paths(&self, paths: &[String]) {
         self.stack.set_visible_child_name("video");
         open_paths(&self.player, &self.playlist, &self.toast, paths);
+    }
+
+    /// Shows what plays in the media panel of Windows and follows its buttons.
+    fn connect_media_buttons(&self) -> Rc<NowPlaying> {
+        let (sender, mut pressed) = tokio::sync::mpsc::unbounded_channel();
+        let player = self.player.clone();
+        let playlist = self.playlist.clone();
+        glib::spawn_future_local(async move {
+            while let Some(button) = pressed.recv().await {
+                match button {
+                    Button::Play => drop(player.set_flag("pause", false)),
+                    Button::Pause | Button::Stop => drop(player.set_flag("pause", true)),
+                    Button::Next => play_step(&player, &playlist, 1),
+                    Button::Previous => play_step(&player, &playlist, -1),
+                }
+            }
+        });
+        NowPlaying::new(self.window.clone(), sender)
     }
 
     /// The wheel changes the volume, or the zoom of an image, and a double
@@ -850,6 +870,7 @@ impl PlayerWindow {
         let failed = Rc::new(Cell::new(false));
         let file_failed = failed.clone();
         let awake = Cell::new(Awake::No);
+        let now_playing = self.connect_media_buttons();
         let refresh = Rc::new(move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
             let length = player.get_f64("duration").unwrap_or(0.0);
@@ -971,6 +992,7 @@ impl PlayerWindow {
             if awake.replace(wanted) != wanted {
                 crate::platform::keep_awake(wanted);
             }
+            now_playing.update(&player, &playlist.borrow(), playing);
             if playlist.borrow().items.is_empty() {
                 stack.set_visible_child_name("empty");
                 return;
@@ -1246,16 +1268,7 @@ fn update_audio_page(audio: &AudioPage, player: &Player, state: &PlaylistState) 
             });
         }
     }
-    let metadata = player.get_string("metadata").unwrap_or_default();
-    let value: serde_json::Value =
-        serde_json::from_str(&metadata).unwrap_or(serde_json::Value::Null);
-    let field = |key: &str| {
-        value
-            .get(key)
-            .and_then(|entry| entry.as_str())
-            .unwrap_or("")
-            .to_string()
-    };
+    let field = |key: &str| tag(player, key);
     let title = field("title");
     let title = if title.is_empty() {
         player
@@ -1267,6 +1280,13 @@ fn update_audio_page(audio: &AudioPage, player: &Player, state: &PlaylistState) 
     audio.title.set_text(&title);
     audio.artist.set_text(&field("artist"));
     audio.album.set_text(&field("album"));
+}
+
+/// A tag of the file that plays, or an empty text.
+pub(crate) fn tag(player: &Player, name: &str) -> String {
+    let metadata = player.get_string("metadata").unwrap_or_default();
+    let value: serde_json::Value = serde_json::from_str(&metadata).unwrap_or_default();
+    value[name].as_str().unwrap_or_default().to_string()
 }
 
 fn build_controls(
