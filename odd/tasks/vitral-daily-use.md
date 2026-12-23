@@ -26,3 +26,4 @@ Assumptions: files under 5 minutes always start at the beginning; the last 5% co
 
 - L1 (2026-12-22), user, verbatim: "Arrancá con el bloque 1". The block is the first section of the proposal quoted in S1-S6.
 - L2: libmpv 0.42 can drive the Windows media controls by itself, but the MSYS2 build has `media-controls=no`, so S5 talks to Windows directly.
+- L3 (2026-12-23), user, verbatim: "Arreglá las tres". Review of 3598487 approved with notes; three fixed in `src/positions.rs` (failed read, late save, reopening the same file), RED with 4 failing tests, GREEN with 113.

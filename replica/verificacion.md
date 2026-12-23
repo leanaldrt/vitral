@@ -246,7 +246,7 @@ con FFmpeg y los verifica con `vitral --check-media`.
 
 ## Uso diario (2026-12-22)
 
-- Paridad: 83,3 / 100. Tests en Windows: 109 verdes. Lo siguiente se probó en la app empaquetada:
+- Paridad: 83,3 / 100. Tests en Windows: 113 verdes. Lo siguiente se probó en la app empaquetada:
   - Retoma en el minuto guardado, con aviso y "Desde el principio".
   - Panel multimedia de Windows: título, miniatura y estado; pausa, reproducir, siguiente y anterior llegan a la app.
   - Rueda (volumen), doble clic (pantalla completa), velocidad, capítulos y lista de atajos con F1.

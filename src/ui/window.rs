@@ -74,8 +74,8 @@ impl PlayerWindow {
         {
             let settings = settings.clone();
             player.resume_with(move |path| {
-                let wanted = settings.borrow().resume.unwrap_or(true);
-                wanted.then(|| positions::start_of(path)).flatten()
+                let left_at = positions::opened(path);
+                left_at.filter(|_| settings.borrow().resume.unwrap_or(true))
             });
         }
         let _ = std::fs::create_dir_all(crate::platform::pictures_dir());

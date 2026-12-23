@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Shorter files, songs above all, always start at the beginning.
@@ -28,12 +28,30 @@ pub struct Entry {
 }
 
 type Entries = HashMap<String, Entry>;
+/// The new entry of each path, or `None` for one to remove.
+type Changes = HashMap<String, Option<Entry>>;
+
+/// What the file on disk does not say yet.
+#[derive(Default)]
+struct Pending {
+    changes: Mutex<Changes>,
+    /// Held while a save reads and writes the file.
+    writing: Mutex<()>,
+}
+
+/// A thread that panicked leaves nothing half done here.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 struct Positions {
     file: PathBuf,
     entries: Entries,
-    /// Paths that differ from what the file on disk says.
+    /// Paths that changed since they were last handed over to `pending`.
     changed: HashSet<String>,
+    /// Shared by all the saves, so each one writes the newest state, whatever
+    /// the order in which they run.
+    pending: Arc<Pending>,
     /// The file noted last, once it went past `MIN_POSITION`.
     playing: Option<String>,
     saved: Instant,
@@ -42,9 +60,10 @@ struct Positions {
 impl Positions {
     fn open(file: PathBuf) -> Self {
         Self {
-            entries: read(&file),
+            entries: read(&file).unwrap_or_default(),
             file,
             changed: HashSet::new(),
+            pending: Arc::default(),
             playing: None,
             saved: Instant::now(),
         }
@@ -52,6 +71,13 @@ impl Positions {
 
     fn start_of(&self, path: &str) -> Option<f64> {
         self.entries.get(path).map(|entry| entry.position)
+    }
+
+    /// Like `start_of`, when a file opens. Even the one that played last starts
+    /// over: the beginning that it reports now is not a choice of the user.
+    fn opened(&mut self, path: &str) -> Option<f64> {
+        self.playing = None;
+        self.start_of(path)
     }
 
     fn note(&mut self, path: &str, position: f64, duration: f64, time: i64) {
@@ -87,41 +113,64 @@ impl Positions {
         }
     }
 
-    /// What to write, if anything: the changes over what is on disk, because
+    /// Saves the changes, if there are any, over what is on disk, because
     /// another Vitral window may have written there in the meantime.
     fn take_changes(&mut self) -> Option<impl FnOnce() + Send + 'static> {
         self.saved = Instant::now();
-        if self.changed.is_empty() {
+        let mut changes = lock(&self.pending.changes);
+        for path in self.changed.drain() {
+            let entry = self.entries.get(&path).cloned();
+            changes.insert(path, entry);
+        }
+        if changes.is_empty() {
             return None;
         }
-        let changes: Vec<(String, Option<Entry>)> = self
-            .changed
-            .drain()
-            .map(|path| {
-                let entry = self.entries.get(&path).cloned();
-                (path, entry)
-            })
-            .collect();
+        drop(changes);
         let file = self.file.clone();
-        Some(move || write(&file, changes))
+        let pending = self.pending.clone();
+        Some(move || write(&file, &pending))
     }
 }
 
-fn read(file: &Path) -> Entries {
-    std::fs::read_to_string(file)
-        .ok()
-        .and_then(|contents| serde_json::from_str(&contents).ok())
-        .unwrap_or_default()
+/// A missing file has no entries. Any other failure is reported, so that nobody
+/// takes the file for an empty one and writes over it.
+fn read(file: &Path) -> std::io::Result<Entries> {
+    match std::fs::read_to_string(file) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Entries::new()),
+        contents => serde_json::from_str(&contents?)
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+    }
 }
 
-fn write(file: &Path, changes: Vec<(String, Option<Entry>)>) {
-    static WRITING: Mutex<()> = Mutex::new(());
-    let _guard = WRITING.lock().unwrap_or_else(|err| err.into_inner());
-    let mut entries = read(file);
+fn write(file: &Path, pending: &Pending) {
+    let _guard = lock(&pending.writing);
+    let changes = std::mem::take(&mut *lock(&pending.changes));
+    if changes.is_empty() {
+        return;
+    }
+    if let Err(err) = merge(file, &changes) {
+        eprintln!("Vitral: cannot save the playback positions: {err}");
+        // For the next save, unless something newer came in the meantime.
+        let mut newer = lock(&pending.changes);
+        for (path, entry) in changes {
+            newer.entry(path).or_insert(entry);
+        }
+    }
+}
+
+fn merge(file: &Path, changes: &Changes) -> std::io::Result<()> {
+    let mut entries = match read(file) {
+        // Damaged for good, so it would stop every save. Kept, not replaced.
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidData => {
+            std::fs::rename(file, file.with_extension("damaged.json"))?;
+            Entries::new()
+        }
+        entries => entries?,
+    };
     for (path, entry) in changes {
         match entry {
-            Some(entry) => entries.insert(path, entry),
-            None => entries.remove(&path),
+            Some(entry) => entries.insert(path.clone(), entry.clone()),
+            None => entries.remove(path),
         };
     }
     if entries.len() > LIMIT {
@@ -130,9 +179,7 @@ fn write(file: &Path, changes: Vec<(String, Option<Entry>)>) {
         newest.truncate(LIMIT);
         entries = newest.into_iter().collect();
     }
-    if let Err(err) = replace(file, &entries) {
-        eprintln!("Vitral: cannot save the playback positions: {err}");
-    }
+    replace(file, &entries)
 }
 
 /// Writes a whole new file first, so a crash never leaves half of one.
@@ -150,9 +197,10 @@ thread_local! {
         RefCell::new(Positions::open(crate::platform::config_dir().join("positions.json")));
 }
 
-/// Where `path` was left, if it should continue from there.
-pub fn start_of(path: &str) -> Option<f64> {
-    POSITIONS.with_borrow(|positions| positions.start_of(path))
+/// Call it whenever a file opens. Tells where it was left, if it should
+/// continue from there.
+pub fn opened(path: &str) -> Option<f64> {
+    POSITIONS.with_borrow_mut(|positions| positions.opened(path))
 }
 
 /// Records where `path` is. The file on disk follows every few seconds, from
@@ -177,7 +225,7 @@ pub fn forget(path: &str) {
 pub fn clear() {
     POSITIONS.with_borrow_mut(|positions| {
         // Also those that another window wrote.
-        let known = read(&positions.file).into_keys();
+        let known = read(&positions.file).unwrap_or_default().into_keys();
         let paths: Vec<String> = known.chain(positions.entries.keys().cloned()).collect();
         positions.entries.clear();
         positions.changed.extend(paths);
@@ -221,7 +269,7 @@ mod tests {
         again.note("a.mkv", 2.0, EPISODE, 4);
         assert_eq!(again.start_of("a.mkv"), None);
         again.take_changes().unwrap()();
-        assert!(read(&again.file).is_empty());
+        assert!(read(&again.file).unwrap().is_empty());
         let _ = std::fs::remove_file(&again.file);
     }
 
@@ -244,9 +292,58 @@ mod tests {
         first.take_changes().unwrap()();
         second.take_changes().unwrap()();
         assert!(second.take_changes().is_none());
-        let saved = read(&first.file);
+        let saved = read(&first.file).unwrap();
         assert_eq!(saved["a.mkv"].position, 600.0);
         assert_eq!(saved["b.mkv"].position, 700.0);
         let _ = std::fs::remove_file(&first.file);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_replaced() {
+        let mut positions = empty("unreadable");
+        // Reading a folder fails with something else than "not found".
+        std::fs::create_dir(&positions.file).unwrap();
+        assert!(read(&positions.file).is_err());
+        positions.note("a.mkv", 600.0, EPISODE, 1);
+        positions.take_changes().unwrap()();
+        // The change waits for the next save instead of being lost.
+        std::fs::remove_dir(&positions.file).unwrap();
+        positions.take_changes().unwrap()();
+        assert_eq!(read(&positions.file).unwrap()["a.mkv"].position, 600.0);
+        let _ = std::fs::remove_file(&positions.file);
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_aside() {
+        let mut positions = empty("damaged");
+        let aside = positions.file.with_extension("damaged.json");
+        std::fs::write(&positions.file, "{\"a.mkv\":").unwrap();
+        positions.note("b.mkv", 600.0, EPISODE, 1);
+        positions.take_changes().unwrap()();
+        assert_eq!(read(&positions.file).unwrap().len(), 1);
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), "{\"a.mkv\":");
+        let _ = std::fs::remove_file(&positions.file);
+        let _ = std::fs::remove_file(&aside);
+    }
+
+    #[test]
+    fn a_late_save_does_not_bring_back_a_forgotten_position() {
+        let mut positions = empty("late");
+        positions.note("a.mkv", 600.0, EPISODE, 1);
+        let late = positions.take_changes().unwrap();
+        positions.forget("a.mkv");
+        positions.take_changes().unwrap()();
+        late();
+        assert!(read(&positions.file).unwrap().is_empty());
+        let _ = std::fs::remove_file(&positions.file);
+    }
+
+    #[test]
+    fn opening_the_same_file_again_keeps_its_position() {
+        let mut positions = empty("again");
+        positions.note("a.mkv", 600.0, EPISODE, 1);
+        assert_eq!(positions.opened("a.mkv"), Some(600.0));
+        positions.note("a.mkv", 0.0, EPISODE, 2);
+        assert_eq!(positions.start_of("a.mkv"), Some(600.0));
     }
 }
