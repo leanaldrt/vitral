@@ -14,5 +14,6 @@ pub mod shortcuts_dialog;
 pub mod subtitles_dialog;
 pub mod thumbs;
 pub mod playlist_panel;
+pub mod popups;
 pub mod preview;
 pub mod window;

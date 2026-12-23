@@ -2,6 +2,7 @@
 // time without input and come back as soon as the user does something.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::ui::popups::Popups;
 use gtk::prelude::*;
 use libadwaita as adw;
 use std::cell::Cell;
@@ -13,7 +14,7 @@ const IDLE_HIDE: Duration = Duration::from_millis(2400);
 pub struct AutoHide {
     header: adw::HeaderBar,
     controls: gtk::Box,
-    menus: Vec<gtk::MenuButton>,
+    popups: Popups,
     last_activity: Cell<Instant>,
     pointer_on_bar: Cell<bool>,
     engaged: Cell<bool>,
@@ -21,18 +22,18 @@ pub struct AutoHide {
 
 impl AutoHide {
     /// Watches the window for activity and both bars for a resting pointer.
-    /// `menus` are the buttons in either bar whose open menu must keep the bars.
+    /// An open panel of `popups` keeps the bars.
     pub fn install(
         window: &adw::ApplicationWindow,
         header: &adw::HeaderBar,
         controls: &gtk::Box,
-        menus: &[&gtk::MenuButton],
+        popups: &Popups,
         interactives: &[&gtk::Widget],
     ) -> Rc<Self> {
         let this = Rc::new(Self {
             header: header.clone(),
             controls: controls.clone(),
-            menus: menus.iter().map(|menu| (*menu).clone()).collect(),
+            popups: popups.clone(),
             last_activity: Cell::new(Instant::now()),
             pointer_on_bar: Cell::new(false),
             engaged: Cell::default(),
@@ -45,10 +46,6 @@ impl AutoHide {
                 let this = this.clone();
                 scale.connect_value_changed(move |_| this.wake());
             }
-            if let Some(button) = widget.downcast_ref::<gtk::ScaleButton>() {
-                let this = this.clone();
-                button.connect_value_changed(move |_, _| this.wake());
-            }
         }
         this.watch_bar(header);
         this.watch_bar(controls);
@@ -60,11 +57,8 @@ impl AutoHide {
     /// the picture of a loaded file is on screen: only then may the header go,
     /// because elsewhere it is how files are opened and the window is closed.
     pub fn tick(&self, over_media: bool) {
-        let menu_open = self
-            .menus
-            .iter()
-            .any(|menu| menu.popover().is_some_and(|popover| popover.is_visible()));
-        let held = self.pointer_on_bar.get() || self.engaged.get() || menu_open;
+        let held =
+            self.pointer_on_bar.get() || self.engaged.get() || self.popups.any_open();
         let idle = self.last_activity.get().elapsed();
         if let Some((controls, header)) = bars_after(idle, held, over_media) {
             self.show(controls, header);

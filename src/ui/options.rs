@@ -8,6 +8,7 @@ use crate::media::{MediaKind, PlaylistState, Repeat};
 use crate::mpv::Player;
 use crate::settings::{self, Settings};
 use crate::ui::chapters;
+use crate::ui::popups::{name, Popup, Popups};
 use crate::ui::subtitles_dialog;
 use crate::ui::window::{
     add_subtitle_dialog, adjust_sub_delay, auto_subtitle, start_subtitle_job, Osd,
@@ -40,7 +41,8 @@ impl Page {
 pub struct Options {
     /// The speed, the subtitles and the rest, side by side.
     pub widget: gtk::Box,
-    pub button: gtk::MenuButton,
+    popup: Popup,
+    button: gtk::ToggleButton,
     speed: gtk::Button,
     subtitles: gtk::Button,
     pages: gtk::Stack,
@@ -50,12 +52,18 @@ pub struct Options {
 impl Options {
     pub fn new(
         window: &adw::ApplicationWindow,
+        popups: &Popups,
         player: Rc<Player>,
         playlist: Rc<RefCell<PlaylistState>>,
         toast: adw::ToastOverlay,
         settings: Rc<RefCell<Settings>>,
     ) -> Rc<Self> {
-        let popover = gtk::Popover::new();
+        let widget = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let button = gtk::ToggleButton::new();
+        button.set_icon_name("emblem-system-symbolic");
+        button.add_css_class("flat");
+        name(&button, tr("Playback options"));
+        let popup = popups.add(&button, &widget);
         let pages = gtk::Stack::new();
         pages.set_vhomogeneous(false);
         let add = |page: Page, title, child: gtk::Widget| {
@@ -69,7 +77,7 @@ impl Options {
         let (audio, _) = track_page(player.clone(), "audio", "aid");
         add(Page::Audio, tr("Audio"), audio.upcast());
         let subtitles =
-            subtitle_page(window, &popover, &player, &playlist, &settings, &toast);
+            subtitle_page(window, &popup, &player, &playlist, &settings, &toast);
         add(Page::Subtitles, tr("Subtitles"), subtitles.upcast());
         add(
             Page::Picture,
@@ -79,7 +87,7 @@ impl Options {
         add(
             Page::Chapters,
             tr("Chapters"),
-            chapters::build_page(player.clone(), &popover).upcast(),
+            chapters::build_page(player.clone(), &popup).upcast(),
         );
 
         let switcher = gtk::StackSwitcher::new();
@@ -89,30 +97,25 @@ impl Options {
         content.add_css_class("options");
         content.append(&switcher);
         content.append(&pages);
-        popover.set_child(Some(&content));
+        popup.set_child(&content);
 
-        let button = gtk::MenuButton::new();
-        button.set_icon_name("emblem-system-symbolic");
-        button.set_tooltip_text(Some(tr("Playback options")));
-        button.set_popover(Some(&popover));
         let speed = gtk::Button::with_label(&speed_label(1.0));
-        speed.set_tooltip_text(Some(tr("Speed")));
+        name(&speed, tr("Speed"));
         let subtitles = gtk::Button::from_icon_name("media-view-subtitles-symbolic");
-        subtitles.set_tooltip_text(Some(tr("Subtitles")));
-        let widget = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        name(&subtitles, tr("Subtitles"));
         for shortcut in [&speed, &subtitles] {
             shortcut.add_css_class("flat");
             widget.append(shortcut);
         }
         widget.append(&button);
-        let this = Rc::new(Self { widget, button, speed, subtitles, pages, player });
+        let this = Rc::new(Self { widget, popup, button, speed, subtitles, pages, player });
         for (shortcut, page) in
             [(&this.speed, Page::Playback), (&this.subtitles, Page::Subtitles)]
         {
             let options = Rc::downgrade(&this);
             shortcut.connect_clicked(move |_| {
                 if let Some(options) = options.upgrade() {
-                    options.open(page);
+                    options.toggle(page);
                 }
             });
         }
@@ -125,7 +128,17 @@ impl Options {
             return;
         }
         self.pages.set_visible_child_name(page.name());
-        self.button.popup();
+        self.popup.open();
+    }
+
+    /// A second press on the button of the page on screen closes it.
+    fn toggle(&self, page: Page) {
+        let shown = self.pages.visible_child_name().as_deref() == Some(page.name());
+        if self.popup.is_open() && shown {
+            self.popup.close();
+        } else {
+            self.open(page);
+        }
     }
 
     /// Leaves only the pages that the current file has a use for.
@@ -239,7 +252,7 @@ fn playback_page(
 
 fn subtitle_page(
     window: &adw::ApplicationWindow,
-    popover: &gtk::Popover,
+    popup: &Popup,
     player: &Rc<Player>,
     playlist: &Rc<RefCell<PlaylistState>>,
     settings: &Rc<RefCell<Settings>>,
@@ -252,9 +265,9 @@ fn subtitle_page(
     {
         let window = window.clone();
         let player = player.clone();
-        let popover = popover.clone();
+        let popup = popup.clone();
         add.connect_clicked(move |_| {
-            popover.popdown();
+            popup.close();
             add_subtitle_dialog(&window, &player);
         });
     }
@@ -268,9 +281,9 @@ fn subtitle_page(
         let player = player.clone();
         let playlist = playlist.clone();
         let toast = toast.clone();
-        let popover = popover.clone();
+        let popup = popup.clone();
         generate.connect_clicked(move |_| {
-            popover.popdown();
+            popup.close();
             start_subtitle_job(&window, &player, &playlist, &toast);
         });
     }
@@ -285,9 +298,9 @@ fn subtitle_page(
         let playlist = playlist.clone();
         let settings = settings.clone();
         let toast = toast.clone();
-        let popover = popover.clone();
+        let popup = popup.clone();
         search_online.connect_clicked(move |_| {
-            popover.popdown();
+            popup.close();
             subtitles_dialog::present(
                 &window,
                 player.clone(),
@@ -307,9 +320,9 @@ fn subtitle_page(
         let playlist = playlist.clone();
         let settings = settings.clone();
         let toast = toast.clone();
-        let popover = popover.clone();
+        let popup = popup.clone();
         auto_online.connect_clicked(move |_| {
-            popover.popdown();
+            popup.close();
             auto_subtitle(&player, &playlist, &settings, &toast);
         });
     }
@@ -421,7 +434,7 @@ fn picture_page(
     geometry.append(&rotate);
 
     let flip_h = gtk::ToggleButton::with_label("H");
-    flip_h.set_tooltip_text(Some(tr("Flip horizontally")));
+    name(&flip_h, tr("Flip horizontally"));
     flip_h.set_active(settings.borrow().flip_h.unwrap_or(false));
     {
         let settings = settings.clone();
@@ -435,7 +448,7 @@ fn picture_page(
     geometry.append(&flip_h);
 
     let flip_v = gtk::ToggleButton::with_label("V");
-    flip_v.set_tooltip_text(Some(tr("Flip vertically")));
+    name(&flip_v, tr("Flip vertically"));
     flip_v.set_active(settings.borrow().flip_v.unwrap_or(false));
     {
         let settings = settings.clone();
@@ -625,10 +638,10 @@ pub fn set_speed(player: &Player, osd: &Rc<Osd>, speed: f64) {
     osd.show(&speed_label(speed));
 }
 
-/// A list that is built each time it shows up, and closes `popover`. `entries` gives the label
+/// A list that is built each time it shows up, and closes `popup`. `entries` gives the label
 /// of each row and whether it is the active one, `pick` gets the row number.
 pub fn build_list(
-    popover: &gtk::Popover,
+    popup: &Popup,
     entries: impl Fn() -> Vec<(String, bool)> + 'static,
     pick: impl Fn(usize) + 'static,
 ) -> gtk::ScrolledWindow {
@@ -639,7 +652,7 @@ pub fn build_list(
     scrolled.set_propagate_natural_height(true);
     scrolled.set_max_content_height(320);
     scrolled.set_child(Some(&list));
-    let popover = popover.downgrade();
+    let popup = popup.clone();
     let pick = Rc::new(pick);
     scrolled.connect_map(move |_| {
         while let Some(child) = list.first_child() {
@@ -657,11 +670,9 @@ pub fn build_list(
                 button.add_css_class("accent");
             }
             let pick = pick.clone();
-            let popover = popover.clone();
+            let popup = popup.clone();
             button.connect_clicked(move |_| {
-                if let Some(popover) = popover.upgrade() {
-                    popover.popdown();
-                }
+                popup.close();
                 pick(index);
             });
             list.append(&button);

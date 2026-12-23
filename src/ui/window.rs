@@ -23,6 +23,7 @@ use crate::ui::now_playing::NowPlaying;
 use crate::ui::options::{next_speed, set_speed, speed_of, Options, Page};
 use crate::ui::player_area::VideoArea;
 use crate::ui::playlist_panel::PlaylistPanel;
+use crate::ui::popups::{hint, name, Popups};
 use crate::ui::preview::Preview;
 use crate::ui::subtitles_dialog;
 use gio::prelude::*;
@@ -47,11 +48,12 @@ pub struct PlayerWindow {
     stack: gtk::Stack,
     video_area: gtk::GLArea,
     toast: adw::ToastOverlay,
+    popups: Popups,
     kind: Rc<Cell<MediaKind>>,
     audio: AudioPage,
     options: Rc<Options>,
     fullscreen_button: gtk::Button,
-    volume: gtk::ScaleButton,
+    volume: Volume,
     osd: Rc<Osd>,
     settings: Rc<RefCell<Settings>>,
     last_history: Rc<RefCell<Option<String>>>,
@@ -116,13 +118,14 @@ impl PlayerWindow {
             .build();
         crate::ui::dismiss::install(&window);
 
+        let popups = Popups::new();
         let toolbar = adw::ToolbarView::new();
         toolbar.set_extend_content_to_top_edge(true);
         let header = adw::HeaderBar::new();
         header.set_show_title(false);
 
         let home_button = gtk::Button::from_icon_name("go-previous-symbolic");
-        home_button.set_tooltip_text(Some(tr("Home")));
+        name(&home_button, tr("Home"));
         home_button.set_action_name(Some("win.home"));
         home_button.set_visible(false);
         header.pack_start(&home_button);
@@ -131,31 +134,13 @@ impl PlayerWindow {
         title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         header.pack_start(&title);
 
-        let main_menu = gio::Menu::new();
-        let open_menu = gio::Menu::new();
-        open_menu.append(Some(tr("Open Files…")), Some("win.open-file"));
-        open_menu.append(Some(tr("Open Folder…")), Some("win.open-folder"));
-        open_menu.append(Some(tr("Open URL…")), Some("win.open-url"));
-        main_menu.append_section(None, &open_menu);
-        main_menu.append(Some(tr("History")), Some("win.history"));
-        main_menu.append(Some(tr("Preferences")), Some("win.preferences"));
-        main_menu.append(Some(tr("Video Settings")), Some("win.preferences-video"));
-        main_menu.append(Some(tr("Subtitle Settings")), Some("win.preferences-subtitles"));
-        main_menu.append(Some(tr("Keyboard Shortcuts")), Some("win.shortcuts"));
-        main_menu.append(Some(tr("About Vitral")), Some("win.about"));
-        main_menu.append(Some(tr("Quit")), Some("win.quit"));
-
-        let menu_button = gtk::MenuButton::new();
-        menu_button.set_icon_name("open-menu-symbolic");
-        menu_button.set_tooltip_text(Some(tr("Main menu")));
-        menu_button.set_menu_model(Some(&main_menu));
-        header.pack_end(&menu_button);
+        header.pack_end(&build_main_menu(app, &popups));
 
         let (filter_button, filter_ui) =
-            build_filter_button(playlist.clone(), settings.clone());
+            build_filter_button(&popups, playlist.clone(), settings.clone());
 
         let playlist_button = gtk::Button::from_icon_name("view-list-symbolic");
-        playlist_button.set_tooltip_text(Some(tr("Playlist (Ctrl+P)")));
+        name(&playlist_button, tr("Playlist (Ctrl+P)"));
         playlist_button.set_action_name(Some("win.playlist"));
         header.pack_end(&playlist_button);
 
@@ -188,6 +173,7 @@ impl PlayerWindow {
         let osd = Osd::new();
         let controls = build_controls(
             &window,
+            &popups,
             player.clone(),
             playlist.clone(),
             toast.clone(),
@@ -221,18 +207,15 @@ impl PlayerWindow {
         );
         toast.set_child(Some(&overlay));
         toolbar.set_content(Some(&toast));
-        window.set_content(Some(&toolbar));
+        popups.widget.set_child(Some(&toolbar));
+        window.set_content(Some(&popups.widget));
 
         let bars = AutoHide::install(
             &window,
             &header,
             &controls.widget,
-            &[
-                &menu_button,
-                &filter_button,
-                &controls.options.button,
-            ],
-            &[&controls.volume.clone().upcast::<gtk::Widget>()],
+            &popups,
+            &[controls.volume.scale.upcast_ref()],
         );
 
         let this = Self {
@@ -245,6 +228,7 @@ impl PlayerWindow {
             stack: stack.clone(),
             video_area: video.widget.clone(),
             toast: toast.clone(),
+            popups: popups.clone(),
             kind: Rc::new(Cell::new(MediaKind::Video)),
             audio: audio.clone(),
             options: controls.options.clone(),
@@ -733,7 +717,11 @@ impl PlayerWindow {
         let panel = self.panel.clone();
         let volume = self.volume.clone();
         let osd = self.osd.clone();
+        let popups = self.popups.clone();
         controller.connect_key_pressed(move |_, key, _code, state| {
+            if key == gdk::Key::Escape && popups.close() {
+                return Propagation::Stop;
+            }
             if crate::ui::dismiss::any_open() || has_editable_focus(&window) {
                 return Propagation::Proceed;
             }
@@ -1046,7 +1034,7 @@ impl PlayerWindow {
                     let chrome = !is_image;
                     play_button.set_visible(chrome);
                     options.widget.set_visible(chrome);
-                    volume.set_visible(chrome);
+                    volume.button.set_visible(chrome);
                 }
                 match current_kind {
                     MediaKind::Audio => {
@@ -1163,7 +1151,7 @@ struct Controls {
     times: gtk::Box,
     options: Rc<Options>,
     fullscreen_button: gtk::Button,
-    volume: gtk::ScaleButton,
+    volume: Volume,
 }
 
 #[derive(Clone)]
@@ -1289,6 +1277,7 @@ pub(crate) fn tag(player: &Player, name: &str) -> String {
 
 fn build_controls(
     window: &adw::ApplicationWindow,
+    popups: &Popups,
     player: Rc<Player>,
     playlist: Rc<RefCell<PlaylistState>>,
     toast: adw::ToastOverlay,
@@ -1327,7 +1316,7 @@ fn build_controls(
 
     let prev = gtk::Button::from_icon_name("media-skip-backward-symbolic");
     prev.add_css_class("flat");
-    prev.set_tooltip_text(Some(tr("Previous")));
+    name(&prev, tr("Previous"));
     {
         let player = player.clone();
         let playlist = playlist.clone();
@@ -1337,11 +1326,11 @@ fn build_controls(
 
     let play_button = gtk::Button::from_icon_name("media-playback-start-symbolic");
     play_button.add_css_class("play");
-    play_button.set_tooltip_text(Some(tr("Play / Pause")));
+    name(&play_button, tr("Play / Pause"));
 
     let next = gtk::Button::from_icon_name("media-skip-forward-symbolic");
     next.add_css_class("flat");
-    next.set_tooltip_text(Some(tr("Next")));
+    name(&next, tr("Next"));
     {
         let player = player.clone();
         let playlist = playlist.clone();
@@ -1353,42 +1342,34 @@ fn build_controls(
     left.append(&prev);
     left.append(&next);
 
-    let volume_adjustment = gtk::Adjustment::new(100.0, 0.0, 150.0, 5.0, 10.0, 0.0);
-    let volume = gtk::ScaleButton::new(
-        0.0,
-        150.0,
-        5.0,
-        &[
-            // The lowest value, the highest one, then the steps in between.
-            "audio-volume-muted-symbolic",
-            "audio-volume-high-symbolic",
-            "audio-volume-low-symbolic",
-            "audio-volume-medium-symbolic",
-        ],
-    );
-    volume.set_adjustment(&volume_adjustment);
-    volume.set_value(settings.borrow().volume.unwrap_or(100.0));
-    volume.set_tooltip_text(Some(tr("Volume")));
+    let volume = Volume::new(popups, settings.borrow().volume.unwrap_or(100.0));
     {
         let player = player.clone();
         let settings = settings.clone();
-        volume.connect_value_changed(move |_button, value| {
+        volume.scale.connect_value_changed(move |scale| {
+            let value = scale.value();
             let _ = player.set_property_string("volume", &value.to_string());
             settings.borrow_mut().volume = Some(value);
             settings::save(&settings.borrow());
         });
     }
-    left.append(&volume);
+    left.append(&volume.button);
     left.append(&times);
 
-    let options = Options::new(window, player, playlist, toast, settings);
+    let options = Options::new(window, popups, player, playlist, toast, settings);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     buttons.append(&left);
     buttons.append(&options.widget);
 
     let fullscreen = gtk::Button::from_icon_name("view-fullscreen-symbolic");
     fullscreen.add_css_class("flat");
-    fullscreen.set_tooltip_text(Some(tr("Fullscreen (F11)")));
+    {
+        let window = window.downgrade();
+        hint(&fullscreen, move || {
+            let on = window.upgrade().is_some_and(|window| window.is_fullscreen());
+            tr(if on { "Exit fullscreen (F11)" } else { "Fullscreen (F11)" }).to_string()
+        });
+    }
     fullscreen.set_action_name(Some("win.fullscreen"));
     buttons.append(&fullscreen);
 
@@ -1482,9 +1463,54 @@ fn jump_note(position: f64, length: f64, seconds: f64) -> String {
 }
 
 /// Changes the volume through its button, which also sets and saves it.
-fn change_volume(volume: &gtk::ScaleButton, osd: &Rc<Osd>, delta: f64) {
-    volume.set_value((volume.value() + delta).clamp(0.0, 150.0));
-    osd.show(&tr_with("Volume {}%", volume.value().round()));
+fn change_volume(volume: &Volume, osd: &Rc<Osd>, delta: f64) {
+    volume.scale.set_value(volume.scale.value() + delta);
+    osd.show(&tr_with("Volume {}%", volume.scale.value().round()));
+}
+
+/// A button that shows how loud it is and opens a slider.
+#[derive(Clone)]
+struct Volume {
+    button: gtk::ToggleButton,
+    scale: gtk::Scale,
+}
+
+impl Volume {
+    fn new(popups: &Popups, value: f64) -> Self {
+        let button = gtk::ToggleButton::new();
+        button.add_css_class("flat");
+        name(&button, tr("Volume"));
+        let scale = gtk::Scale::with_range(gtk::Orientation::Vertical, 0.0, 150.0, 5.0);
+        scale.set_inverted(true);
+        scale.set_draw_value(false);
+        scale.set_round_digits(0);
+        scale.set_size_request(-1, 140);
+        scale.set_value(value);
+        popups.add(&button, &button).set_child(&scale);
+
+        let icon = button.clone();
+        let show = move |value: f64| icon.set_icon_name(volume_icon(value));
+        show(scale.value());
+        scale.connect_value_changed(move |scale| show(scale.value()));
+
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        let scrolled = scale.clone();
+        wheel.connect_scroll(move |_, _, dy| {
+            scrolled.set_value(scrolled.value() - 5.0 * dy);
+            Propagation::Stop
+        });
+        button.add_controller(wheel);
+        Self { button, scale }
+    }
+}
+
+fn volume_icon(value: f64) -> &'static str {
+    match value {
+        value if value < 1.0 => "audio-volume-muted-symbolic",
+        value if value < 50.0 => "audio-volume-low-symbolic",
+        value if value < 100.0 => "audio-volume-medium-symbolic",
+        _ => "audio-volume-high-symbolic",
+    }
 }
 
 /// A short note over the picture, for changes made without a visible control.
@@ -1821,17 +1847,72 @@ fn play_next(player: &Rc<Player>, state: &mut PlaylistState) {
     let _ = player.set_flag("pause", false);
 }
 
+/// The main menu, with the shortcut of each entry beside it.
+fn build_main_menu(app: &adw::Application, popups: &Popups) -> gtk::ToggleButton {
+    let button = gtk::ToggleButton::new();
+    button.set_icon_name("open-menu-symbolic");
+    name(&button, tr("Main menu"));
+    let popup = popups.add(&button, &button);
+    let menu = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    menu.add_css_class("menu");
+    for (text, action) in [
+        (tr("Open Files…"), "win.open-file"),
+        (tr("Open Folder…"), "win.open-folder"),
+        (tr("Open URL…"), "win.open-url"),
+        ("", ""),
+        (tr("History"), "win.history"),
+        (tr("Preferences"), "win.preferences"),
+        (tr("Video Settings"), "win.preferences-video"),
+        (tr("Subtitle Settings"), "win.preferences-subtitles"),
+        (tr("Keyboard Shortcuts"), "win.shortcuts"),
+        (tr("About Vitral"), "win.about"),
+        (tr("Quit"), "win.quit"),
+    ] {
+        if action.is_empty() {
+            menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            continue;
+        }
+        let label = gtk::Label::new(Some(text));
+        label.set_halign(gtk::Align::Start);
+        label.set_hexpand(true);
+        let keys = gtk::Label::new(None);
+        keys.add_css_class("dim-label");
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+        line.append(&label);
+        line.append(&keys);
+        let entry = gtk::Button::new();
+        entry.add_css_class("flat");
+        entry.set_child(Some(&line));
+        // The shortcuts are set after the menu is built.
+        let app = app.clone();
+        keys.connect_map(move |keys| {
+            let shortcut = app.accels_for_action(action);
+            let shortcut = shortcut.first().and_then(|keys| gtk::accelerator_parse(keys));
+            keys.set_text(&shortcut.map_or_else(String::new, |(key, modifiers)| {
+                gtk::accelerator_get_label(key, modifiers).into()
+            }));
+        });
+        let popup = popup.clone();
+        entry.connect_clicked(move |entry| {
+            popup.close();
+            let _ = entry.activate_action(action, None);
+        });
+        menu.append(&entry);
+    }
+    popup.set_child(&menu);
+    button
+}
+
 fn build_filter_button(
+    popups: &Popups,
     playlist: Rc<RefCell<PlaylistState>>,
     settings: Rc<RefCell<Settings>>,
-) -> (gtk::MenuButton, FilterUi) {
+) -> (gtk::ToggleButton, FilterUi) {
     let syncing = Rc::new(Cell::new(false));
     let mut switches: Vec<(u8, gtk::Switch)> = Vec::new();
-    let button = gtk::MenuButton::new();
-    button.set_label(tr("Types"));
-    button.set_tooltip_text(Some(tr("Media types in the playlist")));
+    let button = gtk::ToggleButton::with_label(tr("Types"));
+    hint(&button, || tr("Media types in the playlist").to_string());
 
-    let popover = gtk::Popover::new();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     content.set_margin_top(10);
     content.set_margin_bottom(10);
@@ -1894,8 +1975,7 @@ fn build_filter_button(
         switches.push((flag, switch));
     }
 
-    popover.set_child(Some(&content));
-    button.set_popover(Some(&popover));
+    popups.add(&button, &button).set_child(&content);
     (
         button,
         FilterUi {
@@ -2148,11 +2228,6 @@ fn toggle_fullscreen(
     } else {
         "view-fullscreen-symbolic"
     });
-    button.set_tooltip_text(Some(if enter {
-        tr("Exit fullscreen (F11)")
-    } else {
-        tr("Fullscreen (F11)")
-    }));
 }
 
 pub(crate) fn auto_subtitle(

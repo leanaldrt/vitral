@@ -2,6 +2,7 @@ use libadwaita as adw;
 // History dialog: recent playback, grouped by day.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::ui::popups::{hint, name, Popups};
 use crate::i18n::tr;
 use crate::history::{self, HistoryEntry};
 use crate::media::PlaylistState;
@@ -26,7 +27,7 @@ pub fn present(
     header.set_title_widget(Some(&title));
 
     let clear = gtk::Button::with_label(tr("Clear"));
-    clear.set_tooltip_text(Some(tr("Clear the history")));
+    hint(&clear, || tr("Clear the history").to_string());
     header.pack_end(&clear);
     toolbar.add_top_bar(&header);
 
@@ -42,7 +43,9 @@ pub fn present(
     list.set_margin_end(12);
     scrolled.set_child(Some(&list));
     toolbar.set_content(Some(&scrolled));
-    dialog.set_child(Some(&toolbar));
+    let popups = Popups::new();
+    popups.widget.set_child(Some(&toolbar));
+    dialog.set_child(Some(&popups.widget));
 
     let paths: Rc<RefCell<Vec<Option<String>>>> = Rc::new(RefCell::new(Vec::new()));
     {
@@ -146,7 +149,7 @@ fn fill(
         row_box.append(&labels);
         let remove = gtk::Button::from_icon_name("user-trash-symbolic");
         remove.add_css_class("flat");
-        remove.set_tooltip_text(Some(tr("Remove from history")));
+        name(&remove, tr("Remove from history"));
         {
             let entry: HistoryEntry = entry.clone();
             let list = list.clone();

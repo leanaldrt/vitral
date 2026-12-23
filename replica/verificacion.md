@@ -273,6 +273,14 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - "Siguiente" y "anterior" dan la vuelta a la lista y avisan si no hay nada más.
 - El aviso ya no tapa la tarjeta "Siguiente episodio". Probado también en una ventana de 560×420.
 
+## Paneles dentro de la ventana y clics con la barra escondida (2026-12-23)
+
+- Con la barra escondida, el primer clic sobre un botón se perdía: 0 de 5 antes, 5 de 5 ahora. La barra ya no se desliza, solo se vuelve transparente.
+- Opciones, menú principal, tipos, volumen y ayudas ya no son ventanas aparte (`src/ui/popups.rs`). Con 458×430, 560×430, 980×640 y 1500×900 el proceso tiene una sola ventana.
+- Achicar o agrandar la ventana con un panel abierto lo vuelve a ubicar.
+- Las listas de Preferencias se abren dentro del diálogo.
+- Siguen aparte: los diálogos de Windows para elegir archivos y el menú del clic derecho en los campos de texto.
+
 ## Pendiente / incógnitas
 
 - Reordenar la playlist arrastrando y agregar carpeta sin reemplazar.

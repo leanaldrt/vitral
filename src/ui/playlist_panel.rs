@@ -2,6 +2,7 @@
 // folder with thousands of files opens as fast as a small one.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::ui::popups::{hint, name};
 use crate::i18n::{tr, tr_with};
 use crate::media::{MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::mpv::Player;
@@ -62,7 +63,7 @@ impl PlaylistPanel {
     pub fn new(
         player: Rc<Player>,
         state: Rc<RefCell<PlaylistState>>,
-        types: &gtk::MenuButton,
+        types: &gtk::ToggleButton,
     ) -> Rc<Self> {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let selection = gtk::NoSelection::new(Some(store.clone()));
@@ -79,10 +80,10 @@ impl PlaylistPanel {
         count.set_halign(gtk::Align::Start);
         let clear = gtk::Button::from_icon_name("edit-clear-all-symbolic");
         clear.add_css_class("flat");
-        clear.set_tooltip_text(Some(tr("Clear the playlist")));
+        name(&clear, tr("Clear the playlist"));
         let close = gtk::Button::from_icon_name("window-close-symbolic");
         close.add_css_class("flat");
-        close.set_tooltip_text(Some(tr("Close (Esc)")));
+        name(&close, tr("Close (Esc)"));
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         for child in [title.upcast_ref::<gtk::Widget>(), count.upcast_ref()] {
             header.append(child);
@@ -467,6 +468,10 @@ impl Row {
         let title = gtk::Label::new(None);
         title.set_halign(gtk::Align::Start);
         title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        {
+            let title = title.downgrade();
+            hint(&self.root, move || title.upgrade().map_or_else(String::new, |it| it.text().into()));
+        }
         let detail = gtk::Label::new(None);
         detail.set_halign(gtk::Align::Start);
         detail.add_css_class("caption");
@@ -478,7 +483,7 @@ impl Row {
         labels.append(&detail);
 
         let remove = gtk::Button::from_icon_name("user-trash-symbolic");
-        remove.set_tooltip_text(Some(tr("Remove from the playlist")));
+        name(&remove, tr("Remove from the playlist"));
         remove.set_valign(gtk::Align::Center);
         remove.add_css_class("flat");
         remove.add_css_class("row-action");
@@ -503,7 +508,6 @@ impl Row {
             return;
         };
         contents.title.set_text(&item.title);
-        contents.title.set_tooltip_text(Some(&item.title));
         contents.icon.set_icon_name(Some(kind_icon(item.kind)));
         contents.pages.set_visible_child_name("icon");
         self.show_detail();
@@ -638,7 +642,7 @@ mod tests {
         let panel = PlaylistPanel::new(
             Rc::new(Player::new_probe().unwrap()),
             state.clone(),
-            &gtk::MenuButton::new(),
+            &gtk::ToggleButton::new(),
         );
         let indices = || -> Vec<usize> {
             (0..panel.store.n_items()).filter_map(|position| panel.index_at(position)).collect()

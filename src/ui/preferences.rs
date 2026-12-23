@@ -77,24 +77,22 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
     let group = adw::PreferencesGroup::new();
     group.set_title(tr("Playback"));
 
-    let language = adw::ComboRow::new();
-    language.set_title(tr("Language"));
-    language.set_subtitle(tr("Applies the next time Vitral starts"));
     // Each language under its own name, whatever the current one is.
     let languages = [(None, tr("Same as Windows")), (Some("en"), "English"), (Some("es"), "Español")];
-    language.set_model(Some(&gtk::StringList::new(&languages.map(|(_, name)| name))));
     let chosen = settings.borrow().language.clone();
-    language.set_selected(
-        languages.iter().position(|(code, _)| *code == chosen.as_deref()).unwrap_or(0) as u32,
-    );
-    {
+    let language = {
         let settings = settings.clone();
-        language.connect_selected_notify(move |row| {
-            let code = languages.get(row.selected() as usize).and_then(|(code, _)| *code);
-            settings.borrow_mut().language = code.map(Into::into);
-            settings::save(&settings.borrow());
-        });
-    }
+        choice_row(
+            tr("Language"),
+            &languages.map(|(_, name)| name),
+            languages.iter().position(|(code, _)| *code == chosen.as_deref()).unwrap_or(0),
+            move |index| {
+                settings.borrow_mut().language = languages[index].0.map(Into::into);
+                settings::save(&settings.borrow());
+            },
+        )
+    };
+    language.set_subtitle(tr("Applies the next time Vitral starts"));
     group.add(&language);
 
     let hwdec = adw::SwitchRow::new();
@@ -220,53 +218,44 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
     let geometry = adw::PreferencesGroup::new();
     geometry.set_title(tr("Geometry"));
 
-    let aspect = adw::ComboRow::new();
-    aspect.set_title(tr("Aspect ratio"));
-    let aspects = gtk::StringList::new(&[tr("Auto"), "16:9", "4:3", "21:9", "1:1"]);
-    aspect.set_model(Some(&aspects));
-    let aspect_values = ["auto", "16:9", "4:3", "21:9", "1:1"];
-    let current_aspect = settings
-        .borrow()
-        .video_aspect
-        .clone()
-        .unwrap_or_else(|| "auto".into());
-    aspect.set_selected(
-        aspect_values
-            .iter()
-            .position(|value| *value == current_aspect)
-            .unwrap_or(0) as u32,
-    );
-    {
+    const ASPECTS: [&str; 5] = ["auto", "16:9", "4:3", "21:9", "1:1"];
+    let current_aspect = settings.borrow().video_aspect.clone();
+    let aspect = {
         let settings = settings.clone();
         let player = player.clone();
-        aspect.connect_selected_notify(move |row| {
-            let value = aspect_values[row.selected().min(4) as usize];
-            settings.borrow_mut().video_aspect = Some(value.into());
-            settings::save(&settings.borrow());
-            let _ = player.set_property_string(
-                "video-aspect-override",
-                if value == "auto" { "no" } else { value },
-            );
-        });
-    }
+        choice_row(
+            tr("Aspect ratio"),
+            &ASPECTS.map(|value| if value == "auto" { tr("Auto") } else { value }),
+            ASPECTS.iter().position(|value| Some(*value) == current_aspect.as_deref()).unwrap_or(0),
+            move |index| {
+                let value = ASPECTS[index];
+                settings.borrow_mut().video_aspect = Some(value.into());
+                settings::save(&settings.borrow());
+                let _ = player.set_property_string(
+                    "video-aspect-override",
+                    if value == "auto" { "no" } else { value },
+                );
+            },
+        )
+    };
     geometry.add(&aspect);
 
-    let rotation = adw::ComboRow::new();
-    rotation.set_title(tr("Rotation"));
-    let rotations = gtk::StringList::new(&["0°", "90°", "180°", "270°"]);
-    rotation.set_model(Some(&rotations));
     let current_rotation = settings.borrow().video_rotate.unwrap_or(0);
-    rotation.set_selected((current_rotation / 90).clamp(0, 3) as u32);
-    {
+    let rotation = {
         let settings = settings.clone();
         let player = player.clone();
-        rotation.connect_selected_notify(move |row| {
-            let value = row.selected() as i64 * 90;
-            settings.borrow_mut().video_rotate = Some(value);
-            settings::save(&settings.borrow());
-            let _ = player.set_property_string("video-rotate", &value.to_string());
-        });
-    }
+        choice_row(
+            tr("Rotation"),
+            &["0°", "90°", "180°", "270°"],
+            (current_rotation / 90).clamp(0, 3) as usize,
+            move |index| {
+                let value = index as i64 * 90;
+                settings.borrow_mut().video_rotate = Some(value);
+                settings::save(&settings.borrow());
+                let _ = player.set_property_string("video-rotate", &value.to_string());
+            },
+        )
+    };
     geometry.add(&rotation);
 
     let flip_h = adw::SwitchRow::new();
@@ -449,37 +438,25 @@ fn subtitles_page(
     let online = adw::PreferencesGroup::new();
     online.set_title("OpenSubtitles");
 
-    let language = adw::ComboRow::new();
-    language.set_title(tr("Preferred language"));
     let names: Vec<String> = SUBTITLE_LANGUAGES
         .iter()
         .map(|(code, name)| format!("{} ({code})", tr(name)))
         .collect();
-    let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let language_model = gtk::StringList::new(&name_refs);
-    language.set_model(Some(&language_model));
-    let current_language = settings
-        .borrow()
-        .subtitle_language
-        .clone()
-        .unwrap_or_else(|| "es".into());
-    language.set_selected(
-        SUBTITLE_LANGUAGES
-            .iter()
-            .position(|(code, _)| *code == current_language)
-            .unwrap_or(0) as u32,
-    );
-    {
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let current_language =
+        settings.borrow().subtitle_language.clone().unwrap_or_else(|| "es".into());
+    let language = {
         let settings = settings.clone();
-        language.connect_selected_notify(move |row| {
-            let code = SUBTITLE_LANGUAGES
-                .get(row.selected() as usize)
-                .map(|(code, _)| *code)
-                .unwrap_or("es");
-            settings.borrow_mut().subtitle_language = Some(code.into());
-            settings::save(&settings.borrow());
-        });
-    }
+        choice_row(
+            tr("Preferred language"),
+            &names,
+            SUBTITLE_LANGUAGES.iter().position(|(code, _)| *code == current_language).unwrap_or(0),
+            move |index| {
+                settings.borrow_mut().subtitle_language = Some(SUBTITLE_LANGUAGES[index].0.into());
+                settings::save(&settings.borrow());
+            },
+        )
+    };
     online.add(&language);
 
     let key = adw::PasswordEntryRow::new();
@@ -579,4 +556,47 @@ fn rgba_from_hex(value: &str) -> gdk::RGBA {
         u8::from_str_radix(&rgb[index..index + 2], 16).unwrap_or(255) as f32 / 255.0
     };
     gdk::RGBA::new(component(0), component(2), component(4), 1.0)
+}
+
+/// A row that opens in place to choose one of `names`. The list of a combo row
+/// is a window of its own, which may end up outside the player.
+fn choice_row(
+    title: &str,
+    names: &[&str],
+    selected: usize,
+    pick: impl Fn(usize) + 'static,
+) -> adw::ExpanderRow {
+    let row = adw::ExpanderRow::new();
+    row.set_title(title);
+    let current = gtk::Label::new(names.get(selected).copied());
+    current.add_css_class("dim-label");
+    row.add_suffix(&current);
+    let pick = Rc::new(pick);
+    let mut first: Option<gtk::CheckButton> = None;
+    for (index, name) in names.iter().enumerate() {
+        let check = gtk::CheckButton::new();
+        check.set_group(first.as_ref());
+        check.set_active(index == selected);
+        first.get_or_insert_with(|| check.clone());
+        let choice = adw::ActionRow::new();
+        choice.set_title(name);
+        choice.add_prefix(&check);
+        choice.set_activatable_widget(Some(&check));
+        let name = name.to_string();
+        let current = current.clone();
+        let expander = row.downgrade();
+        let pick = pick.clone();
+        check.connect_toggled(move |check| {
+            if !check.is_active() {
+                return;
+            }
+            current.set_text(&name);
+            pick(index);
+            if let Some(expander) = expander.upgrade() {
+                expander.set_expanded(false);
+            }
+        });
+        row.add_row(&choice);
+    }
+    row
 }

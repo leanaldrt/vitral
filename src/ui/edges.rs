@@ -16,7 +16,6 @@ pub fn install(window: &adw::ApplicationWindow) {
     window.set_decorated(false);
     window.add_css_class("gpu-window");
     window.connect_realize(crate::platform::round_corners);
-    round_popovers(window.upcast_ref());
 
     let motion = gtk::EventControllerMotion::new();
     motion.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -64,20 +63,6 @@ pub fn install(window: &adw::ApplicationWindow) {
         });
     }
     window.add_controller(press);
-}
-
-/// Rounds every popover below `widget`: each one is a window of its own. Their
-/// arrows go, since the strip around an arrow would show black.
-fn round_popovers(widget: &gtk::Widget) {
-    if let Some(popover) = widget.downcast_ref::<gtk::Popover>() {
-        popover.set_has_arrow(false);
-        popover.connect_realize(crate::platform::round_corners);
-    }
-    let mut child = widget.first_child();
-    while let Some(current) = child {
-        round_popovers(&current);
-        child = current.next_sibling();
-    }
 }
 
 fn edge_of(window: &adw::ApplicationWindow, x: f64, y: f64) -> Option<gdk::SurfaceEdge> {

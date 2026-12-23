@@ -69,6 +69,10 @@ headerbar button,
   -gtk-icon-shadow: 0 1px 5px alpha(black, 0.7);
 }
 
+headerbar button.text-button {
+  padding: 0 12px;
+}
+
 headerbar windowcontrols > button,
 headerbar windowcontrols > button > image {
   background: none;
@@ -79,8 +83,6 @@ headerbar windowcontrols > button:hover {
   background-color: alpha(white, 0.14);
 }
 
-.controls menubutton > button:not(:hover):not(:checked),
-.controls scalebutton > button:not(:hover):not(:checked),
 .controls .play {
   background: none;
   box-shadow: none;
@@ -154,11 +156,31 @@ headerbar windowcontrols > button:hover {
   padding: 6px;
 }
 
-popover > contents,
-.popover > contents {
+/* Panels and hints that open over the window. */
+.popup {
+  padding: 8px;
   background-color: @popover_bg_color;
   border: 1px solid alpha(white, 0.10);
   border-radius: 8px;
+}
+
+.popup .menu > button {
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-weight: normal;
+}
+
+.popup .menu > separator {
+  margin: 6px 0;
+}
+
+.hint {
+  padding: 5px 10px;
+  background-color: black;
+  border: 1px solid alpha(white, 0.14);
+  border-radius: 6px;
+  color: white;
+  font-size: 0.85rem;
 }
 
 /* Picture over the seek bar. */
@@ -368,17 +390,6 @@ window.gpu-window {
   outline: none;
 }
 
-window.gpu-window popover > contents {
-  margin: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-window.gpu-window tooltip {
-  border-radius: 0;
-  box-shadow: none;
-}
-
 /* Files held over the window: an outline is drawn above the picture. */
 .drop-area:drop(active) {
   outline: 3px solid @accent_bg_color;
@@ -424,4 +435,11 @@ toast {
   padding: 12px;
   border-radius: 6px;
   background-color: alpha(#0b0b0b, 0.92);
+}
+
+/* Narrow enough for the smallest window. */
+.options button.text-button {
+  min-width: 0;
+  padding-left: 7px;
+  padding-right: 7px;
 }

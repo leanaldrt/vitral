@@ -2,6 +2,7 @@
 // and how to open something else.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::ui::popups::{hint, name};
 use crate::history::{self, HistoryEntry};
 use crate::i18n::{tr, tr_with};
 use crate::media::{MediaItem, MediaKind};
@@ -9,6 +10,7 @@ use crate::positions::{self, Entry};
 use crate::ui::thumbs;
 use crate::ui::window::{format_time, media_item};
 use gtk::prelude::*;
+use libadwaita as adw;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::Path;
@@ -195,12 +197,17 @@ impl Feature {
         play.set_visible(false);
         let remove = gtk::Button::from_icon_name("window-close-symbolic");
         remove.add_css_class("flat");
-        remove.set_tooltip_text(Some(tr("Remove from this list")));
+        name(&remove, tr("Remove from this list"));
         remove.set_visible(false);
-        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        // The buttons go on in a second line where the window is too narrow.
+        let buttons = adw::WrapBox::new();
+        buttons.set_child_spacing(8);
+        buttons.set_line_spacing(8);
         buttons.set_margin_top(12);
         buttons.append(&play);
-        buttons.append(&open_buttons());
+        for button in open_buttons() {
+            buttons.append(&button);
+        }
         buttons.append(&remove);
 
         let text = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -347,7 +354,8 @@ fn card_widget(home: &Rc<Home>, card: &Card) -> gtk::Overlay {
     button.add_css_class("flat");
     button.add_css_class("media-card");
     button.set_child(Some(&content));
-    button.set_tooltip_text(Some(&card.item.title));
+    let title = card.item.title.clone();
+    hint(&button, move || title.clone());
     {
         let home = Rc::downgrade(home);
         let path = card.item.path.clone();
@@ -363,7 +371,7 @@ fn card_widget(home: &Rc<Home>, card: &Card) -> gtk::Overlay {
     if card.left_at.is_some() {
         let remove = gtk::Button::from_icon_name("window-close-symbolic");
         remove.add_css_class("card-remove");
-        remove.set_tooltip_text(Some(tr("Remove from this list")));
+        name(&remove, tr("Remove from this list"));
         remove.set_halign(gtk::Align::End);
         remove.set_valign(gtk::Align::Start);
         let home = Rc::downgrade(home);
@@ -431,19 +439,15 @@ fn shelves(
     Shelves { watching, recent }
 }
 
-fn open_buttons() -> gtk::Box {
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::Center);
-    buttons.set_valign(gtk::Align::Center);
+fn open_buttons() -> [gtk::Button; 2] {
     let file = gtk::Button::with_label(tr("Open Files"));
     file.set_action_name(Some("win.open-file"));
     let folder = gtk::Button::with_label(tr("Open Folder"));
     folder.set_action_name(Some("win.open-folder"));
-    for button in [file, folder] {
+    for button in [&file, &folder] {
         button.add_css_class("open-button");
-        buttons.append(&button);
     }
-    buttons
+    [file, folder]
 }
 
 fn welcome() -> gtk::Box {
@@ -467,7 +471,12 @@ fn welcome() -> gtk::Box {
     subtitle.set_justify(gtk::Justification::Center);
     subtitle.set_wrap(true);
     widget.append(&subtitle);
-    widget.append(&open_buttons());
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    buttons.set_halign(gtk::Align::Center);
+    for button in open_buttons() {
+        buttons.append(&button);
+    }
+    widget.append(&buttons);
     widget
 }
 

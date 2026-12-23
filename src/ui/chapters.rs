@@ -2,6 +2,7 @@
 // list.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::ui::popups::Popup;
 use crate::i18n::tr_with;
 use crate::mpv::Player;
 use crate::ui::options::build_list;
@@ -165,10 +166,10 @@ pub fn step_chapter(player: &Player, osd: &Rc<Osd>, direction: i32) {
     }
 }
 
-pub fn build_page(player: Rc<Player>, popover: &gtk::Popover) -> gtk::ScrolledWindow {
+pub fn build_page(player: Rc<Player>, popup: &Popup) -> gtk::ScrolledWindow {
     let reader = player.clone();
     build_list(
-        popover,
+        popup,
         move || {
             let chapters = chapters(&reader);
             let position = reader.get_f64("time-pos").unwrap_or(0.0);
