@@ -15,6 +15,7 @@ use crate::settings::{self, Settings};
 use crate::subs;
 use crate::ui::autohide::AutoHide;
 use crate::platform::media_controls::Button;
+use crate::ui::backdrop::Backdrop;
 use crate::ui::chapters::{chapters, step_chapter, Marks};
 use crate::ui::home::Home;
 use crate::ui::now_playing::NowPlaying;
@@ -182,7 +183,7 @@ impl PlayerWindow {
         stack.add_named(&video.widget, Some("video"));
 
         let audio = build_audio_page();
-        stack.add_named(&audio.widget, Some("audio"));
+        stack.add_named(&audio.backdrop.widget, Some("audio"));
         stack.set_visible_child_name("empty");
 
         let toast = adw::ToastOverlay::new();
@@ -1157,7 +1158,7 @@ struct Controls {
 
 #[derive(Clone)]
 struct AudioPage {
-    widget: gtk::Box,
+    backdrop: Rc<Backdrop>,
     title: gtk::Label,
     artist: gtk::Label,
     album: gtk::Label,
@@ -1215,7 +1216,7 @@ fn build_audio_page() -> AudioPage {
     widget.append(&album);
 
     AudioPage {
-        widget,
+        backdrop: Rc::new(Backdrop::new(&widget)),
         title,
         artist,
         album,
@@ -1230,6 +1231,7 @@ fn update_audio_page(audio: &AudioPage, player: &Player, state: &PlaylistState) 
         if *audio.covered.borrow() != item.path {
             audio.covered.replace(item.path.clone());
             audio.covers.set_visible_child_name("icon");
+            audio.backdrop.set_cover(None);
             let audio = audio.clone();
             let path = item.path.clone();
             // Twice the size on screen, for dense displays.
@@ -1237,6 +1239,7 @@ fn update_audio_page(audio: &AudioPage, player: &Player, state: &PlaylistState) 
                 if let Some(texture) = texture.filter(|_| *audio.covered.borrow() == path) {
                     audio.cover.set_paintable(Some(texture));
                     audio.covers.set_visible_child_name("cover");
+                    audio.backdrop.set_cover(Some(texture));
                 }
             });
         }
