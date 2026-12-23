@@ -356,3 +356,12 @@ toast {
 .card-remove:focus-visible {
   opacity: 1;
 }
+
+.options {
+  padding: 8px;
+  min-width: 380px;
+}
+
+.options stackswitcher > button {
+  padding: 4px 12px;
+}

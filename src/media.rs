@@ -34,14 +34,6 @@ pub enum Repeat {
 }
 
 impl Repeat {
-    pub fn next(self) -> Self {
-        match self {
-            Repeat::Off => Repeat::Playlist,
-            Repeat::Playlist => Repeat::File,
-            Repeat::File => Repeat::Off,
-        }
-    }
-
     pub fn as_str(self) -> &'static str {
         match self {
             Repeat::Off => "off",

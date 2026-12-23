@@ -15,8 +15,10 @@ use crate::settings::{self, Settings};
 use crate::subs;
 use crate::ui::autohide::AutoHide;
 use crate::platform::media_controls::Button;
+use crate::ui::chapters::step_chapter;
 use crate::ui::home::Home;
 use crate::ui::now_playing::NowPlaying;
+use crate::ui::options::{next_speed, set_speed, speed_of, Options, Page};
 use crate::ui::player_area::VideoArea;
 use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::preview::Preview;
@@ -45,10 +47,7 @@ pub struct PlayerWindow {
     toast: adw::ToastOverlay,
     kind: Rc<Cell<MediaKind>>,
     audio: AudioPage,
-    subtitle_button: gtk::MenuButton,
-    audio_button: gtk::MenuButton,
-    video_button: gtk::MenuButton,
-    repeat_button: gtk::Button,
+    options: Rc<Options>,
     fullscreen_button: gtk::Button,
     volume: gtk::ScaleButton,
     osd: Rc<Osd>,
@@ -226,11 +225,7 @@ impl PlayerWindow {
                 &open_button,
                 &menu_button,
                 &filter_button,
-                &controls.audio_button,
-                &controls.subtitle_button,
-                &controls.video_button,
-                &controls.speed_button,
-                &controls.chapter_button,
+                &controls.options.button,
             ],
             &[&controls.volume.clone().upcast::<gtk::Widget>()],
         );
@@ -247,10 +242,7 @@ impl PlayerWindow {
             toast: toast.clone(),
             kind: Rc::new(Cell::new(MediaKind::Video)),
             audio: audio.clone(),
-            subtitle_button: controls.subtitle_button.clone(),
-            audio_button: controls.audio_button.clone(),
-            video_button: controls.video_button.clone(),
-            repeat_button: controls.repeat_button.clone(),
+            options: controls.options.clone(),
             fullscreen_button: controls.fullscreen_button.clone(),
             volume: controls.volume.clone(),
             osd,
@@ -537,8 +529,8 @@ impl PlayerWindow {
 
         let video_options_action = gio::SimpleAction::new("video-options", None);
         {
-            let button = self.video_button.clone();
-            video_options_action.connect_activate(move |_, _| button.popup());
+            let options = self.options.clone();
+            video_options_action.connect_activate(move |_, _| options.open(Page::Picture));
         }
         window.add_action(&video_options_action);
 
@@ -730,8 +722,7 @@ impl PlayerWindow {
         let fullscreen_button = self.fullscreen_button.clone();
         let player = self.player.clone();
         let playlist = self.playlist.clone();
-        let subtitle_button = self.subtitle_button.clone();
-        let audio_button = self.audio_button.clone();
+        let options = self.options.clone();
         let panel = self.panel.clone();
         let volume = self.volume.clone();
         let osd = self.osd.clone();
@@ -755,7 +746,7 @@ impl PlayerWindow {
                     Propagation::Stop
                 }
                 gdk::Key::s if !ctrl => {
-                    subtitle_button.popup();
+                    options.open(Page::Subtitles);
                     Propagation::Stop
                 }
                 gdk::Key::z if !ctrl => {
@@ -767,7 +758,7 @@ impl PlayerWindow {
                     Propagation::Stop
                 }
                 gdk::Key::a if !ctrl => {
-                    audio_button.popup();
+                    options.open(Page::Audio);
                     Propagation::Stop
                 }
                 gdk::Key::Left if is_image && !ctrl => {
@@ -885,12 +876,7 @@ impl PlayerWindow {
         let stack = self.stack.clone();
         let kind = self.kind.clone();
         let audio = self.audio.clone();
-        let repeat_button = self.repeat_button.clone();
-        let audio_button = controls.audio_button.clone();
-        let subtitle_button = controls.subtitle_button.clone();
-        let video_button = controls.video_button.clone();
-        let speed_button = controls.speed_button.clone();
-        let chapter_button = controls.chapter_button.clone();
+        let options = controls.options.clone();
         let volume = controls.volume.clone();
         let image_mode = Rc::new(Cell::new(false));
         let last_history = self.last_history.clone();
@@ -1001,17 +987,6 @@ impl PlayerWindow {
                 }
             }
 
-            speed_button.set_label(&speed_label(speed_of(&player)));
-            chapter_button.set_visible(!chapters(&player).is_empty());
-
-            let repeat = playlist.borrow().repeat;
-            repeat_button.set_icon_name(repeat_icon(repeat));
-            if repeat == Repeat::Off {
-                repeat_button.remove_css_class("accent");
-            } else {
-                repeat_button.add_css_class("accent");
-            }
-
             let current_kind = {
                 let state = playlist.borrow();
                 state
@@ -1041,6 +1016,7 @@ impl PlayerWindow {
             home.leave();
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
+                options.sync(current_kind);
                 let mut fast = fast_scaling.get();
                 player.adapt_scaling(
                     current_kind == MediaKind::Video,
@@ -1054,12 +1030,8 @@ impl PlayerWindow {
                 if image_mode.get() != is_image {
                     image_mode.set(is_image);
                     let chrome = !is_image;
-                    audio_button.set_visible(chrome);
-                    subtitle_button.set_visible(chrome);
                     play_button.set_visible(chrome);
-                    video_button.set_visible(chrome);
-                    speed_button.set_visible(chrome);
-                    repeat_button.set_visible(chrome);
+                    options.button.set_visible(chrome);
                     volume.set_visible(chrome);
                 }
                 match current_kind {
@@ -1169,14 +1141,9 @@ struct Controls {
     total: gtk::Label,
     play_button: gtk::Button,
     seek_row: gtk::Box,
-    subtitle_button: gtk::MenuButton,
-    audio_button: gtk::MenuButton,
-    video_button: gtk::MenuButton,
-    repeat_button: gtk::Button,
+    options: Rc<Options>,
     fullscreen_button: gtk::Button,
     volume: gtk::ScaleButton,
-    speed_button: gtk::MenuButton,
-    chapter_button: gtk::MenuButton,
 }
 
 #[derive(Clone)]
@@ -1317,126 +1284,6 @@ fn build_controls(
     let left = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     let right = gtk::Box::new(gtk::Orientation::Horizontal, 2);
 
-    let audio_button = gtk::MenuButton::new();
-    audio_button.set_icon_name("audio-x-generic-symbolic");
-    audio_button.set_tooltip_text(Some(tr("Audio track")));
-    let (audio_popover, _) = build_track_popover(player.clone(), "audio", "aid");
-    audio_button.set_popover(Some(&audio_popover));
-    left.append(&audio_button);
-
-    let subtitle_button = gtk::MenuButton::new();
-    subtitle_button.set_icon_name("media-view-subtitles-symbolic");
-    subtitle_button.set_tooltip_text(Some(tr("Subtitles")));
-    let (subtitle_popover, subtitle_actions) = build_track_popover(player.clone(), "sub", "sid");
-    {
-        let add = gtk::Button::with_label(tr("Add Subtitle File…"));
-        add.add_css_class("flat");
-        add.set_halign(gtk::Align::Fill);
-        {
-            let window = window.clone();
-            let player = player.clone();
-            let popover = subtitle_popover.clone();
-            add.connect_clicked(move |_| {
-                popover.popdown();
-                add_subtitle_dialog(&window, &player);
-            });
-        }
-        subtitle_actions.append(&add);
-
-        let generate = gtk::Button::with_label(tr("Generate Subtitles (Parakeet v3)"));
-        generate.add_css_class("flat");
-        generate.set_halign(gtk::Align::Fill);
-        {
-            let window = window.clone();
-            let player = player.clone();
-            let playlist = playlist.clone();
-            let toast = toast.clone();
-            let popover = subtitle_popover.clone();
-            generate.connect_clicked(move |_| {
-                popover.popdown();
-                start_subtitle_job(&window, &player, &playlist, &toast);
-            });
-        }
-        subtitle_actions.append(&generate);
-
-        let search_online = gtk::Button::with_label(tr("Search OpenSubtitles…"));
-        search_online.add_css_class("flat");
-        search_online.set_halign(gtk::Align::Fill);
-        {
-            let window = window.clone();
-            let player = player.clone();
-            let playlist = playlist.clone();
-            let settings = settings.clone();
-            let toast = toast.clone();
-            let popover = subtitle_popover.clone();
-            search_online.connect_clicked(move |_| {
-                popover.popdown();
-                subtitles_dialog::present(
-                    &window,
-                    player.clone(),
-                    playlist.clone(),
-                    settings.clone(),
-                    toast.clone(),
-                );
-            });
-        }
-        subtitle_actions.append(&search_online);
-
-        let auto_online = gtk::Button::with_label(tr("Download Best Match"));
-        auto_online.add_css_class("flat");
-        auto_online.set_halign(gtk::Align::Fill);
-        {
-            let player = player.clone();
-            let playlist = playlist.clone();
-            let settings = settings.clone();
-            let toast = toast.clone();
-            let popover = subtitle_popover.clone();
-            auto_online.connect_clicked(move |_| {
-                popover.popdown();
-                auto_subtitle(&player, &playlist, &settings, &toast);
-            });
-        }
-        subtitle_actions.append(&auto_online);
-
-        let delay_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let minus = gtk::Button::with_label("−0.1s");
-        minus.add_css_class("flat");
-        let delay_label = gtk::Label::new(Some("0.0s"));
-        delay_label.add_css_class("caption");
-        delay_label.add_css_class("dim-label");
-        let plus = gtk::Button::with_label("+0.1s");
-        plus.add_css_class("flat");
-        {
-            let player = player.clone();
-            let delay_label = delay_label.clone();
-            minus.connect_clicked(move |_| {
-                adjust_sub_delay(&player, -0.1);
-                delay_label.set_text(&format!("{:.1}s", player.get_f64("sub-delay").unwrap_or(0.0)));
-            });
-        }
-        {
-            let player = player.clone();
-            let delay_label = delay_label.clone();
-            plus.connect_clicked(move |_| {
-                adjust_sub_delay(&player, 0.1);
-                delay_label.set_text(&format!("{:.1}s", player.get_f64("sub-delay").unwrap_or(0.0)));
-            });
-        }
-        delay_row.append(&minus);
-        delay_row.append(&delay_label);
-        delay_row.append(&plus);
-        subtitle_actions.append(&delay_row);
-    }
-    subtitle_button.set_popover(Some(&subtitle_popover));
-    left.append(&subtitle_button);
-
-    let chapter_button = gtk::MenuButton::new();
-    chapter_button.set_icon_name("user-bookmarks-symbolic");
-    chapter_button.set_tooltip_text(Some(tr("Chapters")));
-    chapter_button.set_popover(Some(&build_chapter_popover(player.clone())));
-    chapter_button.set_visible(false);
-    left.append(&chapter_button);
-
     let prev = gtk::Button::from_icon_name("media-skip-backward-symbolic");
     prev.add_css_class("flat");
     prev.set_tooltip_text(Some(tr("Previous")));
@@ -1492,49 +1339,10 @@ fn build_controls(
             settings::save(&settings.borrow());
         });
     }
-    right.append(&volume);
+    left.append(&volume);
 
-    let speed_button = gtk::MenuButton::new();
-    speed_button.set_label(&speed_label(1.0));
-    speed_button.set_tooltip_text(Some(tr("Playback speed")));
-    speed_button.set_popover(Some(&build_speed_popover(player.clone())));
-    right.append(&speed_button);
-
-    let video_button = gtk::MenuButton::new();
-    video_button.set_icon_name("video-display-symbolic");
-    video_button.set_tooltip_text(Some(tr("Video adjustments")));
-    video_button.set_popover(Some(&build_video_popover(
-        player.clone(),
-        settings.clone(),
-        toast.clone(),
-    )));
-    right.append(&video_button);
-
-    let repeat_button = gtk::Button::from_icon_name("media-playlist-repeat-symbolic");
-    repeat_button.add_css_class("flat");
-    repeat_button.set_tooltip_text(Some(tr("Repeat: off / playlist / file")));
-    {
-        let playlist = playlist.clone();
-        let settings = settings.clone();
-        let handler = repeat_button.clone();
-        let button = repeat_button.clone();
-        handler.connect_clicked(move |_| {
-            let repeat = {
-                let mut state = playlist.borrow_mut();
-                state.repeat = state.repeat.next();
-                state.repeat
-            };
-            button.set_icon_name(repeat_icon(repeat));
-            if repeat == Repeat::Off {
-                button.remove_css_class("accent");
-            } else {
-                button.add_css_class("accent");
-            }
-            settings.borrow_mut().repeat = Some(repeat.as_str().into());
-            settings::save(&settings.borrow());
-        });
-    }
-    right.append(&repeat_button);
+    let options = Options::new(window, player, playlist, toast, settings);
+    right.append(&options.button);
 
     let fullscreen = gtk::Button::from_icon_name("view-fullscreen-symbolic");
     fullscreen.add_css_class("flat");
@@ -1550,14 +1358,9 @@ fn build_controls(
         total,
         play_button,
         seek_row,
-        subtitle_button,
-        audio_button,
-        video_button,
-        repeat_button,
+        options,
         fullscreen_button: fullscreen,
         volume,
-        speed_button,
-        chapter_button,
     }
 }
 
@@ -1606,441 +1409,6 @@ fn fraction_at(seek: &gtk::Scale, x: f64) -> f64 {
     ((x - f64::from(trough.x()) - slider / 2.0) / length).clamp(0.0, 1.0)
 }
 
-#[allow(deprecated)]
-fn build_video_popover(
-    player: Rc<Player>,
-    settings: Rc<RefCell<Settings>>,
-    toast: adw::ToastOverlay,
-) -> gtk::Popover {
-    let popover = gtk::Popover::new();
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    content.set_margin_top(10);
-    content.set_margin_bottom(10);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
-    content.set_size_request(300, -1);
-
-    let heading = gtk::Label::new(Some(tr("Picture")));
-    heading.add_css_class("heading");
-    heading.set_halign(gtk::Align::Start);
-    content.append(&heading);
-
-    let fields: [(&str, &str, f64); 5] = [
-        (tr("Brightness"), "brightness", settings.borrow().video_brightness.unwrap_or(0.0)),
-        (tr("Contrast"), "contrast", settings.borrow().video_contrast.unwrap_or(0.0)),
-        (tr("Gamma"), "gamma", settings.borrow().video_gamma.unwrap_or(0.0)),
-        (tr("Saturation"), "saturation", settings.borrow().video_saturation.unwrap_or(0.0)),
-        (tr("Zoom"), "video-zoom", settings.borrow().video_zoom.unwrap_or(0.0)),
-    ];
-    for (label, property, value) in fields {
-        let row = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let name = gtk::Label::new(Some(label));
-        name.set_halign(gtk::Align::Start);
-        name.add_css_class("caption");
-        name.add_css_class("dim-label");
-        let (min, max) = if property == "video-zoom" {
-            (-1.0, 2.0)
-        } else {
-            (-100.0, 100.0)
-        };
-        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, min, max, 0.5);
-        scale.set_value(value);
-        scale.set_draw_value(true);
-        scale.set_hexpand(true);
-        {
-            let settings = settings.clone();
-            let player = player.clone();
-            scale.connect_value_changed(move |scale| {
-                let value = scale.value();
-                {
-                    let mut settings = settings.borrow_mut();
-                    match property {
-                        "brightness" => settings.video_brightness = Some(value),
-                        "contrast" => settings.video_contrast = Some(value),
-                        "gamma" => settings.video_gamma = Some(value),
-                        "saturation" => settings.video_saturation = Some(value),
-                        _ => settings.video_zoom = Some(value),
-                    }
-                    settings::save(&settings);
-                }
-                let _ = player.set_property_string(property, &value.to_string());
-            });
-        }
-        row.append(&name);
-        row.append(&scale);
-        content.append(&row);
-    }
-
-    let separator = gtk::Separator::new(gtk::Orientation::Horizontal);
-    content.append(&separator);
-
-    let geometry = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let rotate = gtk::Button::with_label(tr("Rotate 90°"));
-    rotate.add_css_class("flat");
-    {
-        let settings = settings.clone();
-        let player = player.clone();
-        rotate.connect_clicked(move |button| {
-            let next = (settings.borrow().video_rotate.unwrap_or(0) + 90) % 360;
-            settings.borrow_mut().video_rotate = Some(next);
-            settings::save(&settings.borrow());
-            let _ = player.set_property_string("video-rotate", &next.to_string());
-            button.set_label(&tr_with("Rotate {}°", next));
-        });
-    }
-    geometry.append(&rotate);
-
-    let flip_h = gtk::ToggleButton::with_label("H");
-    flip_h.set_tooltip_text(Some(tr("Flip horizontally")));
-    flip_h.set_active(settings.borrow().flip_h.unwrap_or(false));
-    {
-        let settings = settings.clone();
-        let player = player.clone();
-        flip_h.connect_toggled(move |button| {
-            settings.borrow_mut().flip_h = Some(button.is_active());
-            settings::save(&settings.borrow());
-            apply_video_filters(&player, &settings.borrow());
-        });
-    }
-    geometry.append(&flip_h);
-
-    let flip_v = gtk::ToggleButton::with_label("V");
-    flip_v.set_tooltip_text(Some(tr("Flip vertically")));
-    flip_v.set_active(settings.borrow().flip_v.unwrap_or(false));
-    {
-        let settings = settings.clone();
-        let player = player.clone();
-        flip_v.connect_toggled(move |button| {
-            settings.borrow_mut().flip_v = Some(button.is_active());
-            settings::save(&settings.borrow());
-            apply_video_filters(&player, &settings.borrow());
-        });
-    }
-    geometry.append(&flip_v);
-    content.append(&geometry);
-
-    let aspect = gtk::ComboBoxText::new();
-    for (value, label) in [
-        ("auto", tr("Auto aspect")),
-        ("16:9", "16:9"),
-        ("4:3", "4:3"),
-        ("21:9", "21:9"),
-        ("1:1", "1:1"),
-    ] {
-        aspect.append(Some(value), label);
-    }
-    aspect.set_active_id(Some(
-        &settings.borrow().video_aspect.clone().unwrap_or_else(|| "auto".into()),
-    ));
-    {
-        let settings = settings.clone();
-        let player = player.clone();
-        aspect.connect_changed(move |combo| {
-            let value = combo.active_id().unwrap_or_else(|| "auto".into());
-            settings.borrow_mut().video_aspect = Some(value.to_string());
-            settings::save(&settings.borrow());
-            let _ = player.set_property_string(
-                "video-aspect-override",
-                if value == "auto" { "no" } else { &value },
-            );
-        });
-    }
-    content.append(&aspect);
-
-    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let screenshot = gtk::Button::with_label(tr("Screenshot"));
-    screenshot.add_css_class("flat");
-    {
-        let player = player.clone();
-        let toast = toast.clone();
-        screenshot.connect_clicked(move |_| {
-            let _ = player.command(&["screenshot"]);
-            toast.add_toast(adw::Toast::new(tr("Screenshot saved to Pictures/Vitral")));
-        });
-    }
-    actions.append(&screenshot);
-    content.append(&actions);
-
-    popover.set_child(Some(&content));
-    popover
-}
-
-fn apply_video_filters(player: &Player, settings: &Settings) {
-    let mut filters: Vec<&str> = Vec::new();
-    if settings.flip_h.unwrap_or(false) {
-        filters.push("hflip");
-    }
-    if settings.flip_v.unwrap_or(false) {
-        filters.push("vflip");
-    }
-    let _ = player.set_property_string("vf", &filters.join(","));
-}
-
-fn build_track_popover(
-    player: Rc<Player>,
-    kind: &'static str,
-    property: &'static str,
-) -> (gtk::Popover, gtk::Box) {
-    let popover = gtk::Popover::new();
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    root.add_css_class("track-list");
-    let tracks = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    let actions = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    root.append(&tracks);
-    root.append(&actions);
-    popover.set_child(Some(&root));
-
-    {
-        let tracks = tracks.clone();
-        let player = player.clone();
-        popover.connect_map(move |_| {
-            fill_tracks(&tracks, &player, kind, property);
-        });
-    }
-
-    (popover, actions)
-}
-
-fn fill_tracks(content: &gtk::Box, player: &Rc<Player>, kind: &'static str, property: &'static str) {
-    while let Some(child) = content.first_child() {
-        content.remove(&child);
-    }
-
-    let entries = track_entries(player, kind);
-    let group: Rc<std::cell::RefCell<Option<gtk::CheckButton>>> =
-        Rc::new(std::cell::RefCell::new(None));
-
-    let none_label = if kind == "audio" {
-        tr("No audio")
-    } else {
-        tr("No subtitles")
-    };
-    let none = gtk::CheckButton::with_label(none_label);
-    none.set_halign(gtk::Align::Start);
-    none.set_active(!entries.iter().any(|entry| entry.2));
-    {
-        let player = player.clone();
-        none.connect_toggled(move |button| {
-            if button.is_active() {
-                let _ = player.set_property_string(property, "no");
-            }
-        });
-    }
-    *group.borrow_mut() = Some(none.clone());
-    content.append(&none);
-
-    for (id, title, selected) in entries {
-        let button = gtk::CheckButton::with_label(&title);
-        button.set_halign(gtk::Align::Start);
-        if let Some(first) = group.borrow().as_ref() {
-            button.set_group(Some(first));
-        }
-        button.set_active(selected);
-        {
-            let player = player.clone();
-            button.connect_toggled(move |button| {
-                if button.is_active() {
-                    let _ = player.set_property_string(property, &id.to_string());
-                }
-            });
-        }
-        content.append(&button);
-    }
-}
-
-fn track_entries(player: &Player, kind: &str) -> Vec<(i64, String, bool)> {
-    let Some(json) = player.get_string("track-list") else {
-        return Vec::new();
-    };
-    let value: serde_json::Value = serde_json::from_str(&json).unwrap_or(serde_json::Value::Null);
-    let Some(list) = value.as_array() else {
-        return Vec::new();
-    };
-    list.iter()
-        .filter(|track| track["type"].as_str() == Some(kind))
-        .map(|track| {
-            let id = track["id"].as_i64().unwrap_or(-1);
-            let title = track["title"]
-                .as_str()
-                .or_else(|| track["lang"].as_str())
-                .unwrap_or(tr("Track"))
-                .to_string();
-            let selected = track["selected"].as_bool().unwrap_or(false);
-            (id, title, selected)
-        })
-        .collect()
-}
-
-const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-
-fn speed_of(player: &Player) -> f64 {
-    player.get_f64("speed").unwrap_or(1.0)
-}
-
-fn speed_label(speed: f64) -> String {
-    format!("{speed}×")
-}
-
-/// The next speed of the list in `direction`, or the same one at its ends.
-fn next_speed(current: f64, direction: i32) -> f64 {
-    let next = if direction > 0 {
-        SPEEDS.iter().find(|speed| **speed > current + 0.01)
-    } else {
-        SPEEDS.iter().rev().find(|speed| **speed < current - 0.01)
-    };
-    next.copied().unwrap_or(current)
-}
-
-fn set_speed(player: &Player, osd: &Rc<Osd>, speed: f64) {
-    let _ = player.set_property_string("speed", &speed.to_string());
-    osd.show(&speed_label(speed));
-}
-
-/// A popover whose list is built each time it opens. `entries` gives the label
-/// of each row and whether it is the active one, `pick` gets the row number.
-fn build_list_popover(
-    entries: impl Fn() -> Vec<(String, bool)> + 'static,
-    pick: impl Fn(usize) + 'static,
-) -> gtk::Popover {
-    let popover = gtk::Popover::new();
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    list.add_css_class("track-list");
-    let scrolled = gtk::ScrolledWindow::new();
-    scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    scrolled.set_propagate_natural_height(true);
-    scrolled.set_max_content_height(320);
-    scrolled.set_child(Some(&list));
-    popover.set_child(Some(&scrolled));
-    let pick = Rc::new(pick);
-    popover.connect_map(move |popover| {
-        while let Some(child) = list.first_child() {
-            list.remove(&child);
-        }
-        for (index, (text, active)) in entries().into_iter().enumerate() {
-            let label = gtk::Label::new(Some(&text));
-            label.set_halign(gtk::Align::Start);
-            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            label.set_max_width_chars(44);
-            let button = gtk::Button::new();
-            button.set_child(Some(&label));
-            button.add_css_class("flat");
-            if active {
-                button.add_css_class("accent");
-            }
-            let pick = pick.clone();
-            let popover = popover.downgrade();
-            button.connect_clicked(move |_| {
-                if let Some(popover) = popover.upgrade() {
-                    popover.popdown();
-                }
-                pick(index);
-            });
-            list.append(&button);
-        }
-    });
-    popover
-}
-
-fn build_speed_popover(player: Rc<Player>) -> gtk::Popover {
-    let reader = player.clone();
-    build_list_popover(
-        move || {
-            let current = speed_of(&reader);
-            SPEEDS
-                .iter()
-                .map(|speed| (speed_label(*speed), (speed - current).abs() < 0.01))
-                .collect()
-        },
-        move |index| {
-            let _ = player.set_property_string("speed", &SPEEDS[index].to_string());
-        },
-    )
-}
-
-#[derive(Debug, PartialEq)]
-struct Chapter {
-    title: String,
-    time: f64,
-}
-
-fn chapters(player: &Player) -> Vec<Chapter> {
-    parse_chapters(&player.get_string("chapter-list").unwrap_or_default())
-}
-
-fn parse_chapters(json: &str) -> Vec<Chapter> {
-    let value: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
-    let Some(list) = value.as_array() else {
-        return Vec::new();
-    };
-    list.iter()
-        .enumerate()
-        .filter_map(|(index, chapter)| {
-            let title = chapter["title"].as_str().filter(|title| !title.trim().is_empty());
-            Some(Chapter {
-                title: title.map_or_else(|| tr_with("Chapter {}", index + 1), Into::into),
-                time: chapter["time"].as_f64()?,
-            })
-        })
-        .collect()
-}
-
-/// The chapter that `position` is in.
-fn chapter_at(chapters: &[Chapter], position: f64) -> Option<usize> {
-    // An exact seek may land a moment before the chapter it went to.
-    chapters.iter().rposition(|chapter| chapter.time <= position + 0.1)
-}
-
-/// The chapter to go to from `position`. Going back returns to the start of
-/// the current one first, unless it has just begun.
-fn chapter_from(chapters: &[Chapter], position: f64, direction: i32) -> Option<usize> {
-    let current = chapter_at(chapters, position);
-    if direction > 0 {
-        let next = current.map_or(0, |index| index + 1);
-        return (next < chapters.len()).then_some(next);
-    }
-    let current = current?;
-    if position - chapters[current].time > 3.0 {
-        Some(current)
-    } else {
-        current.checked_sub(1)
-    }
-}
-
-fn step_chapter(player: &Player, osd: &Rc<Osd>, direction: i32) {
-    let chapters = chapters(player);
-    let position = player.get_f64("time-pos").unwrap_or(0.0);
-    if let Some(index) = chapter_from(&chapters, position, direction) {
-        let chapter = &chapters[index];
-        let _ = player.command(&["seek", &format!("{:.3}", chapter.time), "absolute+exact"]);
-        osd.show(&chapter.title);
-    }
-}
-
-fn build_chapter_popover(player: Rc<Player>) -> gtk::Popover {
-    let reader = player.clone();
-    build_list_popover(
-        move || {
-            let chapters = chapters(&reader);
-            let position = reader.get_f64("time-pos").unwrap_or(0.0);
-            let current = chapter_at(&chapters, position);
-            chapters
-                .iter()
-                .enumerate()
-                .map(|(index, chapter)| {
-                    let text = format!("{}  {}", format_time(chapter.time), chapter.title);
-                    (text, current == Some(index))
-                })
-                .collect()
-        },
-        move |index| {
-            if let Some(chapter) = chapters(&player).get(index) {
-                let time = format!("{:.3}", chapter.time);
-                let _ = player.command(&["seek", &time, "absolute+exact"]);
-            }
-        },
-    )
-}
-
 /// Changes the volume through its button, which also sets and saves it.
 fn change_volume(volume: &gtk::ScaleButton, osd: &Rc<Osd>, delta: f64) {
     volume.set_value((volume.value() + delta).clamp(0.0, 150.0));
@@ -2048,7 +1416,7 @@ fn change_volume(volume: &gtk::ScaleButton, osd: &Rc<Osd>, delta: f64) {
 }
 
 /// A short note over the picture, for changes made without a visible control.
-struct Osd {
+pub(crate) struct Osd {
     label: gtk::Label,
     timer: RefCell<Option<glib::SourceId>>,
 }
@@ -2067,7 +1435,7 @@ impl Osd {
         })
     }
 
-    fn show(self: &Rc<Self>, text: &str) {
+    pub(crate) fn show(self: &Rc<Self>, text: &str) {
         self.label.set_text(text);
         self.label.set_visible(true);
         if let Some(timer) = self.timer.take() {
@@ -2441,7 +1809,7 @@ fn build_filter_button(
     )
 }
 
-fn add_subtitle_dialog(window: &adw::ApplicationWindow, player: &Rc<Player>) {
+pub(crate) fn add_subtitle_dialog(window: &adw::ApplicationWindow, player: &Rc<Player>) {
     let dialog = gtk::FileDialog::new();
     dialog.set_title(tr("Add Subtitle"));
     let filter = gtk::FileFilter::new();
@@ -2471,7 +1839,7 @@ enum SubtitleEvent {
     Failed(String),
 }
 
-fn start_subtitle_job(
+pub(crate) fn start_subtitle_job(
     window: &adw::ApplicationWindow,
     player: &Rc<Player>,
     playlist: &Rc<RefCell<PlaylistState>>,
@@ -2691,7 +2059,7 @@ fn toggle_fullscreen(
     }));
 }
 
-fn auto_subtitle(
+pub(crate) fn auto_subtitle(
     player: &Rc<Player>,
     playlist: &Rc<RefCell<PlaylistState>>,
     settings: &Rc<RefCell<Settings>>,
@@ -2765,17 +2133,10 @@ fn auto_subtitle(
     });
 }
 
-fn adjust_sub_delay(player: &Player, delta: f64) {
+pub(crate) fn adjust_sub_delay(player: &Player, delta: f64) {
     let current = player.get_f64("sub-delay").unwrap_or(0.0);
     let next = (current + delta).clamp(-30.0, 30.0);
     let _ = player.set_property_string("sub-delay", &format!("{next:.1}"));
-}
-
-fn repeat_icon(repeat: Repeat) -> &'static str {
-    match repeat {
-        Repeat::Off | Repeat::Playlist => "media-playlist-repeat-symbolic",
-        Repeat::File => "media-playlist-repeat-song-symbolic",
-    }
 }
 
 fn zoom_image(player: &Player, delta: f64) {
@@ -2818,34 +2179,6 @@ mod tests {
             selected_items(&paths).into_iter().map(|item| item.title).collect();
         assert_eq!(titles, ["song", "Ep 2", "Ep 10"]);
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn speed_moves_along_the_list_and_stops_at_its_ends() {
-        assert_eq!(next_speed(1.0, 1), 1.25);
-        assert_eq!(next_speed(1.0, -1), 0.75);
-        assert_eq!(next_speed(2.0, 1), 2.0);
-        assert_eq!(next_speed(0.25, -1), 0.25);
-        assert_eq!(speed_label(1.0), "1×");
-        assert_eq!(speed_label(1.25), "1.25×");
-    }
-
-    #[test]
-    fn chapters_step_from_the_current_position() {
-        let list = parse_chapters(
-            r#"[{"title":"Intro","time":0.0},{"title":"","time":90.0},{"time":600.5}]"#,
-        );
-        assert_eq!(list[1], Chapter { title: "Chapter 2".into(), time: 90.0 });
-        assert_eq!(list[2].title, "Chapter 3");
-        assert_eq!(chapter_from(&list, 10.0, 1), Some(1));
-        assert_eq!(chapter_from(&list, 700.0, 1), None);
-        assert_eq!(chapter_from(&list, 100.0, -1), Some(1));
-        assert_eq!(chapter_from(&list, 91.0, -1), Some(0));
-        assert_eq!(chapter_from(&list, 1.0, -1), None);
-        // Right after a jump that landed a moment early.
-        assert_eq!(chapter_from(&list, 89.95, 1), Some(2));
-        assert!(parse_chapters("").is_empty());
-        assert_eq!(chapter_from(&[], 5.0, 1), None);
     }
 
     #[test]

@@ -15,7 +15,7 @@ Assumptions: Vitral opens on the home page, so "Restore the last session" is now
 ## Tasks
 
 - T1. Home (S1). Inline. Done: 116 tests green.
-- T2. One options panel (S2). Inline. Pending.
+- T2. One options panel (S2). Inline. Done: 116 tests green.
 - T3. Chapter marks and jump notes (S3). Inline. Pending.
 - T4. Music background (S4). Inline. Pending.
 - T5. Next episode card (S5). Inline. Pending.
