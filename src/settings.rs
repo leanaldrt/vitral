@@ -43,6 +43,13 @@ pub fn path() -> PathBuf {
     crate::platform::config_dir().join("settings.json")
 }
 
+impl Settings {
+    /// Whether Vitral opens with the last playlist instead of the home page.
+    pub fn restores_session(&self) -> bool {
+        self.save_session.unwrap_or(false)
+    }
+}
+
 pub fn load() -> Settings {
     let Ok(contents) = std::fs::read_to_string(path()) else {
         return Settings::default();
@@ -146,6 +153,17 @@ fn write(settings: &Settings, path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_opens_on_the_home_page_unless_asked_to_restore() {
+        let restores = |json: &str| {
+            serde_json::from_str::<Settings>(json).unwrap().restores_session()
+        };
+        assert!(!restores("{}"));
+        assert!(!restores(r#"{"save_session":null}"#));
+        assert!(!restores(r#"{"save_session":false}"#));
+        assert!(restores(r#"{"save_session":true}"#));
+    }
 
     #[test]
     fn writing_replaces_the_previous_settings() {

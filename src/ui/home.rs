@@ -75,10 +75,10 @@ impl Home {
         scrolled.set_child(Some(&clamp));
 
         let widget = gtk::Stack::new();
-        // Nothing until it is known which of the other two fits.
-        widget.add_named(&gtk::Box::new(gtk::Orientation::Vertical, 0), Some("loading"));
-        widget.add_named(&welcome(), Some("welcome"));
+        // First the one with the buttons and no cards yet: a lost drive may keep
+        // the files waiting, but never the way to open others.
         widget.add_named(&scrolled, Some("shelves"));
+        widget.add_named(&welcome(), Some("welcome"));
 
         Rc::new(Self {
             widget,
@@ -129,6 +129,7 @@ impl Home {
 impl Section {
     fn new(title: &str) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        root.set_visible(false);
         let heading = gtk::Label::new(Some(title));
         heading.add_css_class("title-4");
         heading.set_halign(gtk::Align::Start);
@@ -197,10 +198,10 @@ fn card_widget(home: &Rc<Home>, card: &Card) -> gtk::Overlay {
     content.append(&title);
     if let Some((position, length)) = card.left_at {
         let progress = gtk::ProgressBar::new();
-        progress.set_fraction((position / length).clamp(0.0, 1.0));
+        progress.set_fraction(watched(position, length));
         progress.set_valign(gtk::Align::End);
         frame.add_overlay(&progress);
-        let left = gtk::Label::new(Some(&tr_with("{} left", format_time(length - position))));
+        let left = gtk::Label::new(Some(&tr_with("{} left", format_time((length - position).max(0.0)))));
         left.add_css_class("caption");
         left.add_css_class("dim-label");
         left.set_halign(gtk::Align::Start);
@@ -241,6 +242,15 @@ fn card_widget(home: &Rc<Home>, card: &Card) -> gtk::Overlay {
         root.add_overlay(&remove);
     }
     root
+}
+
+/// The share already seen, from 0 to 1, whatever a damaged file says.
+fn watched(position: f64, length: f64) -> f64 {
+    if length > 0.0 {
+        (position / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 /// The newest first. A file to continue is not repeated among the recent ones,
@@ -364,6 +374,14 @@ mod tests {
     fn a_folder_of_images_takes_one_card() {
         let history = vec![played("p/1.png", 3), played("p/2.png", 2), played("q/3.png", 1)];
         assert_eq!(paths(&shelves(Vec::new(), history, |_| true).recent), ["p/1.png", "q/3.png"]);
+    }
+
+    #[test]
+    fn progress_survives_damaged_positions() {
+        assert_eq!(watched(150.0, 600.0), 0.25);
+        assert_eq!(watched(700.0, 600.0), 1.0);
+        assert_eq!(watched(0.0, 0.0), 0.0);
+        assert_eq!(watched(5.0, -1.0), 0.0);
     }
 
     #[test]

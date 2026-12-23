@@ -116,7 +116,7 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
     let session = adw::SwitchRow::new();
     session.set_title(tr("Restore the last session"));
     session.set_subtitle(tr("Reopen the last playlist on startup"));
-    session.set_active(settings.borrow().save_session.unwrap_or(false));
+    session.set_active(settings.borrow().restores_session());
     {
         let settings = settings.clone();
         session.connect_active_notify(move |row| {

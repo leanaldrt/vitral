@@ -289,7 +289,7 @@ impl PlayerWindow {
             this.window.connect_close_request(move |_| {
                 settings::flush();
                 positions::flush();
-                if settings.borrow().save_session != Some(true) {
+                if !settings.borrow().restores_session() {
                     return Propagation::Proceed;
                 }
                 let state = playlist.borrow();
@@ -314,7 +314,7 @@ impl PlayerWindow {
     }
 
     fn restore_session(&self) {
-        if self.settings.borrow().save_session != Some(true) {
+        if !self.settings.borrow().restores_session() {
             return;
         }
         let Some(session) = session::load() else {

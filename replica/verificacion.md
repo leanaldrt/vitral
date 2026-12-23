@@ -256,7 +256,7 @@ con FFmpeg y los verifica con `vitral --check-media`.
 
 ## Rediseño visual (2026-12-23)
 
-- Tests en Windows: 124 verdes. Probado en la app empaquetada, con videos generados:
+- Tests en Windows: 126 verdes. Probado en la app empaquetada, con videos generados:
   - Inicio con "Seguir viendo" y "Recientes"; abrir desde una tarjeta y volver con el botón Inicio.
   - Panel único con Reproducción, Audio, Subtítulos, Imagen y Capítulos.
   - Marcas de capítulos en la barra y aviso al saltar.
