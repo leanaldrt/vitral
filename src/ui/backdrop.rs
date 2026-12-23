@@ -51,7 +51,7 @@ impl Backdrop {
 fn gradient([first, second]: [Color; 2]) -> String {
     let css = |[red, green, blue]: Color| format!("rgb({red}, {green}, {blue})");
     format!(
-        ".music-backdrop {{ background-image: linear-gradient(155deg, {}, {} 65%, #131218); }}",
+        ".music-backdrop {{ background-image: linear-gradient(155deg, {}, {} 65%, #0b0b0b); }}",
         css(readable(first)),
         css(readable(second)),
     )

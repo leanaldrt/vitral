@@ -265,6 +265,14 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - "Restaurar la última sesión" viene apagado: la app abre en Inicio salvo que se active en Preferencias.
 - Sin probar: quitar una tarjeta con su botón y ventanas chicas. Un aviso durante los últimos segundos tapa parte de la tarjeta.
 
+## Diseño minimalista (2026-12-23)
+
+- Reemplaza el estilo de vidrio: imagen de borde a borde, blanco y negro con un acento coral, controles en una sola fila.
+- Velocidad y subtítulos tienen botón propio en la barra; el filtro de tipos está dentro de la lista.
+- Inicio muestra el último archivo en grande, con "Continuar" o "Reproducir".
+- "Siguiente" y "anterior" dan la vuelta a la lista y avisan si no hay nada más.
+- El aviso ya no tapa la tarjeta "Siguiente episodio". Probado también en una ventana de 560×420.
+
 ## Pendiente / incógnitas
 
 - Reordenar la playlist arrastrando y agregar carpeta sin reemplazar.

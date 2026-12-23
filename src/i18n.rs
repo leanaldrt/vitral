@@ -64,13 +64,11 @@ fn spanish_message(text: &str) -> String {
 
 const TEXTS: &[(&str, &str)] = &[
     // Window and menus.
-    ("Video, audio and images", "Video, audio e imágenes"),
     ("Video, audio and images in one playlist", "Video, audio e imágenes en una sola lista"),
     ("Vitral contributors", "Colaboradores de Vitral"),
     ("Open Files…", "Abrir archivos…"),
     ("Open Folder…", "Abrir carpeta…"),
     ("Open URL…", "Abrir URL…"),
-    ("Open media", "Abrir contenido"),
     ("History", "Historial"),
     ("Preferences", "Preferencias"),
     ("Video Settings", "Ajustes de video"),
@@ -102,6 +100,8 @@ const TEXTS: &[(&str, &str)] = &[
     ("Home", "Inicio"),
     ("Continue watching", "Seguir viendo"),
     ("Recent", "Recientes"),
+    ("Continue", "Continuar"),
+    ("Play", "Reproducir"),
     ("{} left", "Quedan {}"),
     ("Remove from this list", "Quitar de esta lista"),
     // The card at the end of an episode.

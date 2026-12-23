@@ -58,7 +58,12 @@ struct Contents {
 }
 
 impl PlaylistPanel {
-    pub fn new(player: Rc<Player>, state: Rc<RefCell<PlaylistState>>) -> Rc<Self> {
+    /// `types` chooses which kinds of files the list shows.
+    pub fn new(
+        player: Rc<Player>,
+        state: Rc<RefCell<PlaylistState>>,
+        types: &gtk::MenuButton,
+    ) -> Rc<Self> {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let selection = gtk::NoSelection::new(Some(store.clone()));
         let list = gtk::ListView::new(Some(selection), None::<gtk::SignalListItemFactory>);
@@ -82,6 +87,7 @@ impl PlaylistPanel {
         for child in [title.upcast_ref::<gtk::Widget>(), count.upcast_ref()] {
             header.append(child);
         }
+        header.append(types);
         header.append(&clear);
         header.append(&close);
 
@@ -629,7 +635,11 @@ mod tests {
                 .collect()
         };
         let state = Rc::new(RefCell::new(PlaylistState::default()));
-        let panel = PlaylistPanel::new(Rc::new(Player::new_probe().unwrap()), state.clone());
+        let panel = PlaylistPanel::new(
+            Rc::new(Player::new_probe().unwrap()),
+            state.clone(),
+            &gtk::MenuButton::new(),
+        );
         let indices = || -> Vec<usize> {
             (0..panel.store.n_items()).filter_map(|position| panel.index_at(position)).collect()
         };

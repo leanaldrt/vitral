@@ -19,9 +19,11 @@ and OpenSubtitles search with a language filter.
 
 Hovering or dragging the seek bar shows the frame at that position, decoded
 inside the app by a second libmpv instance. Playlist pictures use the same path.
-The header and the controls float over the video as glass panels and hide after
-2.4 s without mouse, keyboard or touch input; the window and dialogs are
-translucent.
+The picture reaches every edge of the window. The header and the controls lie
+over it on a shade, without panels, and hide after 2.4 s without mouse, keyboard
+or touch input. Speed and subtitles have their own buttons in the bar, and the
+arrow at the top left returns to the home page, which shows the last file large.
+Next and previous go around the playlist.
 
 Files and folders can be dropped on the window. Files of five minutes or more
 continue where they were left, and the home page lists them with the recent

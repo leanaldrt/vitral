@@ -129,7 +129,7 @@ impl Marks {
         let middle = f64::from(self.area.height()) / 2.0;
         let (start, end) = seek.slider_range();
         let handle = f64::from(start)..=f64::from(end);
-        context.set_source_rgb(0.09, 0.08, 0.12);
+        context.set_source_rgb(0.0, 0.0, 0.0);
         for part in mark_fractions(&self.chapters.borrow(), self.duration.get()) {
             let x = x_of(seek, part);
             if !handle.contains(&x) {

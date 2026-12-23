@@ -9,8 +9,7 @@ use crate::positions::{self, Entry};
 use crate::ui::thumbs;
 use crate::ui::window::{format_time, media_item};
 use gtk::prelude::*;
-use libadwaita as adw;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::Path;
 use std::rc::Rc;
@@ -19,15 +18,30 @@ use std::rc::Rc;
 const LIMIT: usize = 8;
 const CARD_WIDTH: i32 = 216;
 const CARD_HEIGHT: i32 = 122;
+const FEATURE_HEIGHT: i32 = 380;
+const FEATURE_PICTURE: i32 = 1280;
 
 pub struct Home {
     pub widget: gtk::Stack,
+    feature: Feature,
     watching: Section,
     recent: Section,
     open: Box<dyn Fn(&str)>,
     shown: Cell<bool>,
     /// Tells the newest load from those before it.
     load: Cell<u32>,
+}
+
+/// The newest file, as large as the window allows.
+struct Feature {
+    root: gtk::Overlay,
+    picture: gtk::Picture,
+    eyebrow: gtk::Label,
+    title: gtk::Label,
+    left: gtk::Label,
+    play: gtk::Button,
+    remove: gtk::Button,
+    path: RefCell<String>,
 }
 
 struct Section {
@@ -54,25 +68,18 @@ impl Home {
         let watching = Section::new(tr("Continue watching"));
         let recent = Section::new(tr("Recent"));
 
-        let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let title = gtk::Label::new(Some(tr("Home")));
-        title.add_css_class("title-1");
-        title.set_hexpand(true);
-        title.set_halign(gtk::Align::Start);
-        heading.append(&title);
-        heading.append(&open_buttons());
+        let feature = Feature::new();
 
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 22);
-        content.add_css_class("home");
-        content.append(&heading);
-        content.append(&watching.root);
-        content.append(&recent.root);
-        let clamp = adw::Clamp::new();
-        clamp.set_maximum_size(1080);
-        clamp.set_child(Some(&content));
+        let sections = gtk::Box::new(gtk::Orientation::Vertical, 28);
+        sections.add_css_class("home");
+        sections.append(&watching.root);
+        sections.append(&recent.root);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&feature.root);
+        content.append(&sections);
         let scrolled = gtk::ScrolledWindow::new();
         scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-        scrolled.set_child(Some(&clamp));
+        scrolled.set_child(Some(&content));
 
         let widget = gtk::Stack::new();
         // First the one with the buttons and no cards yet: a lost drive may keep
@@ -80,14 +87,34 @@ impl Home {
         widget.add_named(&scrolled, Some("shelves"));
         widget.add_named(&welcome(), Some("welcome"));
 
-        Rc::new(Self {
+        let this = Rc::new(Self {
             widget,
+            feature,
             watching,
             recent,
             open: Box::new(open),
             shown: Cell::default(),
             load: Cell::default(),
-        })
+        });
+        {
+            let home = Rc::downgrade(&this);
+            this.feature.play.connect_clicked(move |_| {
+                if let Some(home) = home.upgrade() {
+                    let path = home.feature.path.borrow().clone();
+                    (home.open)(&path);
+                }
+            });
+        }
+        {
+            let home = Rc::downgrade(&this);
+            this.feature.remove.connect_clicked(move |_| {
+                if let Some(home) = home.upgrade() {
+                    positions::forget(&home.feature.path.borrow());
+                    home.reload();
+                }
+            });
+        }
+        this
     }
 
     /// Call it while the page is on screen: it loads once per visit.
@@ -119,11 +146,119 @@ impl Home {
     }
 
     fn fill(self: &Rc<Self>, shelves: &Shelves) {
-        self.watching.fill(self, &shelves.watching);
-        self.recent.fill(self, &shelves.recent);
-        let nothing = shelves.watching.is_empty() && shelves.recent.is_empty();
-        self.widget.set_visible_child_name(if nothing { "welcome" } else { "shelves" });
+        let (feature, watching, recent) = shelves.split();
+        self.watching.fill(self, watching);
+        self.recent.fill(self, recent);
+        if let Some(card) = feature {
+            self.feature.show(card);
+        }
+        let page = if feature.is_none() { "welcome" } else { "shelves" };
+        self.widget.set_visible_child_name(page);
     }
+}
+
+impl Shelves {
+    /// The card shown large and what is left for each section.
+    fn split(&self) -> (Option<&Card>, &[Card], &[Card]) {
+        if let Some((first, rest)) = self.watching.split_first() {
+            (Some(first), rest, &self.recent)
+        } else if let Some((first, rest)) = self.recent.split_first() {
+            (Some(first), &[], rest)
+        } else {
+            (None, &[], &[])
+        }
+    }
+}
+
+impl Feature {
+    fn new() -> Self {
+        let space = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        space.set_size_request(-1, FEATURE_HEIGHT);
+        let picture = gtk::Picture::new();
+        picture.set_content_fit(gtk::ContentFit::Cover);
+        let label = |class: &str| {
+            let label = gtk::Label::new(None);
+            label.add_css_class(class);
+            label.set_xalign(0.0);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            label
+        };
+        let eyebrow = label("eyebrow");
+        let title = label("feature-title");
+        title.set_wrap(true);
+        title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        title.set_lines(2);
+        let left = label("dim-label");
+
+        let play = gtk::Button::new();
+        play.add_css_class("primary");
+        play.set_visible(false);
+        let remove = gtk::Button::from_icon_name("window-close-symbolic");
+        remove.add_css_class("flat");
+        remove.set_tooltip_text(Some(tr("Remove from this list")));
+        remove.set_visible(false);
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        buttons.set_margin_top(12);
+        buttons.append(&play);
+        buttons.append(&open_buttons());
+        buttons.append(&remove);
+
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        text.add_css_class("feature-text");
+        for child in [&eyebrow, &title, &left] {
+            text.append(child);
+        }
+        text.append(&buttons);
+        // The words sit at the bottom of a shade that covers the whole picture.
+        text.set_valign(gtk::Align::End);
+        let shade = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        shade.add_css_class("feature-shade");
+        text.set_vexpand(true);
+        shade.append(&text);
+
+        let root = gtk::Overlay::new();
+        root.add_css_class("feature");
+        root.set_overflow(gtk::Overflow::Hidden);
+        root.set_child(Some(&space));
+        root.add_overlay(&picture);
+        root.add_overlay(&shade);
+        Self {
+            root,
+            picture,
+            eyebrow,
+            title,
+            left,
+            play,
+            remove,
+            path: RefCell::default(),
+        }
+    }
+
+    fn show(&self, card: &Card) {
+        let started = card.left_at.is_some();
+        self.path.replace(card.item.path.clone());
+        self.eyebrow.set_text(if started { tr("Continue watching") } else { tr("Recent") });
+        self.title.set_text(&card.item.title);
+        self.left.set_visible(started);
+        if let Some((position, length)) = card.left_at {
+            self.left.set_text(&time_left(position, length));
+        }
+        self.play.set_label(if started { tr("Continue") } else { tr("Play") });
+        self.play.set_visible(true);
+        self.remove.set_visible(started);
+        self.picture.set_paintable(gdk::Paintable::NONE);
+        let picture = self.picture.downgrade();
+        let at = card.left_at.map(|(position, _)| position);
+        thumbs::load_at(&card.item.path, card.item.kind, FEATURE_PICTURE, at, move |texture| {
+            if let Some(picture) = picture.upgrade() {
+                picture.set_paintable(texture);
+            }
+        });
+    }
+}
+
+fn time_left(position: f64, length: f64) -> String {
+    tr_with("{} left", format_time((length - position).max(0.0)))
 }
 
 impl Section {
@@ -131,16 +266,16 @@ impl Section {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
         root.set_visible(false);
         let heading = gtk::Label::new(Some(title));
-        heading.add_css_class("title-4");
+        heading.add_css_class("section-title");
         heading.set_halign(gtk::Align::Start);
         root.append(&heading);
         let cards = gtk::FlowBox::new();
         cards.set_selection_mode(gtk::SelectionMode::None);
         cards.set_homogeneous(true);
         cards.set_min_children_per_line(2);
-        cards.set_max_children_per_line(4);
-        cards.set_column_spacing(12);
-        cards.set_row_spacing(12);
+        cards.set_max_children_per_line(6);
+        cards.set_column_spacing(16);
+        cards.set_row_spacing(20);
         root.append(&cards);
         Self { root, cards }
     }
@@ -201,7 +336,7 @@ fn card_widget(home: &Rc<Home>, card: &Card) -> gtk::Overlay {
         progress.set_fraction(watched(position, length));
         progress.set_valign(gtk::Align::End);
         frame.add_overlay(&progress);
-        let left = gtk::Label::new(Some(&tr_with("{} left", format_time((length - position).max(0.0)))));
+        let left = gtk::Label::new(Some(&time_left(position, length)));
         left.add_css_class("caption");
         left.add_css_class("dim-label");
         left.set_halign(gtk::Align::Start);
@@ -301,7 +436,6 @@ fn open_buttons() -> gtk::Box {
     buttons.set_halign(gtk::Align::Center);
     buttons.set_valign(gtk::Align::Center);
     let file = gtk::Button::with_label(tr("Open Files"));
-    file.add_css_class("suggested-action");
     file.set_action_name(Some("win.open-file"));
     let folder = gtk::Button::with_label(tr("Open Folder"));
     folder.set_action_name(Some("win.open-folder"));
@@ -368,6 +502,21 @@ mod tests {
         assert_eq!(shelves.watching[0].left_at, Some((60.0, 600.0)));
         assert_eq!(paths(&shelves.recent), ["d/c.mp3", "https://x.test/v"]);
         assert_eq!(shelves.recent[0].item.title, "T d/c.mp3");
+    }
+
+    #[test]
+    fn the_file_shown_large_is_not_repeated_below() {
+        let history = || vec![played("c.mp3", 8), played("d.mp3", 7)];
+        let started = shelves(vec![left("a.mkv", 1), left("b.mkv", 2)], history(), |_| true);
+        let (feature, watching, recent) = started.split();
+        assert_eq!(feature.map(|card| card.item.path.as_str()), Some("b.mkv"));
+        assert_eq!((paths(watching), paths(recent)), (vec!["a.mkv"], vec!["c.mp3", "d.mp3"]));
+
+        let played = shelves(Vec::new(), history(), |_| true);
+        let (feature, watching, recent) = played.split();
+        assert_eq!(feature.map(|card| card.item.path.as_str()), Some("c.mp3"));
+        assert_eq!((watching.len(), paths(recent)), (0, vec!["d.mp3"]));
+        assert!(Shelves::default().split().0.is_none());
     }
 
     #[test]

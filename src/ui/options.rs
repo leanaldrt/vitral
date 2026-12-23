@@ -38,7 +38,11 @@ impl Page {
 }
 
 pub struct Options {
+    /// The speed, the subtitles and the rest, side by side.
+    pub widget: gtk::Box,
     pub button: gtk::MenuButton,
+    speed: gtk::Button,
+    subtitles: gtk::Button,
     pages: gtk::Stack,
     player: Rc<Player>,
 }
@@ -91,7 +95,28 @@ impl Options {
         button.set_icon_name("emblem-system-symbolic");
         button.set_tooltip_text(Some(tr("Playback options")));
         button.set_popover(Some(&popover));
-        Rc::new(Self { button, pages, player })
+        let speed = gtk::Button::with_label(&speed_label(1.0));
+        speed.set_tooltip_text(Some(tr("Speed")));
+        let subtitles = gtk::Button::from_icon_name("media-view-subtitles-symbolic");
+        subtitles.set_tooltip_text(Some(tr("Subtitles")));
+        let widget = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        for shortcut in [&speed, &subtitles] {
+            shortcut.add_css_class("flat");
+            widget.append(shortcut);
+        }
+        widget.append(&button);
+        let this = Rc::new(Self { widget, button, speed, subtitles, pages, player });
+        for (shortcut, page) in
+            [(&this.speed, Page::Playback), (&this.subtitles, Page::Subtitles)]
+        {
+            let options = Rc::downgrade(&this);
+            shortcut.connect_clicked(move |_| {
+                if let Some(options) = options.upgrade() {
+                    options.open(page);
+                }
+            });
+        }
+        this
     }
 
     pub fn open(&self, page: Page) {
@@ -116,12 +141,20 @@ impl Options {
         };
         show(Page::Picture, kind == MediaKind::Video);
         show(Page::Chapters, chapters);
-        // The bar has no room to tell the speed, but a hint costs nothing.
-        if (speed_of(&self.player) - 1.0).abs() < 0.01 {
-            self.button.remove_css_class("accent");
-        } else {
-            self.button.add_css_class("accent");
-        }
+        self.subtitles.set_visible(kind == MediaKind::Video);
+        let speed = speed_of(&self.player);
+        self.speed.set_label(&speed_label(speed));
+        accent(&self.speed, (speed - 1.0).abs() > 0.01);
+        let shown = self.player.get_string("sid").is_some_and(|track| track != "no");
+        accent(&self.subtitles, shown);
+    }
+}
+
+fn accent(button: &gtk::Button, on: bool) {
+    if on {
+        button.add_css_class("accent");
+    } else {
+        button.remove_css_class("accent");
     }
 }
 

@@ -43,7 +43,7 @@ pub struct PlayerWindow {
     playlist: Rc<RefCell<PlaylistState>>,
     duration: Rc<Cell<f64>>,
     header: adw::HeaderBar,
-    title: adw::WindowTitle,
+    title: gtk::Label,
     stack: gtk::Stack,
     video_area: gtk::GLArea,
     toast: adw::ToastOverlay,
@@ -119,27 +119,24 @@ impl PlayerWindow {
         let toolbar = adw::ToolbarView::new();
         toolbar.set_extend_content_to_top_edge(true);
         let header = adw::HeaderBar::new();
-        let title = adw::WindowTitle::new("Vitral", tr("Video, audio and images"));
-        header.set_title_widget(Some(&title));
+        header.set_show_title(false);
 
-        let open_menu = gio::Menu::new();
-        open_menu.append(Some(tr("Open Files…")), Some("win.open-file"));
-        open_menu.append(Some(tr("Open Folder…")), Some("win.open-folder"));
-        open_menu.append(Some(tr("Open URL…")), Some("win.open-url"));
-
-        let open_button = gtk::MenuButton::new();
-        open_button.set_icon_name("folder-open-symbolic");
-        open_button.set_tooltip_text(Some(tr("Open media")));
-        open_button.set_menu_model(Some(&open_menu));
-        header.pack_start(&open_button);
-
-        let home_button = gtk::Button::from_icon_name("go-home-symbolic");
+        let home_button = gtk::Button::from_icon_name("go-previous-symbolic");
         home_button.set_tooltip_text(Some(tr("Home")));
         home_button.set_action_name(Some("win.home"));
         home_button.set_visible(false);
         header.pack_start(&home_button);
+        let title = gtk::Label::new(Some("Vitral"));
+        title.add_css_class("now-title");
+        title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        header.pack_start(&title);
 
         let main_menu = gio::Menu::new();
+        let open_menu = gio::Menu::new();
+        open_menu.append(Some(tr("Open Files…")), Some("win.open-file"));
+        open_menu.append(Some(tr("Open Folder…")), Some("win.open-folder"));
+        open_menu.append(Some(tr("Open URL…")), Some("win.open-url"));
+        main_menu.append_section(None, &open_menu);
         main_menu.append(Some(tr("History")), Some("win.history"));
         main_menu.append(Some(tr("Preferences")), Some("win.preferences"));
         main_menu.append(Some(tr("Video Settings")), Some("win.preferences-video"));
@@ -156,7 +153,6 @@ impl PlayerWindow {
 
         let (filter_button, filter_ui) =
             build_filter_button(playlist.clone(), settings.clone());
-        header.pack_end(&filter_button);
 
         let playlist_button = gtk::Button::from_icon_name("view-list-symbolic");
         playlist_button.set_tooltip_text(Some(tr("Playlist (Ctrl+P)")));
@@ -215,7 +211,7 @@ impl PlayerWindow {
             NextCard::new(move || play_next(&player, &mut playlist.borrow_mut()))
         };
         overlay.add_overlay(&next_card.widget);
-        let panel = PlaylistPanel::new(player.clone(), playlist.clone());
+        let panel = PlaylistPanel::new(player.clone(), playlist.clone(), &filter_button);
         overlay.add_overlay(&panel.widget);
         overlay.add_overlay(&controls_revealer);
         let preview = Preview::new();
@@ -238,7 +234,6 @@ impl PlayerWindow {
             &header,
             &controls_revealer,
             &[
-                &open_button,
                 &menu_button,
                 &filter_button,
                 &controls.options.button,
@@ -890,6 +885,7 @@ impl PlayerWindow {
         let total = controls.total.clone();
         let play_button = controls.play_button.clone();
         let seek_row = controls.seek_row.clone();
+        let times = controls.times.clone();
         let title = self.title.clone();
         let stack = self.stack.clone();
         let kind = self.kind.clone();
@@ -929,6 +925,7 @@ impl PlayerWindow {
                 seek.adjustment().set_value(0.0);
             }
             seek_row.set_visible(length > 0.0);
+            times.set_visible(length > 0.0);
             let paused = player.get_flag("pause").unwrap_or(false);
             if file_failed.get() {
                 // libmpv already moved on to the next file it could open.
@@ -958,9 +955,9 @@ impl PlayerWindow {
                     .and_then(|index| state.items.get(index))
                     .map(|item| (item.path.clone(), item.title.clone()))
             } {
-                title.set_subtitle(&item_title);
+                title.set_text(&item_title);
             } else if let Some(media_title) = player.get_string("media-title") {
-                title.set_subtitle(&media_title);
+                title.set_text(&media_title);
             }
 
             // Only once libmpv plays it: until then the times are not its own.
@@ -1029,7 +1026,7 @@ impl PlayerWindow {
             home_button.set_visible(!at_home);
             if at_home {
                 stack.set_visible_child_name("empty");
-                title.set_subtitle(tr("Video, audio and images"));
+                title.set_text("Vitral");
                 next_card.hide();
                 home.enter();
                 return;
@@ -1054,7 +1051,7 @@ impl PlayerWindow {
                     image_mode.set(is_image);
                     let chrome = !is_image;
                     play_button.set_visible(chrome);
-                    options.button.set_visible(chrome);
+                    options.widget.set_visible(chrome);
                     volume.set_visible(chrome);
                 }
                 match current_kind {
@@ -1168,7 +1165,8 @@ struct Controls {
     elapsed: gtk::Label,
     total: gtk::Label,
     play_button: gtk::Button,
-    seek_row: gtk::Box,
+    seek_row: gtk::Overlay,
+    times: gtk::Box,
     options: Rc<Options>,
     fullscreen_button: gtk::Button,
     volume: gtk::ScaleButton,
@@ -1189,10 +1187,10 @@ struct AudioPage {
 const COVER_SIZE: i32 = 280;
 
 fn build_audio_page() -> AudioPage {
-    let widget = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    let widget = gtk::Box::new(gtk::Orientation::Horizontal, 36);
     widget.set_valign(gtk::Align::Center);
     widget.set_halign(gtk::Align::Center);
-    widget.add_css_class("empty-state");
+    widget.add_css_class("music");
 
     let icon = gtk::Image::from_icon_name("audio-x-generic-symbolic");
     icon.set_pixel_size(96);
@@ -1219,19 +1217,31 @@ fn build_audio_page() -> AudioPage {
     widget.append(&square_height);
 
     let title = gtk::Label::new(Some(tr("Unknown title")));
-    title.add_css_class("title-1");
+    title.add_css_class("music-title");
     title.set_wrap(true);
-    title.set_justify(gtk::Justification::Center);
-    widget.append(&title);
+    title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    title.set_lines(3);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.set_max_width_chars(18);
+    let words = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    words.set_valign(gtk::Align::End);
+    words.append(&title);
 
     let artist = gtk::Label::new(Some(""));
     artist.add_css_class("title-4");
     artist.add_css_class("dim-label");
-    widget.append(&artist);
+    words.append(&artist);
 
     let album = gtk::Label::new(Some(""));
     album.add_css_class("dim-label");
-    widget.append(&album);
+    words.append(&album);
+    for label in [&title, &artist, &album] {
+        label.set_xalign(0.0);
+    }
+    for label in [&artist, &album] {
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    }
+    widget.append(&words);
 
     AudioPage {
         backdrop: Rc::new(Backdrop::new(&widget)),
@@ -1295,26 +1305,31 @@ fn build_controls(
     controls.add_css_class("controls");
     controls.set_visible(false);
 
-    let seek_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let elapsed = gtk::Label::new(Some("0:00"));
-    elapsed.add_css_class("time-label");
-    elapsed.set_halign(gtk::Align::Start);
-    let total = gtk::Label::new(Some("0:00"));
-    total.add_css_class("time-label");
-    total.set_halign(gtk::Align::End);
+    let time = |text| {
+        let label = gtk::Label::new(Some(text));
+        label.add_css_class("time-label");
+        label
+    };
+    let elapsed = time("0:00");
+    let total = time("0:00");
+    let bar = time("/");
+    for label in [&bar, &total] {
+        label.add_css_class("dim-label");
+    }
+    let times = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+    times.set_margin_start(8);
+    for label in [&elapsed, &bar, &total] {
+        times.append(label);
+    }
     let seek = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
     seek.set_draw_value(false);
     seek.set_hexpand(true);
     seek.add_css_class("seek");
-    seek_row.append(&elapsed);
     let marks = Marks::new(&seek);
-    seek_row.append(&marks.widget);
-    seek_row.append(&total);
-    controls.append(&seek_row);
+    controls.append(&marks.widget);
 
-    let buttons = gtk::CenterBox::new();
-    let left = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-    let right = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    let left = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    left.set_hexpand(true);
 
     let prev = gtk::Button::from_icon_name("media-skip-backward-symbolic");
     prev.add_css_class("flat");
@@ -1340,13 +1355,9 @@ fn build_controls(
         next.connect_clicked(move |_| play_step(&player, &playlist, &osd, 1));
     }
 
-    let center = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    center.append(&prev);
-    center.append(&play_button);
-    center.append(&next);
-    buttons.set_center_widget(Some(&center));
-    buttons.set_start_widget(Some(&left));
-    buttons.set_end_widget(Some(&right));
+    left.append(&play_button);
+    left.append(&prev);
+    left.append(&next);
 
     let volume_adjustment = gtk::Adjustment::new(100.0, 0.0, 150.0, 5.0, 10.0, 0.0);
     let volume = gtk::ScaleButton::new(
@@ -1374,25 +1385,29 @@ fn build_controls(
         });
     }
     left.append(&volume);
+    left.append(&times);
 
     let options = Options::new(window, player, playlist, toast, settings);
-    right.append(&options.button);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    buttons.append(&left);
+    buttons.append(&options.widget);
 
     let fullscreen = gtk::Button::from_icon_name("view-fullscreen-symbolic");
     fullscreen.add_css_class("flat");
     fullscreen.set_tooltip_text(Some(tr("Fullscreen (F11)")));
     fullscreen.set_action_name(Some("win.fullscreen"));
-    right.append(&fullscreen);
+    buttons.append(&fullscreen);
 
     controls.append(&buttons);
     Controls {
         widget: controls,
         seek,
+        seek_row: marks.widget.clone(),
         marks,
         elapsed,
         total,
         play_button,
-        seek_row,
+        times,
         options,
         fullscreen_button: fullscreen,
         volume,
@@ -1489,7 +1504,7 @@ impl Osd {
         let label = gtk::Label::new(None);
         label.add_css_class("osd-note");
         label.set_halign(gtk::Align::Center);
-        label.set_valign(gtk::Align::Start);
+        label.set_valign(gtk::Align::Center);
         label.set_can_target(false);
         label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         label.set_visible(false);

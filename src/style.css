@@ -1,23 +1,15 @@
-/* Colors of the app icon's glass. */
-@define-color accent_bg_color #7c5cff;
-@define-color accent_color #a893ff;
-@define-color accent_fg_color white;
-@define-color window_bg_color #131218;
-@define-color headerbar_bg_color #1b1a22;
-@define-color popover_bg_color #23212c;
-@define-color dialog_bg_color #1c1a23;
+/* Black, white and one coral accent. The picture reaches every edge: nothing
+   that floats over it has a frame, only a shade that keeps it readable. */
+@define-color accent_bg_color #ff6a4d;
+@define-color accent_color #ff8a70;
+@define-color accent_fg_color #0b0b0b;
+@define-color window_bg_color #0b0b0b;
+@define-color headerbar_bg_color #0b0b0b;
+@define-color popover_bg_color #181818;
+@define-color dialog_bg_color #141414;
 
 window {
-  background-color: alpha(@window_bg_color, 0.58);
-  background-image: linear-gradient(160deg, alpha(@window_bg_color, 0.72), alpha(@window_bg_color, 0.38));
-}
-
-/* GTK gives popovers the .background class; without this the window gradient
-   paints a square behind the rounded card. */
-popover.background,
-.popover.background {
-  background-color: transparent;
-  background-image: none;
+  background-color: @window_bg_color;
 }
 
 .toolbar-view,
@@ -30,180 +22,156 @@ toast-overlay {
   background-image: none;
 }
 
-/* Header and playback bar: panes of dark glass that float over the picture. */
-headerbar,
-.controls,
-.side-panel {
-  border: 1px solid alpha(white, 0.10);
-  background-color: alpha(#17151e, 0.80);
-  background-image: linear-gradient(to bottom, alpha(white, 0.06), alpha(white, 0.01));
-  box-shadow: 0 6px 24px alpha(black, 0.30);
-}
-
-headerbar {
-  margin: 8px 10px;
-  padding: 0 4px;
-  min-height: 40px;
-  border-radius: 14px;
-}
-
 .top-bar,
 .bottom-bar {
   background: none;
-  background-image: none;
   box-shadow: none;
 }
 
-popover,
-.popover {
-  background: none;
-  background-image: none;
+/* Header and playback bar: a shade that fades into the picture. */
+headerbar {
+  min-height: 52px;
+  padding: 0 10px 14px;
   border: none;
   box-shadow: none;
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, alpha(black, 0.78), alpha(black, 0));
 }
 
-popover > contents,
-.popover > contents {
-  background-color: alpha(@popover_bg_color, 0.74);
-  background-image: linear-gradient(160deg, alpha(white, 0.06), alpha(white, 0.0));
-  border: 1px solid alpha(white, 0.12);
-  border-radius: 14px;
-  box-shadow: 0 14px 34px alpha(black, 0.32);
-}
-
-.dialog {
-  background-color: alpha(@popover_bg_color, 0.82);
-  background-image: linear-gradient(160deg, alpha(white, 0.05), alpha(white, 0.0));
-  border: 1px solid alpha(white, 0.12);
-}
-
-.empty-state {
-  padding: 48px;
-}
-
-.open-button {
-  padding: 8px 20px;
-  border-radius: 12px;
-}
-
-.empty-state .title-1 {
-  font-size: 1.6rem;
-  font-weight: 800;
-}
-
-.empty-icon {
-  color: alpha(currentColor, 0.55);
+.now-title {
+  margin-left: 8px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-shadow: 0 1px 6px alpha(black, 0.8);
 }
 
 .controls {
-  margin: 8px 10px 10px;
-  padding: 8px 12px;
-  border-radius: 18px;
+  padding: 34px 18px 12px;
+  background-image: linear-gradient(to top, alpha(black, 0.88), alpha(black, 0.6) 55%, alpha(black, 0));
 }
 
 headerbar button,
 .controls button {
-  min-height: 32px;
-  min-width: 32px;
+  min-height: 36px;
+  min-width: 36px;
   padding: 0;
-  border-radius: 10px;
+  border-radius: 6px;
+  -gtk-icon-shadow: 0 1px 5px alpha(black, 0.7);
 }
 
-headerbar menubutton > button.text-button {
-  padding: 0 10px;
+headerbar windowcontrols > button,
+headerbar windowcontrols > button > image {
+  background: none;
+  border-radius: 6px;
+}
+
+headerbar windowcontrols > button:hover {
+  background-color: alpha(white, 0.14);
 }
 
 .controls menubutton > button:not(:hover):not(:checked),
-.controls scalebutton > button:not(:hover):not(:checked) {
+.controls scalebutton > button:not(:hover):not(:checked),
+.controls .play {
   background: none;
+  box-shadow: none;
+}
+
+.controls button.text-button {
+  padding: 0 8px;
+  font-weight: 700;
+  font-feature-settings: "tnum";
 }
 
 .controls .play {
-  min-width: 42px;
-  min-height: 42px;
-  border-radius: 21px;
-  -gtk-icon-size: 20px;
-  background-image: linear-gradient(135deg, #9a7dff, #5f8bff);
-  color: white;
+  min-width: 48px;
+  min-height: 48px;
+  -gtk-icon-size: 30px;
 }
 
 .controls .play:hover {
-  filter: brightness(1.12);
+  background-color: alpha(white, 0.12);
 }
 
 .controls button.accent {
   color: @accent_color;
 }
 
-/* The bar grows under the pointer, which shows that it can be dragged. */
+/* A thin line that grows under the pointer, where its handle shows up. */
 .controls scale.seek {
-  padding: 6px 0;
+  padding: 8px 0;
   min-height: 12px;
 }
 
 .controls scale.seek > trough {
-  min-height: 4px;
-  border-radius: 4px;
-  background-color: alpha(white, 0.20);
+  min-height: 3px;
+  border-radius: 0;
+  background-color: alpha(white, 0.28);
   transition: min-height 120ms ease;
 }
 
 .controls scale.seek:hover > trough {
-  min-height: 7px;
+  min-height: 6px;
 }
 
 .controls scale.seek > trough > highlight {
-  border-radius: 4px;
-  background-image: linear-gradient(to right, #9a7dff, #5f8bff);
+  border-radius: 0;
+  background-color: @accent_bg_color;
+  background-image: none;
 }
 
 .controls scale.seek > trough > slider {
   min-width: 14px;
   min-height: 14px;
   margin: -6px;
-  background-color: white;
-  box-shadow: 0 1px 5px alpha(black, 0.5);
+  background-color: @accent_bg_color;
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.controls scale.seek:hover > trough > slider,
+.controls scale.seek:focus-visible > trough > slider {
+  opacity: 1;
 }
 
 .time-label {
   font-feature-settings: "tnum";
-  font-size: 0.85rem;
-  color: alpha(white, 0.85);
-  min-width: 3.6em;
+  font-weight: 600;
+  text-shadow: 0 1px 5px alpha(black, 0.7);
 }
 
 .track-list {
   padding: 6px;
 }
 
-.track-list button {
+popover > contents,
+.popover > contents {
+  background-color: @popover_bg_color;
+  border: 1px solid alpha(white, 0.10);
   border-radius: 8px;
 }
 
 /* Picture over the seek bar. */
 .scrub-frame {
-  border-radius: 12px;
-  border: 1px solid alpha(white, 0.16);
-  background-color: #0c0b10;
-  box-shadow: 0 8px 22px alpha(black, 0.45);
+  border-radius: 4px;
+  background-color: black;
 }
 
 .scrub-time {
-  background-color: alpha(black, 0.68);
+  background-color: alpha(black, 0.75);
   color: white;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
+  font-weight: 700;
   font-feature-settings: "tnum";
   padding: 2px 8px;
-  border-radius: 8px;
+  border-radius: 4px;
   margin: 6px;
 }
 
-/* Between the header and the playback bar, which stay usable. */
+/* A column from top to bottom; the bars pass over its ends. */
 .side-panel {
-  margin: 66px 10px 116px 0;
-  padding: 10px;
-  border-radius: 18px;
-  background-color: alpha(#17151e, 0.92);
+  padding: 62px 14px 118px;
+  background-color: alpha(#0b0b0b, 0.94);
 }
 
 .playlist {
@@ -212,17 +180,17 @@ headerbar menubutton > button.text-button {
 
 .playlist > row {
   padding: 0;
-  margin: 1px 0;
-  border-radius: 12px;
+  border-radius: 6px;
 }
 
 .playlist-row {
-  padding: 6px;
-  border-radius: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
 }
 
 .playlist-row.playing {
-  background-color: alpha(@accent_bg_color, 0.24);
+  background-color: alpha(white, 0.08);
+  box-shadow: inset 3px 0 @accent_bg_color;
 }
 
 .playlist-row.playing label.caption {
@@ -243,20 +211,148 @@ headerbar menubutton > button.text-button {
 }
 
 .playlist-thumb {
-  border-radius: 8px;
+  border-radius: 3px;
   background-color: alpha(white, 0.07);
 }
 
+.empty-state {
+  padding: 48px;
+}
+
+.empty-state .title-1 {
+  font-size: 2.2rem;
+  font-weight: 800;
+}
+
+.empty-icon {
+  color: alpha(currentColor, 0.4);
+}
+
+.open-button {
+  padding: 8px 18px;
+  border-radius: 6px;
+  background-color: alpha(white, 0.14);
+}
+
+.open-button:hover {
+  background-color: alpha(white, 0.24);
+}
+
+.primary {
+  padding: 8px 26px;
+  border-radius: 6px;
+  background-color: white;
+  color: #0b0b0b;
+  font-weight: 800;
+}
+
+.primary:hover {
+  background-color: @accent_bg_color;
+}
+
+/* Home: one picture from edge to edge, then the rest in rows. */
+.feature {
+  background-color: #1a1a1a;
+}
+
+.feature-shade {
+  background-image:
+    linear-gradient(to top, #0b0b0b, alpha(#0b0b0b, 0) 75%),
+    linear-gradient(to right, alpha(#0b0b0b, 0.8), alpha(#0b0b0b, 0) 80%);
+}
+
+.feature-text {
+  padding: 0 32px 24px;
+}
+
+.eyebrow {
+  color: @accent_color;
+  font-weight: 700;
+}
+
+.feature-title {
+  font-size: 2.3rem;
+  font-weight: 800;
+}
+
+.section-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.home {
+  padding: 16px 32px 36px;
+}
+
+.home flowboxchild {
+  padding: 0;
+  background: none;
+}
+
+.media-card {
+  padding: 0;
+  border-radius: 4px;
+  background: none;
+  font-weight: 600;
+}
+
+.card-frame {
+  border-radius: 4px;
+  background-color: alpha(white, 0.07);
+  transition: filter 120ms ease;
+}
+
+.media-card:hover .card-frame {
+  filter: brightness(1.25);
+}
+
+.media-card progressbar > trough {
+  min-height: 3px;
+  border-radius: 0;
+  background-color: alpha(black, 0.6);
+}
+
+.media-card progressbar > trough > progress {
+  min-height: 3px;
+  border-radius: 0;
+  background-color: @accent_bg_color;
+}
+
+.card-remove {
+  margin: 6px;
+  padding: 0;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 4px;
+  background-color: alpha(black, 0.75);
+  color: white;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.card-root:hover .card-remove,
+.card-remove:focus-visible {
+  opacity: 1;
+}
+
+.music {
+  padding: 60px 36px 90px;
+}
+
+.music-title {
+  font-size: 2.3rem;
+  font-weight: 800;
+}
+
 .cover {
-  border-radius: 20px;
-  background-color: alpha(white, 0.06);
+  border-radius: 4px;
+  background-color: alpha(white, 0.07);
 }
 
 /* Windows with GPU composition: window surfaces are opaque, so nothing may be
    drawn outside them or rely on the desktop showing through. Windows rounds
    the corners. */
 window.gpu-window {
-  background-color: @window_bg_color;
   box-shadow: none;
   border-radius: 0;
   outline: none;
@@ -264,7 +360,6 @@ window.gpu-window {
 
 window.gpu-window popover > contents {
   margin: 0;
-  background-color: @popover_bg_color;
   border-radius: 0;
   box-shadow: none;
 }
@@ -282,85 +377,26 @@ window.gpu-window tooltip {
 }
 
 .osd-note {
-  margin-top: 74px;
-  padding: 8px 18px;
-  border-radius: 12px;
-  background-color: alpha(#17151e, 0.86);
+  margin: 0 24px;
+  padding: 10px 22px;
+  border-radius: 6px;
+  background-color: alpha(black, 0.72);
   color: white;
+  font-size: 1.15rem;
   font-weight: 700;
-  font-feature-settings: "tnum";
-}
-
-.controls menubutton > button.text-button {
-  padding: 0 8px;
   font-feature-settings: "tnum";
 }
 
 .key-cap {
   padding: 3px 9px;
-  border-radius: 7px;
-  background-color: alpha(white, 0.10);
-  border-bottom: 2px solid alpha(white, 0.16);
+  border-radius: 4px;
+  background-color: alpha(white, 0.12);
   font-size: 0.85rem;
 }
 
 /* Above the controls, so a notice never covers the playback buttons. */
 toast {
   margin-bottom: 108px;
-}
-
-.home {
-  padding: 74px 24px 28px;
-}
-
-/* The card inside shows the pointer and the focus. */
-.home flowboxchild {
-  padding: 0;
-  background: none;
-}
-
-.media-card {
-  padding: 8px;
-  border-radius: 16px;
-  font-weight: 600;
-}
-
-.card-frame {
-  border-radius: 11px;
-  background-color: alpha(white, 0.06);
-}
-
-.media-card progressbar {
-  margin: 0 8px 8px;
-}
-
-.media-card progressbar > trough {
-  min-height: 4px;
-  border-radius: 4px;
-  background-color: alpha(black, 0.55);
-}
-
-.media-card progressbar > trough > progress {
-  min-height: 4px;
-  border-radius: 4px;
-  background-image: linear-gradient(to right, #9a7dff, #5f8bff);
-}
-
-.card-remove {
-  margin: 14px;
-  padding: 0;
-  min-width: 28px;
-  min-height: 28px;
-  border-radius: 14px;
-  background-color: alpha(black, 0.66);
-  color: white;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.card-root:hover .card-remove,
-.card-remove:focus-visible {
-  opacity: 1;
 }
 
 .options {
@@ -372,12 +408,10 @@ toast {
   padding: 4px 12px;
 }
 
-/* Above the playback bar, like the notices. */
+/* Above the notices, which are above the playback bar. */
 .next-card {
-  margin: 0 20px 122px 0;
+  margin: 0 20px 168px 0;
   padding: 12px;
-  border-radius: 18px;
-  border: 1px solid alpha(white, 0.10);
-  background-color: alpha(#17151e, 0.92);
-  box-shadow: 0 6px 24px alpha(black, 0.30);
+  border-radius: 6px;
+  background-color: alpha(#0b0b0b, 0.92);
 }
