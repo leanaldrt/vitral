@@ -30,9 +30,9 @@ Doble subtitulo,Subtitulos,opcional,no,no,Issue #95 cerrado en original; evaluar
 Generar subtitulos automaticos con Parakeet Ultra,Subtitulos,imprescindible,no,si,Local; timestamps por palabra; pedido explicito
 Descarga y gestion del pack de IA,Subtitulos,importante,no,si,~900 MB modelo + ~30 MB binario; cancelable
 Progreso y cancelacion de transcripcion,Subtitulos,importante,no,si,Proceso hijo con estado
-Capítulos,Motor,importante,si,no,Menu y seek
+Capítulos,Motor,importante,si,si,Menu y Re Pag / Av Pag
 A-B loop,Motor,opcional,si,no,
-Velocidad de reproduccion,Motor,importante,si,no,
+Velocidad de reproduccion,Motor,importante,si,si,
 Skip silence,Motor,opcional,si,no,
 Brillo/contraste/gamma/saturacion,Video,importante,si,si,
 Zoom y panscan,Video,importante,si,parcial,
@@ -41,7 +41,7 @@ Shaders / upscaling,Video,opcional,parcial,no,Issue #97
 HDR / tonemapping,Video,opcional,parcial,no,Issue #84; depende de GPU
 Decodificacion por hardware,Video,importante,si,si,hwdec configurable
 gpu-next,Video,opcional,si,no,
-Miniatura en la barra de progreso,UI,opcional,si,no,thumbnail preview
+Miniatura en la barra de progreso,UI,opcional,si,si,thumbnail preview
 Captura de pantalla,UI,importante,si,si,Directorio y plantilla configurables (issue #80)
 Info de media (codec/contenedor/resolucion),UI,importante,no,parcial,"Clave para ""todos los formatos"""
 Modo audio con caratula y metadatos,UI,imprescindible,no,si,Titulo/artista/album/caratula
@@ -51,10 +51,10 @@ Ocultar cursor y controles,UI,importante,si,parcial,
 Ventanas multiples,UI,opcional,si,no,
 Abrir URL de red,Red,importante,si,si,
 Integracion yt-dlp,Red,importante,si,si,Formatos web
-MPRIS,Integracion,importante,si,si,
+Controles multimedia del sistema,Integracion,importante,si,si,Panel de Windows (SMTC); en el original es MPRIS
 Integracion con el gestor de archivos (CLI/abrir con),Integracion,imprescindible,si,si,do_open
 Preferencias persistentes,Config,imprescindible,si,si,GSettings
 Atajos de teclado configurables,Config,importante,parcial,no,Input.conf + atajos de app
-Traducciones,Config,opcional,si,no,Empezar es/en
+Traducciones,Config,opcional,si,si,Ingles y espanol
 Empaquetado AppImage (Linux) y formatos Mac/Windows,Distribucion,opcional,si,no,AppImage verificable en Linux; Mac/Windows requieren CI nativo; sin Flatpak
 Buscar subtitulos en OpenSubtitles con filtro de idioma,Subtitulos,importante,no,si,API REST; requiere API key; auto-search al abrir

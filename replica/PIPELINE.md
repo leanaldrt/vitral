@@ -94,3 +94,4 @@ Inicio: 2026-11-21
 - Notas: no hay cierre formal; el proyecto quedó con pendientes documentados.
 - Actualización 2026-12-11: empaquetado y paridad cerrados (ver Fase 5 y `replica/verificacion.md` § CI tri-OS). Publicación en VPS: no iniciada (opcional, sin pedido explícito). Plan de resolución de errores: `odd/tasks/vitral-native-error-resolution.md`.
 - Actualización 2026-12-21: playlist, previews, miniaturas, interfaz y OpenSubtitles rehechos y medidos en Windows (`replica/verificacion.md` § Velocidad e interfaz). La fase sigue en curso.
+- Actualización 2026-12-22: uso diario (arrastrar, retomar, velocidad, capítulos, panel multimedia, español) hecho y probado; ver `replica/verificacion.md` § Uso diario. La fase sigue en curso.

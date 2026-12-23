@@ -244,10 +244,19 @@ con FFmpeg y los verifica con `vitral --check-media`.
 
 - Se retiró el soporte para Linux y macOS por decisión del usuario; lo que las secciones anteriores dicen de esos sistemas y del CI es historial. Tests en Windows: 92 verdes.
 
+## Uso diario (2026-12-22)
+
+- Paridad: 83,3 / 100. Tests en Windows: 109 verdes. Lo siguiente se probó en la app empaquetada:
+  - Retoma en el minuto guardado, con aviso y "Desde el principio".
+  - Panel multimedia de Windows: título, miniatura y estado; pausa, reproducir, siguiente y anterior llegan a la app.
+  - Rueda (volumen), doble clic (pantalla completa), velocidad, capítulos y lista de atajos con F1.
+  - Suspensión: bloqueada solo mientras reproduce; libre en pausa y al cerrar.
+  - Interfaz en español elegida en Preferencias.
+- Sin probar: soltar un archivo real desde el Explorador y los botones de unos auriculares.
+
 ## Pendiente / incógnitas
 
-- Drag & drop dentro de la playlist y agregar carpeta sin reemplazar.
-- Capítulos, velocidad, ajustes de video, capturas y miniaturas.
+- Reordenar la playlist arrastrando y agregar carpeta sin reemplazar.
 - Instalador `.msi` y firma de código en Windows.
 - Prueba del modelo v3 con GPU dedicada (Vulkan) en hardware real — no disponible en este equipo.
 - Desde 2026-12-21 el preview y las miniaturas se decodifican dentro de la app con libmpv. El paquete de Windows ya no incluye `ffmpeg.exe`.

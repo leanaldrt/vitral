@@ -11,7 +11,7 @@ Objective: close the gaps of everyday playback before the redesign. Branch: `fea
 - S5. "No se integra con los controles multimedia de Windows: faltan el panel de Windows con título y carátula, y el manejo desde auriculares."
 - S6. "La interfaz está solo en inglés: le falta el español. Además, "Keyboard Shortcuts" muestra apenas un aviso con cuatro atajos."
 
-Assumptions: files under 5 minutes always start at the beginning; the last 5% counts as finished; the interface follows the first preferred language of Windows and can be set in Preferences.
+Assumptions: files under 5 minutes always start at the beginning; the last 5% counts as finished; the interface follows the first preferred language of Windows and can be set in Preferences (on this PC the first one is en-US, so Spanish is chosen there).
 
 ## Tasks
 
@@ -20,7 +20,7 @@ Assumptions: files under 5 minutes always start at the beginning; the last 5% co
 - T3. Speed, chapters, wheel, double click (S4). Inline. Done: 102 tests green.
 - T4. Windows media controls (S5). Inline. Done: 105 tests green.
 - T5. Spanish and shortcut list (S6). Inline. Done: 109 tests green.
-- T6. Check in the running app; README and `replica/` updated. Inline. Pending.
+- T6. Check in the running app; README and `replica/` updated. Inline. Done, except dropping a real file from Explorer (needs the mouse).
 
 ## Log
 

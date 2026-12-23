@@ -303,3 +303,8 @@ window.gpu-window tooltip {
   border-bottom: 2px solid alpha(white, 0.16);
   font-size: 0.85rem;
 }
+
+/* Above the controls, so a notice never covers the playback buttons. */
+toast {
+  margin-bottom: 108px;
+}

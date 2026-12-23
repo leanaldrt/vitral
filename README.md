@@ -23,11 +23,17 @@ The header and the controls float over the video as glass panels and hide after
 2.4 s without mouse, keyboard or touch input; the window and dialogs are
 translucent.
 
+Files and folders can be dropped on the window. Files of five minutes or more
+continue where they were left. There are speeds from 0.25× to 2×, chapters,
+volume with the mouse wheel and fullscreen with a double click. The media panel
+of Windows shows the title and picture, and its buttons and the media keys
+control playback. Playing keeps the PC awake. The interface is in English and
+Spanish, and F1 lists every shortcut.
+
 Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
 plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine
-parity matrix (77.8 overall). DRM-protected services are out of scope.
-Still pending: chapters, speed, video adjustments, screenshots, playlist drag &
-drop, an .msi and code signing. See
+parity matrix (83.3 overall). DRM-protected services are out of scope.
+Still pending: reordering the playlist by dragging, an .msi and code signing. See
 `replica/verificacion.md`.
 
 ## Packaging
