@@ -121,6 +121,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("Previous", "Anterior"),
     ("Play / Pause", "Reproducir / Pausar"),
     ("Next", "Siguiente"),
+    ("There is nothing else in the playlist", "No hay nada más en la lista"),
     ("Volume", "Volumen"),
     ("Volume {}%", "Volumen {}%"),
     ("Playback options", "Opciones de reproducción"),

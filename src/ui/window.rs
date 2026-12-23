@@ -189,12 +189,14 @@ impl PlayerWindow {
         stack.set_visible_child_name("empty");
 
         let toast = adw::ToastOverlay::new();
+        let osd = Osd::new();
         let controls = build_controls(
             &window,
             player.clone(),
             playlist.clone(),
             toast.clone(),
             settings.clone(),
+            &osd,
         );
         let duration = Rc::new(Cell::new(0.0_f64));
 
@@ -218,7 +220,6 @@ impl PlayerWindow {
         overlay.add_overlay(&controls_revealer);
         let preview = Preview::new();
         overlay.add_overlay(&preview.widget);
-        let osd = Osd::new();
         overlay.add_overlay(&osd.label);
         connect_preview(
             &controls.seek,
@@ -355,13 +356,14 @@ impl PlayerWindow {
         let (sender, mut pressed) = tokio::sync::mpsc::unbounded_channel();
         let player = self.player.clone();
         let playlist = self.playlist.clone();
+        let osd = self.osd.clone();
         glib::spawn_future_local(async move {
             while let Some(button) = pressed.recv().await {
                 match button {
                     Button::Play => drop(player.set_flag("pause", false)),
                     Button::Pause | Button::Stop => drop(player.set_flag("pause", true)),
-                    Button::Next => play_step(&player, &playlist, 1),
-                    Button::Previous => play_step(&player, &playlist, -1),
+                    Button::Next => play_step(&player, &playlist, &osd, 1),
+                    Button::Previous => play_step(&player, &playlist, &osd, -1),
                 }
             }
         });
@@ -778,11 +780,11 @@ impl PlayerWindow {
                     Propagation::Stop
                 }
                 gdk::Key::Left if is_image && !ctrl => {
-                    play_step(&player, &playlist, -1);
+                    play_step(&player, &playlist, &osd, -1);
                     Propagation::Stop
                 }
                 gdk::Key::Right if is_image && !ctrl => {
-                    play_step(&player, &playlist, 1);
+                    play_step(&player, &playlist, &osd, 1);
                     Propagation::Stop
                 }
                 gdk::Key::Left if is_image && ctrl => {
@@ -1287,6 +1289,7 @@ fn build_controls(
     playlist: Rc<RefCell<PlaylistState>>,
     toast: adw::ToastOverlay,
     settings: Rc<RefCell<Settings>>,
+    osd: &Rc<Osd>,
 ) -> Controls {
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 4);
     controls.add_css_class("controls");
@@ -1319,7 +1322,8 @@ fn build_controls(
     {
         let player = player.clone();
         let playlist = playlist.clone();
-        prev.connect_clicked(move |_| play_step(&player, &playlist, -1));
+        let osd = osd.clone();
+        prev.connect_clicked(move |_| play_step(&player, &playlist, &osd, -1));
     }
 
     let play_button = gtk::Button::from_icon_name("media-playback-start-symbolic");
@@ -1332,7 +1336,8 @@ fn build_controls(
     {
         let player = player.clone();
         let playlist = playlist.clone();
-        next.connect_clicked(move |_| play_step(&player, &playlist, 1));
+        let osd = osd.clone();
+        next.connect_clicked(move |_| play_step(&player, &playlist, &osd, 1));
     }
 
     let center = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -1486,6 +1491,7 @@ impl Osd {
         label.set_halign(gtk::Align::Center);
         label.set_valign(gtk::Align::Start);
         label.set_can_target(false);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         label.set_visible(false);
         Rc::new(Self {
             label,
@@ -1773,14 +1779,23 @@ fn load_playlist(player: &Rc<Player>, items: &[MediaItem], start: usize) {
     let _ = player.set_flag("pause", false);
 }
 
-fn play_step(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, direction: i32) {
+/// The next and previous buttons: they go around the list and always answer.
+fn play_step(
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    osd: &Rc<Osd>,
+    direction: i32,
+) {
     let mut state = playlist.borrow_mut();
-    if let Some(index) = state.step(direction) {
-        state.current = Some(index);
-        state.eof_handled = false;
-        let _ = player.command(&["playlist-play-index", &index.to_string()]);
-        let _ = player.set_flag("pause", false);
-    }
+    let Some(index) = state.step_around(direction) else {
+        osd.show(tr("There is nothing else in the playlist"));
+        return;
+    };
+    state.current = Some(index);
+    state.eof_handled = false;
+    osd.show(&state.items[index].title);
+    let _ = player.command(&["playlist-play-index", &index.to_string()]);
+    let _ = player.set_flag("pause", false);
 }
 
 /// Leaves an episode during its last moments, which counts as having seen it.

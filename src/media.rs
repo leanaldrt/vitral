@@ -168,6 +168,16 @@ impl PlaylistState {
         next
     }
 
+    /// Where the next and previous buttons go: like `step`, but going around at
+    /// the ends. `None` when there is nothing else to play.
+    pub fn step_around(&self, direction: i32) -> Option<usize> {
+        self.step(direction).or_else(|| {
+            let visible = self.visible();
+            let end = if direction > 0 { visible.first() } else { visible.last() };
+            end.copied().filter(|index| Some(*index) != self.current)
+        })
+    }
+
     /// Removes an item and keeps `current` pointing at the same media when
     /// possible. Returns true when the removed item was the current one.
     pub fn remove(&mut self, index: usize) -> bool {
@@ -469,6 +479,31 @@ mod tests {
         assert!(state.remove(0));
         assert_eq!(state.current, None);
         assert!(state.items.is_empty());
+    }
+
+    #[test]
+    fn the_buttons_go_around_the_list() {
+        let mut state = PlaylistState {
+            items: vec![
+                item("a.mp4", MediaKind::Video),
+                item("b.png", MediaKind::Image),
+                item("c.mp4", MediaKind::Video),
+            ],
+            filter: TypeFilter::only(MediaKind::Video),
+            current: Some(2),
+            ..PlaylistState::default()
+        };
+        assert_eq!(state.step_around(1), Some(0));
+        assert_eq!(state.step_around(-1), Some(0));
+        state.current = Some(0);
+        assert_eq!(state.step_around(1), Some(2));
+        assert_eq!(state.step_around(-1), Some(2));
+        // The end of a file still stops at the end of the list.
+        state.current = Some(2);
+        assert_eq!(state.advance_eof(), None);
+        state.items.truncate(1);
+        state.current = Some(0);
+        assert_eq!(state.step_around(1), None);
     }
 
     #[test]
