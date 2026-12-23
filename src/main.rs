@@ -11,6 +11,7 @@ mod media;
 mod mpv;
 mod opensubtitles;
 mod platform;
+mod positions;
 mod session;
 mod settings;
 mod subs;

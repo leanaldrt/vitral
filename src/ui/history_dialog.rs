@@ -73,6 +73,7 @@ pub fn present(
         let rebuild = rebuild.clone();
         clear.connect_clicked(move |_| {
             history::clear();
+            crate::positions::clear();
             rebuild();
         });
     }
@@ -153,6 +154,7 @@ fn fill(
             let playlist = playlist.clone();
             remove.connect_clicked(move |_| {
                 history::remove(entry.time, &entry.filename);
+                crate::positions::forget(&entry.filename);
                 fill(&list, &paths, &player, &playlist);
             });
         }

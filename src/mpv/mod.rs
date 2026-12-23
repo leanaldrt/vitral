@@ -20,7 +20,11 @@ pub struct Player {
     changes: RefCell<Changes>,
     /// What `serve` registered; libmpv uses it until the handle is destroyed.
     openers: RefCell<Vec<Box<source::Opener>>>,
+    /// Gives the second at which a file has to start.
+    start_of: RefCell<Option<StartOf>>,
 }
+
+type StartOf = Box<dyn Fn(&str) -> Option<f64>>;
 
 struct Watched {
     values: HashMap<&'static str, Value>,
@@ -76,6 +80,8 @@ pub struct Changes {
     pub properties: bool,
     /// Why a file could not be played.
     pub failure: Option<String>,
+    /// A file that opened at a later position, and that position.
+    pub resumed: Option<(String, f64)>,
 }
 
 // The player is only used from the GTK main thread.
@@ -175,6 +181,7 @@ impl Player {
                 watched: RefCell::new(None),
                 changes: RefCell::default(),
                 openers: RefCell::default(),
+                start_of: RefCell::default(),
             };
 
             for (name, value) in options {
@@ -326,7 +333,7 @@ impl Player {
                     }
                     sys::MPV_EVENT_HOOK if !event.data.is_null() => {
                         let hook = &*(event.data as *const sys::MpvEventHook);
-                        self.check_timeline(hook.id);
+                        self.check_timeline(hook.id, &mut changes);
                     }
                     sys::MPV_EVENT_PROPERTY_CHANGE if !event.data.is_null() => {
                         let property = &*(event.data as *const sys::MpvEventProperty);
@@ -342,7 +349,7 @@ impl Player {
 
     /// Looks for a wrong clock in the file that is about to open. libmpv waits
     /// until `open_checked` lets it go on.
-    fn check_timeline(&self, hook: u64) {
+    fn check_timeline(&self, hook: u64, changes: &mut Changes) {
         // SAFETY: libmpv returns a string that has to go back to `mpv_free`.
         let path = unsafe {
             let text = sys::mpv_get_property_string(self.handle, c"path".as_ptr());
@@ -354,6 +361,9 @@ impl Player {
             sys::mpv_free(text.cast());
             path
         };
+        if let Some(position) = self.start_at(&path) {
+            changes.resumed = Some((path.clone(), position));
+        }
         let watched = self.watched.borrow();
         let work = watched.as_ref().filter(|_| timeline::can_correct(&path)).map(|watched| {
             let (check, done) = (watched.check, watched.checked.0.clone());
@@ -371,6 +381,28 @@ impl Player {
             // SAFETY: `hook` belongs to this handle and has no answer yet.
             unsafe { sys::mpv_hook_continue(self.handle, hook) };
         }
+    }
+
+    /// Asks `start_of` before each file of a watched player opens, so the
+    /// picture never shows the beginning first.
+    pub fn resume_with(&self, start_of: impl Fn(&str) -> Option<f64> + 'static) {
+        self.start_of.replace(Some(Box::new(start_of)));
+    }
+
+    /// Sets where the file that is about to open starts.
+    fn start_at(&self, path: &str) -> Option<f64> {
+        let position = self.start_of.borrow().as_ref()?(path)?;
+        let value = CString::new(format!("{position:.3}")).ok()?;
+        // SAFETY: plain call on a live handle; libmpv copies both strings. It
+        // answers right away, because it is waiting for the hook.
+        let err = unsafe {
+            sys::mpv_set_property_string(
+                self.handle,
+                c"file-local-options/start".as_ptr(),
+                value.as_ptr(),
+            )
+        };
+        (err >= 0).then_some(position)
     }
 
     /// Lets libmpv open the files whose check has ended. Those with a wrong
@@ -894,6 +926,43 @@ mod tests {
 
         player.command(&["playlist-play-index", "1"]).unwrap();
         wait_for("the missing file", || player.poll().failure.is_some());
+        drop(player);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_opens_at_its_last_position_and_the_next_one_does_not() {
+        let dir = std::env::temp_dir().join(format!("vitral-resume-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files: Vec<String> = ["left.au", "new.au"]
+            .map(|name| dir.join(name).to_string_lossy().into_owned())
+            .to_vec();
+        for file in &files {
+            std::fs::write(file, silence()).unwrap();
+        }
+        let player = Player::new_probe().unwrap();
+        let left = files[0].clone();
+        player.resume_with(move |path| (path == left).then_some(2.5));
+        player.watch(|| {}).unwrap();
+        for file in &files {
+            player.load_file(file, "append").unwrap();
+        }
+        for (index, start) in [(0, 2.5), (1, 0.0)] {
+            player.command(&["playlist-play-index", &index.to_string()]).unwrap();
+            let mut resumed = None;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                resumed = player.poll().resumed.or(resumed);
+                let opened = player.get_string("path").as_ref() == Some(&files[index]);
+                let position = player.get_f64("time-pos");
+                if opened && position.is_some_and(|position| (position - start).abs() < 0.2) {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "at {position:?}, not {start}");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert_eq!(resumed, (index == 0).then(|| (files[0].clone(), 2.5)));
+        }
         drop(player);
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -7,6 +7,7 @@ use crate::media::{self, MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::media::Repeat;
 use crate::mpv::Player;
 use crate::platform::Awake;
+use crate::positions;
 use crate::opensubtitles::{self, Client, Query, SubtitleResult};
 use crate::session;
 use crate::settings::{self, Settings};
@@ -65,6 +66,13 @@ impl PlayerWindow {
             }
         };
         settings::apply_to_player(&player, &settings.borrow());
+        {
+            let settings = settings.clone();
+            player.resume_with(move |path| {
+                let wanted = settings.borrow().resume.unwrap_or(true);
+                wanted.then(|| positions::start_of(path)).flatten()
+            });
+        }
         let _ = std::fs::create_dir_all(crate::platform::pictures_dir());
         let playlist = Rc::new(RefCell::new(PlaylistState::default()));
         {
@@ -239,6 +247,7 @@ impl PlayerWindow {
             let settings = this.settings.clone();
             this.window.connect_close_request(move |_| {
                 settings::flush();
+                positions::flush();
                 if settings.borrow().save_session == Some(false) {
                     return Propagation::Proceed;
                 }
@@ -830,6 +839,9 @@ impl PlayerWindow {
                     .map(|item| (item.path.clone(), item.title.clone()))
             };
             if let Some((path, item_title)) = record {
+                if !seeking && length > 0.0 {
+                    positions::note(&path, position, length);
+                }
                 let mut last = last_history.borrow_mut();
                 if last.as_deref() != Some(path.as_str()) {
                     let time = std::time::SystemTime::now()
@@ -959,6 +971,9 @@ impl PlayerWindow {
                         failed.set(true);
                         toast.add_toast(adw::Toast::new(&format!("Cannot play the file: {reason}")));
                     }
+                    if let Some((path, position)) = changes.resumed {
+                        toast.add_toast(resumed_toast(&player, path, position));
+                    }
                     if changes.properties {
                         refresh();
                     }
@@ -970,6 +985,20 @@ impl PlayerWindow {
             glib::ControlFlow::Continue
         });
     }
+}
+
+/// Tells that a file did not start at the beginning, and offers to.
+fn resumed_toast(player: &Rc<Player>, path: String, position: f64) -> adw::Toast {
+    let toast = adw::Toast::new(&format!("Continuing at {}", format_time(position)));
+    toast.set_button_label(Some("Start Over"));
+    let player = player.clone();
+    toast.connect_button_clicked(move |_| {
+        if player.get_string("path").as_ref() == Some(&path) {
+            positions::forget(&path);
+            let _ = player.command(&["seek", "0", "absolute+exact"]);
+        }
+    });
+    toast
 }
 
 /// Seek bar changes closer together than this belong to one drag.

@@ -105,6 +105,19 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
     }
     group.add(&session);
 
+    let resume = adw::SwitchRow::new();
+    resume.set_title("Continue where you left off");
+    resume.set_subtitle("Long videos and audio open at the last position");
+    resume.set_active(settings.borrow().resume.unwrap_or(true));
+    {
+        let settings = settings.clone();
+        resume.connect_active_notify(move |row| {
+            settings.borrow_mut().resume = Some(row.is_active());
+            settings::save(&settings.borrow());
+        });
+    }
+    group.add(&resume);
+
     let auto_search = adw::SwitchRow::new();
     auto_search.set_title("Search subtitles automatically");
     auto_search.set_subtitle("Pre-fill the OpenSubtitles search for the current video");
