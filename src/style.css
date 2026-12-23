@@ -38,6 +38,16 @@ headerbar {
   background-image: linear-gradient(to bottom, alpha(black, 0.78), alpha(black, 0));
 }
 
+headerbar,
+.controls {
+  transition: opacity 160ms ease;
+}
+
+headerbar.faded,
+.controls.faded {
+  opacity: 0;
+}
+
 .now-title {
   margin-left: 8px;
   font-size: 1.05rem;

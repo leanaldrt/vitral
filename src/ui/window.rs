@@ -196,12 +196,7 @@ impl PlayerWindow {
         );
         let duration = Rc::new(Cell::new(0.0_f64));
 
-        let controls_revealer = gtk::Revealer::new();
-        controls_revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
-        controls_revealer.set_transition_duration(220);
-        controls_revealer.set_valign(gtk::Align::End);
-        controls_revealer.set_child(Some(&controls.widget));
-        controls_revealer.set_reveal_child(true);
+        controls.widget.set_valign(gtk::Align::End);
 
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&stack));
@@ -213,7 +208,7 @@ impl PlayerWindow {
         overlay.add_overlay(&next_card.widget);
         let panel = PlaylistPanel::new(player.clone(), playlist.clone(), &filter_button);
         overlay.add_overlay(&panel.widget);
-        overlay.add_overlay(&controls_revealer);
+        overlay.add_overlay(&controls.widget);
         let preview = Preview::new();
         overlay.add_overlay(&preview.widget);
         overlay.add_overlay(&osd.label);
@@ -230,9 +225,8 @@ impl PlayerWindow {
 
         let bars = AutoHide::install(
             &window,
-            &toolbar,
             &header,
-            &controls_revealer,
+            &controls.widget,
             &[
                 &menu_button,
                 &filter_button,

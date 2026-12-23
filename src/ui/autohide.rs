@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 const IDLE_HIDE: Duration = Duration::from_millis(2400);
 
 pub struct AutoHide {
-    toolbar: adw::ToolbarView,
-    controls: gtk::Revealer,
+    header: adw::HeaderBar,
+    controls: gtk::Box,
     menus: Vec<gtk::MenuButton>,
     last_activity: Cell<Instant>,
     pointer_on_bar: Cell<bool>,
@@ -24,14 +24,13 @@ impl AutoHide {
     /// `menus` are the buttons in either bar whose open menu must keep the bars.
     pub fn install(
         window: &adw::ApplicationWindow,
-        toolbar: &adw::ToolbarView,
         header: &adw::HeaderBar,
-        controls: &gtk::Revealer,
+        controls: &gtk::Box,
         menus: &[&gtk::MenuButton],
         interactives: &[&gtk::Widget],
     ) -> Rc<Self> {
         let this = Rc::new(Self {
-            toolbar: toolbar.clone(),
+            header: header.clone(),
             controls: controls.clone(),
             menus: menus.iter().map(|menu| (*menu).clone()).collect(),
             last_activity: Cell::new(Instant::now()),
@@ -52,11 +51,7 @@ impl AutoHide {
             }
         }
         this.watch_bar(header);
-        // The panel and not the revealer around it: the revealer also covers
-        // the panel's margins, where a resting pointer must not hold the bars.
-        if let Some(panel) = controls.child() {
-            this.watch_bar(&panel);
-        }
+        this.watch_bar(controls);
         this.watch_window(window);
         this
     }
@@ -81,9 +76,11 @@ impl AutoHide {
         self.show(true, true);
     }
 
+    /// Hidden bars stay in place and only turn transparent. A bar that slides
+    /// in or is built again loses a click made while it comes back.
     fn show(&self, controls: bool, header: bool) {
-        self.controls.set_reveal_child(controls);
-        self.toolbar.set_reveal_top_bars(header);
+        fade(&self.controls, controls);
+        fade(&self.header, header);
     }
 
     fn watch_bar(self: &Rc<Self>, bar: &impl IsA<gtk::Widget>) {
@@ -155,6 +152,14 @@ impl AutoHide {
             glib::Propagation::Proceed
         });
         window.add_controller(input);
+    }
+}
+
+fn fade(bar: &impl IsA<gtk::Widget>, shown: bool) {
+    if shown {
+        bar.remove_css_class("faded");
+    } else {
+        bar.add_css_class("faded");
     }
 }
 
