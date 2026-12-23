@@ -18,6 +18,7 @@ use crate::platform::media_controls::Button;
 use crate::ui::backdrop::Backdrop;
 use crate::ui::chapters::{chapters, step_chapter, Marks};
 use crate::ui::home::Home;
+use crate::ui::next_card::NextCard;
 use crate::ui::now_playing::NowPlaying;
 use crate::ui::options::{next_speed, set_speed, speed_of, Options, Page};
 use crate::ui::player_area::VideoArea;
@@ -58,6 +59,7 @@ pub struct PlayerWindow {
     panel: Rc<PlaylistPanel>,
     home: Rc<Home>,
     home_button: gtk::Button,
+    next_card: Rc<NextCard>,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -205,6 +207,12 @@ impl PlayerWindow {
 
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&stack));
+        let next_card = {
+            let player = player.clone();
+            let playlist = playlist.clone();
+            NextCard::new(move || play_next(&player, &mut playlist.borrow_mut()))
+        };
+        overlay.add_overlay(&next_card.widget);
         let panel = PlaylistPanel::new(player.clone(), playlist.clone());
         overlay.add_overlay(&panel.widget);
         overlay.add_overlay(&controls_revealer);
@@ -259,6 +267,7 @@ impl PlayerWindow {
             panel,
             home,
             home_button,
+            next_card,
             last_seek: Rc::default(),
             quality_scaling,
         };
@@ -899,6 +908,7 @@ impl PlayerWindow {
         let now_playing = self.connect_media_buttons();
         let home = self.home.clone();
         let home_button = self.home_button.clone();
+        let next_card = self.next_card.clone();
         let bar = controls.widget.clone();
         let refresh = Rc::new(move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
@@ -1018,12 +1028,14 @@ impl PlayerWindow {
             if at_home {
                 stack.set_visible_child_name("empty");
                 title.set_subtitle(tr("Video, audio and images"));
+                next_card.hide();
                 home.enter();
                 return;
             }
             home.leave();
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
+                next_card.update(&playlist.borrow(), position, length, speed_of(&player));
                 marks.update(chapters(&player), length);
                 options.sync(current_kind, marks.any());
                 let mut fast = fast_scaling.get();
@@ -1058,7 +1070,11 @@ impl PlayerWindow {
                 let mut state = playlist.borrow_mut();
                 if eof && !state.eof_handled {
                     state.eof_handled = true;
-                    if let Some(next) = state.advance_eof() {
+                    let stay = state
+                        .current
+                        .and_then(|index| state.items.get(index))
+                        .is_some_and(|item| next_card.cancels(&item.path));
+                    if let Some(next) = state.advance_eof().filter(|_| !stay) {
                         if next == state.current.unwrap_or(usize::MAX) {
                             let _ = player.command(&["seek", "0", "absolute"]);
                         } else {
@@ -1765,6 +1781,20 @@ fn play_step(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, directi
         let _ = player.command(&["playlist-play-index", &index.to_string()]);
         let _ = player.set_flag("pause", false);
     }
+}
+
+/// Leaves an episode during its last moments, which counts as having seen it.
+fn play_next(player: &Rc<Player>, state: &mut PlaylistState) {
+    let Some(next) = state.advance_eof() else {
+        return;
+    };
+    if let Some(item) = state.current.and_then(|index| state.items.get(index)) {
+        positions::forget(&item.path);
+    }
+    state.current = Some(next);
+    state.eof_handled = false;
+    let _ = player.command(&["playlist-play-index", &next.to_string()]);
+    let _ = player.set_flag("pause", false);
 }
 
 fn build_filter_button(

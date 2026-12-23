@@ -6,6 +6,7 @@ pub mod edges;
 pub mod player_area;
 pub mod history_dialog;
 pub mod home;
+pub mod next_card;
 pub mod now_playing;
 pub mod options;
 pub mod preferences;

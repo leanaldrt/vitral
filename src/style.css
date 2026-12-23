@@ -365,3 +365,13 @@ toast {
 .options stackswitcher > button {
   padding: 4px 12px;
 }
+
+/* Above the playback bar, like the notices. */
+.next-card {
+  margin: 0 20px 122px 0;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid alpha(white, 0.10);
+  background-color: alpha(#17151e, 0.92);
+  box-shadow: 0 6px 24px alpha(black, 0.30);
+}

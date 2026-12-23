@@ -18,7 +18,7 @@ Assumptions: Vitral opens on the home page, so "Restore the last session" is now
 - T2. One options panel (S2). Inline. Done: 116 tests green.
 - T3. Chapter marks and jump notes (S3). Inline. Done: 118 tests green.
 - T4. Music background (S4). Inline. Done: 122 tests green.
-- T5. Next episode card (S5). Inline. Pending.
+- T5. Next episode card (S5). Inline. Done: 124 tests green.
 - T6. Check in the running app; README and `replica/` updated. Inline. Pending.
 
 ## Log

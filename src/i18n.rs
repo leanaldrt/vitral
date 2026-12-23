@@ -104,6 +104,10 @@ const TEXTS: &[(&str, &str)] = &[
     ("Recent", "Recientes"),
     ("{} left", "Quedan {}"),
     ("Remove from this list", "Quitar de esta lista"),
+    // The card at the end of an episode.
+    ("Next Episode", "Siguiente episodio"),
+    ("Starts in {} s", "Empieza en {} s"),
+    ("Play Now", "Ver ahora"),
     // Kinds of media.
     ("Video", "Video"),
     ("Audio", "Audio"),
