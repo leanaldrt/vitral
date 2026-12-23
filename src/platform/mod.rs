@@ -4,6 +4,7 @@
 
 pub mod gl;
 
+use crate::media::MediaKind;
 use std::ffi::{c_char, c_int, OsStr};
 use std::path::PathBuf;
 use std::process::Command;
@@ -186,6 +187,46 @@ pub fn round_corners(widget: &impl gtk::glib::object::IsA<gtk::Native>) {
     }
 }
 
+/// What playback needs Windows to keep on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Awake {
+    No,
+    /// The PC, while the screen may turn off.
+    System,
+    Screen,
+}
+
+impl Awake {
+    pub fn during(kind: Option<MediaKind>, playing: bool) -> Self {
+        match kind {
+            Some(MediaKind::Image) | None => Self::No,
+            Some(_) if !playing => Self::No,
+            Some(MediaKind::Audio) => Self::System,
+            Some(_) => Self::Screen,
+        }
+    }
+}
+
+/// Holds off sleep and the screen saver until the next call. Windows ties the
+/// request to the calling thread, so call it from the main thread only.
+/// Returns the flags that were in force before.
+pub fn keep_awake(awake: Awake) -> u32 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetThreadExecutionState(flags: u32) -> u32;
+    }
+    const ES_SYSTEM_REQUIRED: u32 = 0x1;
+    const ES_DISPLAY_REQUIRED: u32 = 0x2;
+    const ES_CONTINUOUS: u32 = 0x8000_0000;
+    let needed = match awake {
+        Awake::No => 0,
+        Awake::System => ES_SYSTEM_REQUIRED,
+        Awake::Screen => ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED,
+    };
+    // SAFETY: a plain kernel32 call.
+    unsafe { SetThreadExecutionState(ES_CONTINUOUS | needed) }
+}
+
 /// libmpv refuses to create an instance unless LC_NUMERIC is "C". Startup pins
 /// it once, but library initialization that runs later (GTK, most likely) can
 /// reset the locale, and the LC_NUMERIC environment variable does not prevent
@@ -200,6 +241,21 @@ pub fn pin_numeric_locale() {
 mod tests {
     use super::*;
     use std::ffi::CStr;
+
+    #[test]
+    fn only_playing_media_keeps_the_pc_awake() {
+        assert_eq!(Awake::during(Some(MediaKind::Video), true), Awake::Screen);
+        assert_eq!(Awake::during(Some(MediaKind::Audio), true), Awake::System);
+        assert_eq!(Awake::during(Some(MediaKind::Video), false), Awake::No);
+        assert_eq!(Awake::during(Some(MediaKind::Image), true), Awake::No);
+        assert_eq!(Awake::during(None, true), Awake::No);
+
+        // Each call answers with what Windows held until then.
+        keep_awake(Awake::Screen);
+        assert_eq!(keep_awake(Awake::System) & 0x3, 0x3);
+        assert_eq!(keep_awake(Awake::No) & 0x3, 0x1);
+        assert_eq!(keep_awake(Awake::No) & 0x3, 0x0);
+    }
 
     #[test]
     fn numeric_locale_is_c_after_a_reset() {

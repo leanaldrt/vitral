@@ -1,0 +1,28 @@
+# Vitral daily use
+
+Objective: close the gaps of everyday playback before the redesign. Branch: `feat/multiplatform-platform-layer`. Delivery: ask-on-risk. Tests: `cargo test --locked --workspace` in MSYS2 UCRT64.
+
+## Specs
+
+- S1. "Arrastrar archivos no está hecho: la pantalla de inicio dice "Drop in something to play", pero no hay código que reciba el archivo." Dropping files or folders on the window plays them; a subtitle file goes to the current video.
+- S2. "La PC podría suspenderse en plena película: no encontré nada que lo evite." Playing video keeps the screen and the PC awake, playing audio only the PC; paused, ended or showing an image, neither.
+- S3. "No retoma donde dejaste: recuerda qué archivo veías, pero no el minuto."
+- S4. "Faltan controles habituales: velocidad, capítulos, volumen con la rueda y pantalla completa con doble clic."
+- S5. "No se integra con los controles multimedia de Windows: faltan el panel de Windows con título y carátula, y el manejo desde auriculares."
+- S6. "La interfaz está solo en inglés: le falta el español. Además, "Keyboard Shortcuts" muestra apenas un aviso con cuatro atajos."
+
+Assumptions: files under 5 minutes always start at the beginning; the last 5% counts as finished; the interface follows the first preferred language of Windows and can be set in Preferences.
+
+## Tasks
+
+- T1. Drop and stay awake (S1, S2). Inline. Done: 95 tests green.
+- T2. Resume (S3). Inline. Pending.
+- T3. Speed, chapters, wheel, double click (S4). Inline. Pending.
+- T4. Windows media controls (S5). Inline. Pending.
+- T5. Spanish and shortcut list (S6). Inline. Pending.
+- T6. Check in the running app; README and `replica/` updated. Inline. Pending.
+
+## Log
+
+- L1 (2026-12-22), user, verbatim: "Arrancá con el bloque 1". The block is the first section of the proposal quoted in S1-S6.
+- L2: libmpv 0.42 can drive the Windows media controls by itself, but the MSYS2 build has `media-controls=no`, so S5 talks to Windows directly.

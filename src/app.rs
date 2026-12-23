@@ -29,14 +29,7 @@ pub fn run() -> glib::ExitCode {
     app.connect_open(|app, files, _hint| {
         let window = crate::ui::window::PlayerWindow::new(app);
         window.present();
-        if let Some(file) = files.first() {
-            if let Some(path) = file
-                .path()
-                .and_then(|path| path.to_str().map(ToString::to_string))
-            {
-                window.open_path(path);
-            }
-        }
+        window.open_paths(&crate::ui::window::local_paths(files));
     });
 
     app.run()

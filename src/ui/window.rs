@@ -6,6 +6,7 @@ use crate::history::{self, HistoryEntry};
 use crate::media::{self, MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::media::Repeat;
 use crate::mpv::Player;
+use crate::platform::Awake;
 use crate::opensubtitles::{self, Client, Query, SubtitleResult};
 use crate::session;
 use crate::settings::{self, Settings};
@@ -226,6 +227,7 @@ impl PlayerWindow {
         this.connect_actions(&empty.open_file, &empty.open_folder);
         this.connect_playback(&controls);
         this.connect_keys();
+        this.connect_drop();
         this.start_timer(&controls, bars);
         this.set_accels();
         if crate::platform::gpu_composition() {
@@ -285,13 +287,31 @@ impl PlayerWindow {
         self.video_area.realize();
     }
 
-    pub fn open_path(&self, path: String) {
+    pub fn open_paths(&self, paths: &[String]) {
         self.stack.set_visible_child_name("video");
-        if std::path::Path::new(&path).is_dir() {
-            play_folder(&self.player, &self.playlist, &path, &self.toast);
-        } else {
-            play_file(&self.player, &self.playlist, &path);
-        }
+        open_paths(&self.player, &self.playlist, &self.toast, paths);
+    }
+
+    /// Files and folders dropped anywhere on the window play right away.
+    fn connect_drop(&self) {
+        let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        let player = self.player.clone();
+        let playlist = self.playlist.clone();
+        let toast = self.toast.clone();
+        target.connect_drop(move |_, value, _, _| {
+            let Ok(files) = value.get::<gdk::FileList>() else {
+                return false;
+            };
+            let paths = local_paths(&files.files());
+            if paths.is_empty() {
+                return false;
+            }
+            open_paths(&player, &playlist, &toast, &paths);
+            true
+        });
+        // This widget shows the drop outline (see style.css).
+        self.toast.add_css_class("drop-area");
+        self.toast.add_controller(target);
     }
 
     fn set_accels(&self) {
@@ -745,6 +765,7 @@ impl PlayerWindow {
         let fast_scaling = Cell::new(false);
         let failed = Rc::new(Cell::new(false));
         let file_failed = failed.clone();
+        let awake = Cell::new(Awake::No);
         let refresh = Rc::new(move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
             let length = player.get_f64("duration").unwrap_or(0.0);
@@ -853,6 +874,13 @@ impl PlayerWindow {
                     .map(|item| item.kind)
             };
             player.adapt_buffering();
+            let playing = !paused
+                && player.get_f64("time-pos").is_some()
+                && !player.get_flag("eof-reached").unwrap_or(false);
+            let wanted = Awake::during(current_kind, playing);
+            if awake.replace(wanted) != wanted {
+                crate::platform::keep_awake(wanted);
+            }
             if playlist.borrow().items.is_empty() {
                 stack.set_visible_child_name("empty");
                 return;
@@ -1776,32 +1804,92 @@ fn open_files_dialog(
         let Ok(model) = result else {
             return;
         };
-        let paths: Vec<String> = (0..model.n_items())
+        let files: Vec<gio::File> = (0..model.n_items())
             .filter_map(|index| model.item(index).and_downcast::<gio::File>())
-            .filter_map(|file| file.path())
-            .filter_map(|path| path.to_str().map(ToString::to_string))
             .collect();
-        if paths.is_empty() {
-            return;
-        }
-        if paths.len() == 1 {
-            play_file(&player, &playlist, &paths[0]);
-            return;
-        }
-        // An explicit multi-selection wins over the folder context.
-        let items: Vec<MediaItem> = paths
-            .iter()
-            .map(|path| media_item(path))
-            .collect();
-        {
-            let mut state = playlist.borrow_mut();
-            state.replace_items(None, items.clone(), Some(0));
-        }
-        load_playlist(&player, &items, 0);
-        if items.is_empty() {
-            toast.add_toast(adw::Toast::new("No playable media found"));
-        }
+        open_paths(&player, &playlist, &toast, &local_paths(&files));
     });
+}
+
+pub(crate) fn local_paths(files: &[gio::File]) -> Vec<String> {
+    files
+        .iter()
+        .filter_map(|file| file.path())
+        .filter_map(|path| path.to_str().map(ToString::to_string))
+        .collect()
+}
+
+/// Opens what the user picked, dropped or passed on the command line.
+fn open_paths(
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    toast: &adw::ToastOverlay,
+    paths: &[String],
+) {
+    if !paths.is_empty() && paths.iter().all(|path| is_subtitle(path)) {
+        let playing = {
+            let state = playlist.borrow();
+            let current = state.current.and_then(|index| state.items.get(index));
+            current.is_some_and(|item| item.kind == MediaKind::Video)
+        };
+        if !playing {
+            toast.add_toast(adw::Toast::new("Open a video first"));
+            return;
+        }
+        for path in paths {
+            let _ = player.command(&["sub-add", path, "select"]);
+        }
+        return;
+    }
+    match paths {
+        [] => {}
+        [path] if std::path::Path::new(path).is_dir() => {
+            play_folder(player, playlist, path, toast);
+        }
+        [path] => play_file(player, playlist, path),
+        // An explicit multi-selection wins over the folder context.
+        _ => {
+            let items = selected_items(paths);
+            if items.is_empty() {
+                toast.add_toast(adw::Toast::new("No playable media found"));
+                return;
+            }
+            {
+                let mut state = playlist.borrow_mut();
+                state.replace_items(None, items.clone(), Some(0));
+                // A type that the filter hides could never play next.
+                state.filter.video |= items.iter().any(|item| item.kind == MediaKind::Video);
+                state.filter.audio |= items.iter().any(|item| item.kind == MediaKind::Audio);
+                state.filter.image |= items.iter().any(|item| item.kind == MediaKind::Image);
+            }
+            load_playlist(player, &items, 0);
+        }
+    }
+}
+
+/// The media in a selection, with folders replaced by what they contain.
+fn selected_items(paths: &[String]) -> Vec<MediaItem> {
+    paths
+        .iter()
+        .flat_map(|path| {
+            let folder = std::path::Path::new(path);
+            if folder.is_dir() {
+                media::scan_folder(folder)
+            } else {
+                vec![media_item(path)]
+            }
+        })
+        .filter(|item| item.kind.is_media())
+        .collect()
+}
+
+const SUBTITLE_EXTS: [&str; 6] = ["srt", "ass", "ssa", "vtt", "sub", "sup"];
+
+fn is_subtitle(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| SUBTITLE_EXTS.iter().any(|known| extension.eq_ignore_ascii_case(known)))
 }
 
 fn open_folder_dialog(
@@ -2004,7 +2092,7 @@ fn add_subtitle_dialog(window: &adw::ApplicationWindow, player: &Rc<Player>) {
     dialog.set_title("Add Subtitle");
     let filter = gtk::FileFilter::new();
     filter.set_name(Some("Subtitles"));
-    for suffix in ["srt", "ass", "ssa", "vtt", "sub", "sup"] {
+    for suffix in SUBTITLE_EXTS {
         filter.add_suffix(suffix);
     }
     let filters = gio::ListStore::new::<gtk::FileFilter>();
@@ -2355,5 +2443,33 @@ pub fn format_time(seconds: f64) -> String {
         format!("{hours}:{minutes:02}:{seconds:02}")
     } else {
         format!("{minutes}:{seconds:02}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_selection_opens_folders_and_skips_other_files() {
+        let dir = std::env::temp_dir().join(format!("vitral-drop-{}", std::process::id()));
+        let season = dir.join("season");
+        std::fs::create_dir_all(&season).unwrap();
+        for file in ["season/Ep 10.mkv", "season/Ep 2.mkv", "song.mp3", "notes.txt"] {
+            std::fs::write(dir.join(file), b"x").unwrap();
+        }
+        let paths = ["song.mp3", "notes.txt", "season"]
+            .map(|name| dir.join(name).to_string_lossy().into_owned());
+        let titles: Vec<String> =
+            selected_items(&paths).into_iter().map(|item| item.title).collect();
+        assert_eq!(titles, ["song", "Ep 2", "Ep 10"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn subtitle_files_are_told_by_their_extension() {
+        assert!(is_subtitle("Movie.es.SRT"));
+        assert!(!is_subtitle("Movie.mkv"));
+        assert!(!is_subtitle("srt"));
     }
 }
