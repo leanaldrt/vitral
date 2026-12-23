@@ -24,9 +24,10 @@ The header and the controls float over the video as glass panels and hide after
 translucent.
 
 Files and folders can be dropped on the window. Files of five minutes or more
-continue where they were left. There are speeds from 0.25× to 2×, chapters,
-volume with the mouse wheel and fullscreen with a double click. The media panel
-of Windows shows the title and picture, and its buttons and the media keys
+continue where they were left, and the home page lists them with the recent
+files. A card offers the next episode while the current one ends. There are
+speeds from 0.25× to 2×, chapters, volume with the mouse wheel and fullscreen
+with a double click. The media panel of Windows shows the title and picture, and its buttons and the media keys
 control playback. Playing keeps the PC awake. The interface is in English and
 Spanish, and F1 lists every shortcut.
 

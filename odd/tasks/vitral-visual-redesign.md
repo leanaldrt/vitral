@@ -19,8 +19,9 @@ Assumptions: Vitral opens on the home page, so "Restore the last session" is now
 - T3. Chapter marks and jump notes (S3). Inline. Done: 118 tests green.
 - T4. Music background (S4). Inline. Done: 122 tests green.
 - T5. Next episode card (S5). Inline. Done: 124 tests green.
-- T6. Check in the running app; README and `replica/` updated. Inline. Pending.
+- T6. Check in the running app; README and `replica/` updated. Inline. Done: 124 tests green.
 
 ## Log
 
 - L1 (2026-12-23), user, verbatim: "Arrancá el bloque 2". The block is section 2 of the proposal quoted in S1-S5.
+- L2 (2026-12-23), checked in the packaged app with generated videos: home with progress, opening a card, the home button, chapter marks, jump note, the five pages of the panel, music background, card with countdown, "Play Now", "Cancel" (pauses at the end) and going on by itself. Found and fixed there: marks drawn above the bar, a second frame around cards, and `S` opening the panel on the home page. Not checked: removing a card with its button, and small windows. A notice shown during the last seconds overlaps the card.

@@ -254,6 +254,17 @@ con FFmpeg y los verifica con `vitral --check-media`.
   - Interfaz en español elegida en Preferencias.
 - Sin probar: soltar un archivo real desde el Explorador y los botones de unos auriculares.
 
+## Rediseño visual (2026-12-23)
+
+- Tests en Windows: 124 verdes. Probado en la app empaquetada, con videos generados:
+  - Inicio con "Seguir viendo" y "Recientes"; abrir desde una tarjeta y volver con el botón Inicio.
+  - Panel único con Reproducción, Audio, Subtítulos, Imagen y Capítulos.
+  - Marcas de capítulos en la barra y aviso al saltar.
+  - Fondo de la página de música con los colores de la carátula.
+  - "Siguiente episodio": cuenta regresiva, "Ver ahora", "Cancelar" (queda en pausa al final) y paso automático.
+- "Restaurar la última sesión" viene apagado: la app abre en Inicio salvo que se active en Preferencias.
+- Sin probar: quitar una tarjeta con su botón y ventanas chicas. Un aviso durante los últimos segundos tapa parte de la tarjeta.
+
 ## Pendiente / incógnitas
 
 - Reordenar la playlist arrastrando y agregar carpeta sin reemplazar.
