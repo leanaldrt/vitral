@@ -622,13 +622,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// The only test that touches GTK, which must stay on one thread.
-    #[test]
+    #[gtk::test]
     fn the_panel_follows_the_playlist() {
-        if gtk::init().is_err() {
-            eprintln!("skipped: no display");
-            return;
-        }
         let items = |count: usize| -> Vec<MediaItem> {
             (0..count)
                 .map(|index| MediaItem {

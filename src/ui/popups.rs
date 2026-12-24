@@ -22,7 +22,9 @@ thread_local! {
 #[derive(Clone)]
 pub struct Popups {
     pub widget: gtk::Overlay,
-    open: Rc<RefCell<Vec<Popup>>>,
+    panels: Rc<RefCell<Vec<Popup>>>,
+    /// Every hint of this place is shown in it.
+    hint: gtk::Label,
 }
 
 /// A panel that shows while its button is active.
@@ -64,44 +66,37 @@ impl Popups {
             hints.push(hint.clone());
         });
 
-        let open: Rc<RefCell<Vec<Popup>>> = Rc::default();
+        let panels: Rc<RefCell<Vec<Popup>>> = Rc::default();
         {
-            let open = open.clone();
+            let panels = panels.clone();
             widget.connect_get_child_position(move |layer, child| {
                 let anchor = if child.is::<gtk::Label>() {
                     hint.target.borrow().upgrade()?
                 } else {
-                    let open = open.borrow();
-                    let popup = open.iter().find(|popup| popup.card == *child)?;
+                    let panels = panels.borrow();
+                    let popup = panels.iter().find(|popup| popup.card == *child)?;
                     popup.button.clone().upcast()
                 };
                 position(layer, &anchor, child)
             });
         }
+        let this = Self { widget, panels, hint: label };
         let press = gtk::GestureClick::new();
         press.set_button(0);
         press.set_propagation_phase(gtk::PropagationPhase::Capture);
         {
-            let open = open.clone();
+            let panels = Rc::downgrade(&this.panels);
             press.connect_pressed(move |press, _, x, y| {
                 let target =
                     press.widget().and_then(|layer| layer.pick(x, y, gtk::PickFlags::DEFAULT));
-                let within = |parent: &gtk::Widget| {
-                    target.as_ref().is_some_and(|it| it == parent || it.is_ancestor(parent))
-                };
-                let outside: Vec<Popup> = open
-                    .borrow()
-                    .iter()
-                    .filter(|popup| !within(popup.card.upcast_ref()) && !within(&popup.area))
-                    .cloned()
-                    .collect();
-                for popup in outside {
-                    popup.close();
+                let Some(panels) = panels.upgrade() else { return };
+                if press_at(&panels.borrow().clone(), target.as_ref()) {
+                    press.set_state(gtk::EventSequenceState::Claimed);
                 }
             });
         }
-        widget.add_controller(press);
-        Self { widget, open }
+        this.widget.add_controller(press);
+        this
     }
 
     /// Adds a panel for `button`. Set what it shows with `set_child`.
@@ -112,12 +107,15 @@ impl Popups {
         card.set_propagate_natural_height(true);
         card.set_visible(false);
         self.widget.add_overlay(&card);
+        // The last child is drawn over the rest: the hints of a panel's buttons
+        // must not end up behind it.
+        self.hint.insert_before(&self.widget, None::<&gtk::Widget>);
         let popup =
             Popup { card, button: button.clone(), area: area.clone().upcast() };
-        self.open.borrow_mut().push(popup.clone());
+        self.panels.borrow_mut().push(popup.clone());
 
         let this = popup.clone();
-        let all = self.open.clone();
+        let all = self.panels.clone();
         button.connect_toggled(move |button| {
             if button.is_active() {
                 let others: Vec<Popup> =
@@ -140,12 +138,12 @@ impl Popups {
     }
 
     pub fn any_open(&self) -> bool {
-        self.open.borrow().iter().any(Popup::is_open)
+        self.panels.borrow().iter().any(Popup::is_open)
     }
 
     /// Closes the open panel and tells whether there was one.
     pub fn close(&self) -> bool {
-        let open = self.open.borrow().iter().find(|popup| popup.is_open()).cloned();
+        let open = self.panels.borrow().iter().find(|popup| popup.is_open()).cloned();
         if let Some(popup) = &open {
             popup.close();
         }
@@ -169,6 +167,25 @@ impl Popup {
     pub fn close(&self) {
         self.button.set_active(false);
     }
+}
+
+/// Closes the panels that a press on `target` is out of, and tells whether the
+/// press was only for that and must not reach what is under the pointer.
+fn press_at(panels: &[Popup], target: Option<&gtk::Widget>) -> bool {
+    let within = |parent: &gtk::Widget| {
+        target.is_some_and(|it| it == parent || it.is_ancestor(parent))
+    };
+    let mut closed = false;
+    let mut on_panel = false;
+    for popup in panels {
+        if within(popup.card.upcast_ref()) || within(&popup.area) {
+            on_panel = true;
+        } else if popup.is_open() {
+            popup.close();
+            closed = true;
+        }
+    }
+    closed && !on_panel
 }
 
 /// Names a button that only has an icon, and shows the name as its hint.
@@ -278,26 +295,31 @@ fn position(
     );
     let window = (layer.width(), layer.height());
     let (_, width, _, _) = child.measure(gtk::Orientation::Horizontal, -1);
-    let width = width.min(window.0 - 2 * MARGIN).max(1);
-    let (_, height, _, _) = child.measure(gtk::Orientation::Vertical, width);
-    Some(place(&anchor, (width, height), window))
+    let height = |width| child.measure(gtk::Orientation::Vertical, width).1;
+    Some(place(&anchor, width, height, window))
 }
 
-/// Where a panel of `size` goes for a button at `anchor`: under it, or over it
-/// where there is more room, and always whole inside `window`. What does not
-/// fit is cut from its size, and the panel scrolls.
-fn place(anchor: &gdk::Rectangle, size: (i32, i32), window: (i32, i32)) -> gdk::Rectangle {
-    let width = size.0.min(window.0 - 2 * MARGIN).max(1);
+/// Where a panel goes for a button at `anchor`: under it, or over it where there
+/// is more room, and always whole inside `window`. What does not fit is cut from
+/// its size, and the panel scrolls. `height` tells how tall it is for a width.
+fn place(
+    anchor: &gdk::Rectangle,
+    width: i32,
+    height: impl Fn(i32) -> i32,
+    window: (i32, i32),
+) -> gdk::Rectangle {
+    let width = width.min(window.0 - 2 * MARGIN).max(1);
+    let height = height(width);
     let x = (anchor.x() + (anchor.width() - width) / 2)
         .min(window.0 - MARGIN - width)
         .max(MARGIN);
     let top = anchor.y() + anchor.height() + GAP;
     let below = window.1 - MARGIN - top;
     let above = anchor.y() - GAP - MARGIN;
-    if size.1 <= below || below >= above {
-        gdk::Rectangle::new(x, top, width, size.1.min(below).max(1))
+    if height <= below || below >= above {
+        gdk::Rectangle::new(x, top, width, height.min(below).max(1))
     } else {
-        let height = size.1.min(above).max(1);
+        let height = height.min(above).max(1);
         gdk::Rectangle::new(x, anchor.y() - GAP - height, width, height)
     }
 }
@@ -314,7 +336,7 @@ mod tests {
             for (x, y) in [(6, 6), (w - 42, 6), (6, h - 42), (w - 42, h - 42), (w / 2, h / 2)] {
                 for size in [(60, 24), (330, 260), (2400, 1600)] {
                     let anchor = gdk::Rectangle::new(x, y, 36, 36);
-                    let at = place(&anchor, size, window);
+                    let at = place(&anchor, size.0, |_| size.1, window);
                     let context = format!("{size:?} at {x},{y} in {window:?}");
                     assert!(at.x() >= MARGIN && at.y() >= MARGIN, "{context}");
                     assert!(at.x() + at.width() <= w - MARGIN, "{context}");
@@ -327,9 +349,62 @@ mod tests {
 
     #[test]
     fn a_panel_that_fits_keeps_its_size_next_to_its_button() {
-        let over = place(&gdk::Rectangle::new(400, 590, 36, 36), (200, 100), (980, 640));
+        let over = place(&gdk::Rectangle::new(400, 590, 36, 36), 200, |_| 100, (980, 640));
         assert_eq!((over.x(), over.y(), over.width(), over.height()), (318, 484, 200, 100));
-        let under = place(&gdk::Rectangle::new(400, 6, 36, 36), (200, 100), (980, 640));
+        let under = place(&gdk::Rectangle::new(400, 6, 36, 36), 200, |_| 100, (980, 640));
         assert_eq!((under.x(), under.y(), under.width(), under.height()), (318, 48, 200, 100));
+    }
+
+    fn two_panels() -> (Popups, [Popup; 2], gtk::Button) {
+        let popups = Popups::new();
+        let under = gtk::Button::new();
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        content.append(&under);
+        let panels = [(); 2].map(|()| {
+            let button = gtk::ToggleButton::new();
+            content.append(&button);
+            let popup = popups.add(&button, &button);
+            popup.set_child(&gtk::Button::new());
+            popup
+        });
+        popups.widget.set_child(Some(&content));
+        (popups, panels, under)
+    }
+
+    #[gtk::test]
+    fn a_hint_is_drawn_over_every_panel() {
+        let (popups, _, _) = two_panels();
+        assert_eq!(popups.widget.last_child().as_ref(), Some(popups.hint.upcast_ref()));
+    }
+
+    #[gtk::test]
+    fn a_press_outside_only_closes_the_panel() {
+        let (popups, [first, second], under) = two_panels();
+        let press = |target: &gtk::Widget| press_at(&popups.panels.borrow().clone(), Some(target));
+
+        assert!(!press(under.upcast_ref()), "nothing was open");
+        first.open();
+        assert!(press(under.upcast_ref()), "the press must stop at the panel");
+        assert!(!popups.any_open());
+
+        first.open();
+        assert!(!press(&first.card.child().unwrap()), "a press in the panel is for it");
+        assert!(first.is_open());
+        assert!(!press(first.button.upcast_ref()), "its button closes it by itself");
+        assert!(first.is_open());
+        assert!(!press(second.button.upcast_ref()), "another panel opens with one press");
+        assert!(!first.is_open());
+    }
+
+    #[gtk::test]
+    fn only_one_panel_is_open_at_a_time() {
+        let (popups, [first, second], _) = two_panels();
+        assert!(!popups.close());
+        first.open();
+        second.open();
+        assert!(!first.is_open() && !first.card.is_visible());
+        assert!(second.is_open() && second.card.is_visible());
+        assert!(popups.close());
+        assert!(!popups.any_open() && !second.card.is_visible());
     }
 }

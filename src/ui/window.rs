@@ -1855,23 +1855,24 @@ fn build_main_menu(app: &adw::Application, popups: &Popups) -> gtk::ToggleButton
     let popup = popups.add(&button, &button);
     let menu = gtk::Box::new(gtk::Orientation::Vertical, 0);
     menu.add_css_class("menu");
-    for (text, action) in [
-        (tr("Open Files…"), "win.open-file"),
-        (tr("Open Folder…"), "win.open-folder"),
-        (tr("Open URL…"), "win.open-url"),
-        ("", ""),
-        (tr("History"), "win.history"),
-        (tr("Preferences"), "win.preferences"),
-        (tr("Video Settings"), "win.preferences-video"),
-        (tr("Subtitle Settings"), "win.preferences-subtitles"),
-        (tr("Keyboard Shortcuts"), "win.shortcuts"),
-        (tr("About Vitral"), "win.about"),
-        (tr("Quit"), "win.quit"),
+    for entry in [
+        Some((tr("Open Files…"), "win.open-file")),
+        Some((tr("Open Folder…"), "win.open-folder")),
+        Some((tr("Open URL…"), "win.open-url")),
+        // A line between the two groups.
+        None,
+        Some((tr("History"), "win.history")),
+        Some((tr("Preferences"), "win.preferences")),
+        Some((tr("Video Settings"), "win.preferences-video")),
+        Some((tr("Subtitle Settings"), "win.preferences-subtitles")),
+        Some((tr("Keyboard Shortcuts"), "win.shortcuts")),
+        Some((tr("About Vitral"), "win.about")),
+        Some((tr("Quit"), "win.quit")),
     ] {
-        if action.is_empty() {
+        let Some((text, action)) = entry else {
             menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             continue;
-        }
+        };
         let label = gtk::Label::new(Some(text));
         label.set_halign(gtk::Align::Start);
         label.set_hexpand(true);

@@ -600,3 +600,36 @@ fn choice_row(
     }
     row
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    fn a_choice_is_picked_once_and_only_by_the_user() {
+        let picked = Rc::new(RefCell::new(Vec::new()));
+        let row = choice_row("Title", &["a", "b", "c"], 1, {
+            let picked = picked.clone();
+            move |index| picked.borrow_mut().push(index)
+        });
+        assert!(picked.borrow().is_empty(), "showing the row changes nothing");
+
+        fn checks(widget: &gtk::Widget, found: &mut Vec<gtk::CheckButton>) {
+            if let Some(check) = widget.downcast_ref::<gtk::CheckButton>() {
+                found.push(check.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(it) = child {
+                checks(&it, found);
+                child = it.next_sibling();
+            }
+        }
+        let mut found = Vec::new();
+        checks(row.upcast_ref(), &mut found);
+        assert_eq!(found.iter().map(|it| it.is_active()).collect::<Vec<_>>(), [false, true, false]);
+        row.set_expanded(true);
+        found[2].set_active(true);
+        assert_eq!(*picked.borrow(), [2]);
+        assert!(!row.is_expanded(), "it closes once chosen");
+    }
+}
