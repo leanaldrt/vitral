@@ -22,6 +22,8 @@ pub struct Player {
     openers: RefCell<Vec<Box<source::Opener>>>,
     /// Gives the second at which a file has to start.
     start_of: RefCell<Option<StartOf>>,
+    /// The file that has to start at a chosen second, whatever `start_of` says.
+    open_at: RefCell<Option<(String, f64)>>,
 }
 
 type StartOf = Box<dyn Fn(&str) -> Option<f64>>;
@@ -206,6 +208,7 @@ impl Player {
                 changes: RefCell::default(),
                 openers: RefCell::default(),
                 start_of: RefCell::default(),
+                open_at: RefCell::default(),
             };
 
             for (name, value) in options {
@@ -385,7 +388,12 @@ impl Player {
             sys::mpv_free(text.cast());
             path
         };
-        if let Some(position) = self.start_at(&path) {
+        // It always has to hear about the file, even if its answer is not used.
+        let left_at = self.start_of.borrow().as_ref().and_then(|start_of| start_of(&path));
+        let asked = self.open_at.take().filter(|(wanted, _)| *wanted == path);
+        if let Some((_, position)) = asked {
+            self.start_at(position);
+        } else if let Some(position) = left_at.filter(|position| self.start_at(*position)) {
             changes.resumed = Some((path.clone(), position));
         }
         let watched = self.watched.borrow();
@@ -413,10 +421,16 @@ impl Player {
         self.start_of.replace(Some(Box::new(start_of)));
     }
 
+    /// Makes the next file, if it is `path`, start there instead of where it was left.
+    pub fn open_at(&self, path: &str, position: f64) {
+        self.open_at.replace(Some((path.into(), position)));
+    }
+
     /// Sets where the file that is about to open starts.
-    fn start_at(&self, path: &str) -> Option<f64> {
-        let position = self.start_of.borrow().as_ref()?(path)?;
-        let value = CString::new(format!("{position:.3}")).ok()?;
+    fn start_at(&self, position: f64) -> bool {
+        let Ok(value) = CString::new(format!("{position:.3}")) else {
+            return false;
+        };
         // SAFETY: plain call on a live handle; libmpv copies both strings. It
         // answers right away, because it is waiting for the hook.
         let err = unsafe {
@@ -426,7 +440,7 @@ impl Player {
                 value.as_ptr(),
             )
         };
-        (err >= 0).then_some(position)
+        err >= 0
     }
 
     /// Lets libmpv open the files whose check has ended. Those with a wrong

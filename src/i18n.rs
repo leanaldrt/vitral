@@ -337,6 +337,26 @@ const TEXTS: &[(&str, &str)] = &[
     ("cannot extract audio: {}", "no se puede extraer el audio: {}"),
     ("cannot load the Parakeet model: {}", "no se puede cargar el modelo Parakeet: {}"),
     ("transcription failed: {}", "falló la transcripción: {}"),
+    // Search in the dialogues.
+    ("Search what is said (Ctrl+F)", "Buscar lo que se dice (Ctrl+F)"),
+    ("Search What Is Said…", "Buscar lo que se dice…"),
+    ("Search what is said", "Buscar lo que se dice"),
+    ("Words of a dialogue", "Palabras de un diálogo"),
+    ("This video", "Este video"),
+    ("Whole playlist", "Toda la lista"),
+    ("Transcribe ({})", "Transcribir ({})"),
+    ("Listening to {}", "Escuchando {}"),
+    (
+        "Videos without subtitles: {}. Transcribe them to search in them.",
+        "Videos sin subtítulos: {}. Transcríbelos para buscar en ellos.",
+    ),
+    ("Videos ready to search: {}", "Videos listos para buscar: {}"),
+    ("Results: {}", "Resultados: {}"),
+    ("Nobody says that", "Nadie dice eso"),
+    (
+        "Write something that you remember being said",
+        "Escribe algo que recuerdes que se dice",
+    ),
     // Shortcuts.
     ("General", "General"),
     ("Images only", "Solo en imágenes"),

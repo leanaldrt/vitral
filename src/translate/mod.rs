@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use text::Line;
+pub use text::Line;
 
 /// The parts of the progress.
 const READ: f64 = 0.15;
@@ -99,7 +99,7 @@ impl Stall {
 
 /// The lines of a subtitle. libmpv lists the ones of a track once it went through the
 /// video, which takes seconds without decoding the picture.
-fn read(
+pub fn read(
     media: &Path,
     source: &Source,
     cancel: &AtomicBool,

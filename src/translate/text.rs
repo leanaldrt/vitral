@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::subs::{srt_timestamp, wrap_cue};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// How long a line without an end stays.
@@ -11,7 +11,7 @@ const OPEN_LINE: f64 = 4.0;
 /// Two equal lines this close are one: signs are often written frame by frame.
 const SAME_LINE_GAP: f64 = 0.1;
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Line {
     pub text: String,
     pub start: f64,

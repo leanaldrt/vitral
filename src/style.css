@@ -443,3 +443,11 @@ toast {
   padding-left: 7px;
   padding-right: 7px;
 }
+
+.speech-row {
+  padding: 10px 12px;
+}
+
+.speech-row .accent {
+  color: @accent_color;
+}

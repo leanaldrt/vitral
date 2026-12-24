@@ -51,6 +51,7 @@ fn groups() -> [(&'static str, Vec<Shortcut>); 4] {
                 (tr("Open Folder"), "Ctrl+I"),
                 (tr("Open URL"), "Ctrl+U"),
                 (tr("Playlist"), "Ctrl+P"),
+                (tr("Search what is said"), "Ctrl+F"),
                 (tr("History"), "Ctrl+H"),
                 (tr("Video adjustments"), "Ctrl+Shift+V"),
                 (tr("Screenshot"), "Ctrl+Shift+P"),

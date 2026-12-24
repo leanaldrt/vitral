@@ -6,6 +6,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod dialogue;
 mod history;
 mod i18n;
 mod media;

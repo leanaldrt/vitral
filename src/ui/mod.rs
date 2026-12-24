@@ -11,6 +11,7 @@ pub mod now_playing;
 pub mod options;
 pub mod preferences;
 pub mod shortcuts_dialog;
+pub mod speech_search;
 pub mod subtitles_dialog;
 pub mod thumbs;
 pub mod playlist_panel;

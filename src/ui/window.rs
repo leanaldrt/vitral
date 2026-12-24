@@ -26,6 +26,7 @@ use crate::ui::player_area::VideoArea;
 use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::popups::{hint, name, Popups};
 use crate::ui::preview::Preview;
+use crate::ui::speech_search::{self, Library};
 use crate::ui::subtitles_dialog;
 use gio::prelude::*;
 use glib::Propagation;
@@ -63,6 +64,8 @@ pub struct PlayerWindow {
     home: Rc<Home>,
     home_button: gtk::Button,
     next_card: Rc<NextCard>,
+    search_button: gtk::Button,
+    library: Rc<Library>,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -144,6 +147,11 @@ impl PlayerWindow {
         name(&playlist_button, tr("Playlist (Ctrl+P)"));
         playlist_button.set_action_name(Some("win.playlist"));
         header.pack_end(&playlist_button);
+        let search_button = gtk::Button::from_icon_name("system-search-symbolic");
+        name(&search_button, tr("Search what is said (Ctrl+F)"));
+        search_button.set_action_name(Some("win.search-speech"));
+        search_button.set_visible(false);
+        header.pack_end(&search_button);
 
         toolbar.add_top_bar(&header);
 
@@ -243,6 +251,8 @@ impl PlayerWindow {
             home,
             home_button,
             next_card,
+            search_button,
+            library: Library::new(toast.clone()),
             last_seek: Rc::default(),
             quality_scaling,
         };
@@ -423,6 +433,7 @@ impl PlayerWindow {
             app.set_accels_for_action("win.auto-subtitle", &["<primary><shift>A"]);
             app.set_accels_for_action("win.fullscreen", &["F11"]);
             app.set_accels_for_action("win.shortcuts", &["F1"]);
+            app.set_accels_for_action("win.search-speech", &["<primary>f"]);
             app.set_accels_for_action("win.quit", &["<primary>q"]);
         }
     }
@@ -548,6 +559,18 @@ impl PlayerWindow {
             });
         }
         window.add_action(&generate_action);
+
+        let search_action = gio::SimpleAction::new("search-speech", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let library = self.library.clone();
+            search_action.connect_activate(move |_, _| {
+                speech_search::present(&window, &player, &playlist, &library);
+            });
+        }
+        window.add_action(&search_action);
 
         let playlist_action = gio::SimpleAction::new("playlist", None);
         {
@@ -833,7 +856,7 @@ impl PlayerWindow {
                     step_chapter(&player, &osd, 1);
                     Propagation::Stop
                 }
-                gdk::Key::f | gdk::Key::F11 => {
+                gdk::Key::f | gdk::Key::F11 if !ctrl => {
                     toggle_fullscreen(&window, &header, &fullscreen_button);
                     Propagation::Stop
                 }
@@ -890,6 +913,7 @@ impl PlayerWindow {
         let home = self.home.clone();
         let home_button = self.home_button.clone();
         let next_card = self.next_card.clone();
+        let search_button = self.search_button.clone();
         let bar = controls.widget.clone();
         let refresh = Rc::new(move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
@@ -1007,6 +1031,7 @@ impl PlayerWindow {
             let at_home = playlist.borrow().items.is_empty();
             bar.set_visible(!at_home);
             home_button.set_visible(!at_home);
+            search_button.set_visible(!at_home);
             if at_home {
                 stack.set_visible_child_name("empty");
                 title.set_text("Vitral");
@@ -1778,6 +1803,33 @@ pub(crate) fn play_file(
     load_playlist(player, &items, index);
 }
 
+/// Plays `path` from `seconds` on, wherever it is now.
+pub(crate) fn play_from(
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    path: &str,
+    seconds: f64,
+) {
+    if player.get_string("path").as_deref() == Some(path) {
+        let _ = player.command(&["seek", &format!("{seconds:.3}"), "absolute+exact"]);
+        let _ = player.set_flag("pause", false);
+        return;
+    }
+    player.open_at(path, seconds);
+    let listed = playlist.borrow().index_of(path);
+    let Some(index) = listed else {
+        play_file(player, playlist, path);
+        return;
+    };
+    {
+        let mut state = playlist.borrow_mut();
+        state.current = Some(index);
+        state.eof_handled = false;
+    }
+    let _ = player.command(&["playlist-play-index", &index.to_string()]);
+    let _ = player.set_flag("pause", false);
+}
+
 fn play_folder(
     player: &Rc<Player>,
     playlist: &Rc<RefCell<PlaylistState>>,
@@ -1860,6 +1912,7 @@ fn build_main_menu(app: &adw::Application, popups: &Popups) -> gtk::ToggleButton
         Some((tr("Open Files…"), "win.open-file")),
         Some((tr("Open Folder…"), "win.open-folder")),
         Some((tr("Open URL…"), "win.open-url")),
+        Some((tr("Search What Is Said…"), "win.search-speech")),
         // A line between the two groups.
         None,
         Some((tr("History"), "win.history")),
@@ -2069,36 +2122,46 @@ pub(crate) fn start_subtitle_job(
         return;
     }
 
+    let (parent, player, notes) = (window.clone(), player.clone(), toast.clone());
+    with_pack(window, toast, move |download| {
+        job.download = download;
+        run_subtitle_pipeline(&parent, &player, job.clone(), notes.clone());
+    });
+}
+
+/// Calls `start` when the transcription can go on: right away, or once the user agrees
+/// to download the model, which it is told with a `true`.
+pub(crate) fn with_pack(
+    window: &adw::ApplicationWindow,
+    toast: &adw::ToastOverlay,
+    mut start: impl FnMut(bool) + 'static,
+) {
     let pack = subs::pack();
-    if !subs::pack_ready(&pack) {
-        job.download = true;
-        if let Some(err) = subs::missing_unmanaged_error(&pack) {
-            toast.add_toast(adw::Toast::new(&tr_message(&err)));
-            return;
-        }
-        let dialog = adw::AlertDialog::builder()
-            .heading(tr("Download the Parakeet v3 pack?"))
-            .body(tr("Subtitles run locally: nothing is uploaded. The app needs the Parakeet v3 model (about 740 MB), downloaded once and checked with SHA-256."))
-            .build();
-        dialog.add_response("cancel", tr("Cancel"));
-        dialog.add_response("download", tr("Download"));
-        dialog.set_response_appearance("download", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("download"));
-        dialog.set_close_response("cancel");
-        let window_clone = window.clone();
-        let player = player.clone();
-        let toast = toast.clone();
-        dialog.connect_response(None, move |_, response| {
-            if response == "download" {
-                run_subtitle_pipeline(&window_clone, &player, job.clone(), toast.clone());
-            }
-        });
-        crate::ui::dismiss::register(&dialog);
-        dialog.present(Some(window));
+    if subs::pack_ready(&pack) {
+        start(false);
         return;
     }
-
-    run_subtitle_pipeline(window, player, job, toast.clone());
+    if let Some(err) = subs::missing_unmanaged_error(&pack) {
+        toast.add_toast(adw::Toast::new(&tr_message(&err)));
+        return;
+    }
+    let dialog = adw::AlertDialog::builder()
+        .heading(tr("Download the Parakeet v3 pack?"))
+        .body(tr("Subtitles run locally: nothing is uploaded. The app needs the Parakeet v3 model (about 740 MB), downloaded once and checked with SHA-256."))
+        .build();
+    dialog.add_response("cancel", tr("Cancel"));
+    dialog.add_response("download", tr("Download"));
+    dialog.set_response_appearance("download", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("download"));
+    dialog.set_close_response("cancel");
+    let start = RefCell::new(start);
+    dialog.connect_response(None, move |_, response| {
+        if response == "download" {
+            (start.borrow_mut())(true);
+        }
+    });
+    crate::ui::dismiss::register(&dialog);
+    dialog.present(Some(window));
 }
 
 /// Does the job, away from the window. A failed translation still leaves the
