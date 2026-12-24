@@ -34,3 +34,14 @@ fn a_pipe_receives_command_line_output() {
     let text = String::from_utf8_lossy(&output.stderr);
     assert!(text.contains(USAGE), "got {text:?}");
 }
+
+#[test]
+fn translating_a_file_that_does_not_open_says_so() {
+    let output = Command::new(VITRAL)
+        .args(["--translate-subtitles", "no such video.mkv", "es"])
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(error.contains("the engine did not open the file"), "{error}");
+}

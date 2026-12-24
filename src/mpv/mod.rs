@@ -157,14 +157,16 @@ impl Player {
     }
 
     /// Headless instance that goes through a file as fast as it can to list the lines
-    /// of its subtitle `track`. Without one it waits, paused, for a subtitle file.
-    pub fn new_subtitle_reader(track: Option<i64>) -> Result<Self, String> {
+    /// of its subtitle `track`. Without one it waits, paused, for a subtitle file. Only a
+    /// video without sound needs the `picture`, which takes longer to go through.
+    pub fn new_subtitle_reader(track: Option<i64>, picture: bool) -> Result<Self, String> {
         let sid = track.map_or("no".into(), |track| track.to_string());
         Self::with_options(&[
             ("vo", "null"),
             ("ao", "null"),
             ("ao-null-untimed", "yes"),
-            ("vid", "no"),
+            ("vid", if picture { "auto" } else { "no" }),
+            ("vd-lavc-skipframe", "nonkey"),
             ("sub-auto", "no"),
             ("sid", &sid),
             ("untimed", "yes"),

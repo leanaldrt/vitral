@@ -76,6 +76,27 @@ pub fn translate(
     Ok(file)
 }
 
+/// Tells a slow video from one that cannot be read further.
+struct Stall {
+    position: Option<f64>,
+    since: Instant,
+}
+
+impl Stall {
+    const LIMIT: Duration = Duration::from_secs(30);
+
+    fn new(now: Instant) -> Self {
+        Self { position: None, since: now }
+    }
+
+    fn stuck(&mut self, position: Option<f64>, now: Instant) -> bool {
+        if position != self.position {
+            *self = Self { position, since: now };
+        }
+        now - self.since > Self::LIMIT
+    }
+}
+
 /// The lines of a subtitle. libmpv lists the ones of a track once it went through the
 /// video, which takes seconds without decoding the picture.
 fn read(
@@ -89,15 +110,32 @@ fn read(
         Source::Track(id) => Some(*id),
         Source::File(_) => None,
     };
-    let player = Player::new_subtitle_reader(track)?;
-    player.load_file(&media.to_string_lossy(), "replace")?;
+    let open = |picture| {
+        let player = Player::new_subtitle_reader(track, picture)?;
+        player.load_file(&media.to_string_lossy(), "replace")?;
+        Ok::<_, String>(player)
+    };
+    let mut picture = false;
+    let mut player = open(picture)?;
     let mut added = None;
+    let mut stall = Stall::new(Instant::now());
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
         if let Some(Err(err)) = player.file_ended() {
+            // With no sound either, there was nothing to play.
+            if !picture {
+                picture = true;
+                player = open(picture)?;
+                added = None;
+                stall = Stall::new(Instant::now());
+                continue;
+            }
             return Err(format!("cannot read the subtitles: {err}"));
+        }
+        if added.is_none() && stall.stuck(player.get_f64("time-pos"), Instant::now()) {
+            return Err("cannot read the subtitles: the video stopped responding".into());
         }
         let lines = || text::lines(&player.get_string("sub-lines").unwrap_or_default());
         match (source, added) {
@@ -267,6 +305,37 @@ mod tests {
             ("vayas ya".to_string(), 3.0, Some(4.0)),
         ];
         assert_eq!(shown, expected);
+    }
+
+    #[test]
+    fn a_reader_that_stops_moving_is_given_up() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut stall = Stall::new(start);
+        assert!(!stall.stuck(None, after(29)));
+        // Any step forward starts the wait again, however long the video is.
+        assert!(!stall.stuck(Some(0.0), after(31)));
+        assert!(!stall.stuck(Some(5.0), after(60)));
+        assert!(!stall.stuck(Some(5.0), after(89)));
+        assert!(stall.stuck(Some(5.0), after(91)));
+    }
+
+    #[test]
+    fn a_video_without_sound_is_read_too() {
+        let dir = std::env::temp_dir().join(format!("vitral-silent-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (media, file) = (dir.join("silent.y4m"), dir.join("words.srt"));
+        let mut video = b"YUV4MPEG2 W16 H16 F25:1 Ip A1:1 C420jpeg\n".to_vec();
+        for _ in 0..25 {
+            video.extend_from_slice(b"FRAME\n");
+            video.extend_from_slice(&[128; 16 * 16 * 3 / 2]);
+        }
+        fs::write(&media, video).unwrap();
+        fs::write(&file, "1\n00:00:00,000 --> 00:00:00,900\nHello\n").unwrap();
+        let source = Source::File(file.to_string_lossy().into_owned());
+        let lines = read(&media, &source, &AtomicBool::new(false), &|_| {});
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(lines.unwrap()[0].text, "Hello");
     }
 
     #[test]

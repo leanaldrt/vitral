@@ -152,7 +152,9 @@ fn translate_subtitles(media: &str, language: Option<&str>) -> glib::ExitCode {
     let translated = mpv::Player::new_probe()
         .and_then(|player| {
             player.load_file(&media.to_string_lossy(), "replace")?;
-            wait_for_file(&player);
+            if !wait_for_file(&player) {
+                return Err("the engine did not open the file".into());
+            }
             let tracks = player.get_string("track-list").unwrap_or_default();
             translate::source(&tracks).ok_or_else(|| "this file has no subtitles with text".into())
         })
@@ -176,6 +178,9 @@ fn wait_for_file(player: &mpv::Player) -> bool {
     for _ in 0..150 {
         if player.get_string("file-format").is_some() {
             return true;
+        }
+        if let Some(Err(_)) = player.file_ended() {
+            return false;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
