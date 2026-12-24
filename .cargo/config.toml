@@ -1,0 +1,4 @@
+# Fail the build when the fast kernel of fxtranslate cannot be built. Without this it
+# only warns and translates several times slower.
+[env]
+FXTRANSLATE_REQUIRE_SIMD = "1"

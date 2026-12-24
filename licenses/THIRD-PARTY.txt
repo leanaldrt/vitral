@@ -9,6 +9,11 @@ Bundled third-party components:
   package recipe for mingw-w64-ucrt-x86_64-ffmpeg.
 - transcribe.cpp, linked into vitral.exe under the MIT license (see
   transcribe-cpp-MIT.txt).
+- fxtranslate, linked into vitral.exe under the Mozilla Public License 2.0 (see
+  fxtranslate-MPL-2.0.txt), with changes. Its source and the changes are in
+  vendor/fxtranslate of the project repository. It includes gemmology (MIT) and xsimd
+  (BSD 3-Clause); see translation-kernels.txt.
 
 Not bundled: the Parakeet TDT 0.6B v3 model weights (CC-BY-4.0; NVIDIA;
-GGUF file by handy-computer). The app downloads them on first use.
+GGUF file by handy-computer), and the translation models of Firefox (MPL-2.0;
+Mozilla). The app downloads them on first use.

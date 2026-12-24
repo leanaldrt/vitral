@@ -7,6 +7,7 @@ description = "Vitral — video, audio and image player with a folder playlist"
 
 [workspace]
 members = ["thumbnailer"]
+exclude = ["vendor/fxtranslate"]
 
 [dependencies]
 gtk = { package = "gtk4", version = "0.11", features = ["v4_10", "v4_12", "v4_18"] }
@@ -28,6 +29,14 @@ sha2 = "0.10"
 # libraries, so the static link cannot find libggml.a. The shared build links
 # libtranscribe.dll.a instead, and package-windows.sh ships the DLLs.
 transcribe-cpp = { version = "=0.6.0", features = ["vulkan", "shared"] }
+
+# Translates subtitles with the models of Firefox. A patched copy: see its VITRAL.md.
+fxtranslate = { path = "vendor/fxtranslate", features = ["threads", "discovery"] }
+whatlang = "0.16"
+
+# Unoptimized, it takes minutes in the tests.
+[profile.dev.package.fxtranslate]
+opt-level = 3
 
 [profile.release]
 opt-level = 3

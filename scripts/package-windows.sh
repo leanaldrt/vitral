@@ -56,7 +56,7 @@ grep -q '^"lib' "$DIST"/lib/gdk-pixbuf-2.0/*/loaders.cache \
 mkdir -p "$DIST/licenses"
 "$PREFIX/bin/ffmpeg.exe" -hide_banner -L > "$DIST/licenses/ffmpeg-LICENSE.txt"
 "$PREFIX/bin/ffmpeg.exe" -hide_banner -buildconf > "$DIST/licenses/ffmpeg-buildconf.txt"
-cp "$ROOT/licenses/THIRD-PARTY.txt" "$ROOT/licenses/transcribe-cpp-MIT.txt" "$DIST/licenses/"
+cp "$ROOT"/licenses/*.txt "$DIST/licenses/"
 
 echo "Bundle ready: $DIST"
 ls "$DIST" | head -50
