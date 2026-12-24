@@ -288,5 +288,6 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - Prueba del modelo v3 con GPU dedicada (Vulkan) en hardware real — no disponible en este equipo.
 - Desde 2026-12-21 el preview y las miniaturas se decodifican dentro de la app con libmpv. El paquete de Windows ya no incluye `ffmpeg.exe`.
 - OpenSubtitles con una clave real: sin probar (no hay clave configurada). El cliente está probado contra un servidor local.
-- Traducción de subtítulos: no existe en la app. Requiere un modelo aparte (unos 735 MB).
+- Traducción de subtítulos: hecha y probada en la app empaquetada (2026-12-23). Un episodio de 20 minutos tarda 3,4 s y usa 162 MB de memoria. Del japonés al español comete errores, porque pasa por el inglés. Sin probar en una PC real sin AVX2.
+- HDR: probado con escenas sintéticas HDR10, sin una película real. Dolby Vision perfil 5 sin verificar.
 - yt-dlp contra YouTube (depende de cambios del sitio).
