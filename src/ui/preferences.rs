@@ -443,8 +443,7 @@ fn subtitles_page(
         .map(|(code, name)| format!("{} ({code})", tr(name)))
         .collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let current_language =
-        settings.borrow().subtitle_language.clone().unwrap_or_else(|| "es".into());
+    let current_language = settings.borrow().subtitle_language();
     let language = {
         let settings = settings.clone();
         choice_row(

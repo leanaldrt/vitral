@@ -101,7 +101,7 @@ pub fn download_pack(
         }
         let partial = pack.model.with_extension("part");
         progress(0.02, "Downloading the Parakeet v3 model (about 740 MB)");
-        download(MODEL_URL, &partial, &cancel, 0.02, 0.97, progress)?;
+        download(MODEL_URL, MODEL_BYTES, &partial, &cancel, 0.02, 0.97, progress)?;
         progress(0.98, "Checking the model");
         check_sha256_cancellable(&partial, MODEL_SHA256, Some(&cancel))?;
         fs::rename(&partial, &pack.model)
@@ -122,7 +122,7 @@ fn check_sha256(path: &Path, expected: &str) -> Result<(), String> {
 
 /// `check_sha256` that stops between chunks when `cancel` is set. A cancelled
 /// check leaves the file in place: nothing was proven wrong with it.
-fn check_sha256_cancellable(
+pub(crate) fn check_sha256_cancellable(
     path: &Path,
     expected: &str,
     cancel: Option<&AtomicBool>,
@@ -213,10 +213,11 @@ fn file_sha256_cancellable(path: &Path, cancel: Option<&AtomicBool>) -> Result<S
         .collect())
 }
 
-/// Streams `url` into `partial` with curl and reports progress from the bytes
-/// written so far. Cancelling or failing removes the partial file.
-fn download(
+/// Streams the `total` bytes of `url` into `partial` with curl and reports progress
+/// from the bytes written so far. Cancelling or failing removes the partial file.
+pub(crate) fn download(
     url: &str,
+    total: u64,
     partial: &Path,
     cancel: &Arc<AtomicBool>,
     from: f64,
@@ -229,7 +230,6 @@ fn download(
         .arg(url)
         .spawn()
         .map_err(|err| format!("cannot run curl: {err}"))?;
-    let total = content_length(url);
     loop {
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
@@ -246,12 +246,9 @@ fn download(
                 return Ok(());
             }
             Ok(None) => {
-                if let Some(total) = total {
-                    if let Ok(metadata) = fs::metadata(partial) {
-                        let fraction = (metadata.len() as f64 / total as f64).clamp(0.0, 1.0);
-                        progress(from + (to - from) * fraction, "Downloading");
-                    }
-                }
+                let written = fs::metadata(partial).map_or(0, |data| data.len());
+                let fraction = (written as f64 / total as f64).clamp(0.0, 1.0);
+                progress(from + (to - from) * fraction, "Downloading");
                 std::thread::sleep(Duration::from_millis(250));
             }
             Err(err) => {
@@ -262,20 +259,6 @@ fn download(
             }
         }
     }
-}
-
-fn content_length(url: &str) -> Option<u64> {
-    let output = crate::platform::curl_command()
-        .args(["-sIL", "--fail"])
-        .arg(url)
-        .output()
-        .ok()?;
-    let headers = String::from_utf8_lossy(&output.stdout);
-    headers
-        .lines()
-        .filter_map(|line| line.strip_prefix("content-length:"))
-        .filter_map(|value| value.trim().parse::<u64>().ok())
-        .next_back()
 }
 
 /// The status shown while the audio is extracted.
@@ -855,7 +838,7 @@ pub fn words_to_srt(words: &[Word]) -> String {
 }
 
 /// Breaks a cue into two lines of similar length when it does not fit in one.
-fn wrap_cue(text: &str) -> String {
+pub(crate) fn wrap_cue(text: &str) -> String {
     let total = length(text);
     if total <= LINE {
         return text.to_string();
@@ -871,7 +854,7 @@ fn wrap_cue(text: &str) -> String {
     }
 }
 
-fn srt_timestamp(seconds: f64) -> String {
+pub(crate) fn srt_timestamp(seconds: f64) -> String {
     let milliseconds = (seconds.max(0.0) * 1000.0).round() as i64;
     let hours = milliseconds / 3_600_000;
     let minutes = (milliseconds % 3_600_000) / 60_000;

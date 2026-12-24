@@ -1,0 +1,27 @@
+# Vitral: subtitle translation and HDR colours
+
+Objective: translate subtitles on the user's PC, fast even on a slow one, and show HDR videos with good colours. Branch: `feat/multiplatform-platform-layer`. Delivery: ask-on-risk. Tests: `cargo test --locked --workspace` in MSYS2 UCRT64.
+
+## Specs
+
+- S1. "integra dentro de Vitral el que mejor consideres y que funcione más rápido": the model is chosen by measured speed and quality.
+- S2. "si se utiliza toda la transcripción y traducción en una PC de pocos recursos, tampoco queremos complicarle la vida a los usuarios": one press translates; it also works on processors without AVX2; a video without subtitles is transcribed first with the Parakeet v3 that Vitral already has.
+- S3. Block 3 as proposed to the user: subtitle translation and HDR. HDR videos show natural colours on a normal screen (assumption: the user's screen has no HDR, so HDR output is out of scope).
+
+## Tasks
+
+- T1. Translation engine: patched copy of fxtranslate in `vendor/fxtranslate`, with a kernel for AVX2 and one for older processors (S1, S2). Inline. Pending.
+- T2. `src/translate`: read the lines, find the language, download the models, translate, write the file; `--translate-subtitles` (S1, S2). Inline. Pending.
+- T3. "Translate to …" in the Subtitles page (S2). Inline. Pending.
+- T4. HDR tone mapping (S3). Inline. Pending.
+- T5. Check in the packaged app, docs. Inline. Pending.
+
+## Log
+
+- L1 (2026-12-23), user, verbatim: "Arrancá el bloque 3".
+- L2, user, verbatim: "Bien, primero que nada quiero que revises dentro del mismo proyecto de Vitral para las transcripciones usábamos para Git v3 Ultra, que tiene varios idiomas. No se puede utilizar ese mismo modelo que ya viene instalado dentro del proyecto de Vitral para hacer las transcripciones y traducciones, ya que eso tenía varios lenguajes de transcripción."
+- L3: it cannot. Parakeet v3 only transcribes: the engine reports `supports_translate = false`.
+- L4, user, verbatim: "Sí, sí, integra dentro de Vitral el que mejor consideres y que funcione más rápido, porque tampoco se puede, un ejemplo, si se utiliza toda la transcripción y traducción en una PC de pocos recursos, tampoco queremos complicarle la vida a los usuarios, ¿entiendes? Así que busca el rendimiento y el mejor que encuentres y intégralo dentro de Vitral."
+- L5: measured on a Ryzen 7 5700U, English to Spanish, 300 film lines. Firefox's models through fxtranslate 0.5.1: 24 MB to download, 7.8 s with one thread, 2.2 s with four, chrF 35.7 over the first 40 lines. Hy-MT3 1.8B Q4: 1.35 GB, about 2 GB of memory, about 1 s per line, chrF 32.8 over the same lines. Canary-1b-v2 only translates speech and has no Japanese. Firefox's models were chosen.
+- L6: fxtranslate builds a slow kernel on MinGW and only warns, because `std::aligned_alloc` does not exist there; it is 7 times slower. Its fast kernel needs AVX2. The copy in `vendor/` fixes both; the kernel for older processors gives the same text and takes about 1.2 to 1.5 times as long.
+- L7: libmpv lists the lines of a subtitle track (`sub-lines`) once the file was read: 1.3 s for a 20 minute episode of 465 MB. No other program is needed.

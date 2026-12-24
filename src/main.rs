@@ -16,6 +16,7 @@ mod positions;
 mod session;
 mod settings;
 mod subs;
+mod translate;
 mod ui;
 
 fn main() -> glib::ExitCode {
@@ -57,6 +58,13 @@ fn main() -> glib::ExitCode {
         };
         return generate_subtitles(media);
     }
+    if let Some(position) = args.iter().position(|arg| arg == "--translate-subtitles") {
+        let Some(media) = args.get(position + 1) else {
+            eprintln!("usage: vitral --translate-subtitles <media file> [language]");
+            return glib::ExitCode::FAILURE;
+        };
+        return translate_subtitles(media, args.get(position + 2).map(String::as_str));
+    }
 
     app::run()
 }
@@ -77,15 +85,7 @@ fn check_media(files: &[String]) -> glib::ExitCode {
             failures += 1;
             continue;
         }
-        let mut loaded = false;
-        for _ in 0..75 {
-            if player.get_string("file-format").is_some() {
-                loaded = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(200));
-        }
-        if !loaded {
+        if !wait_for_file(&player) {
             eprintln!("FAIL {file}: the engine did not open the file");
             failures += 1;
             continue;
@@ -135,6 +135,51 @@ Run the app and download it, or set VITRAL_PARAKEET_MODEL.",
     };
     println!("{}", srt.display());
     glib::ExitCode::SUCCESS
+}
+
+/// Translates the first subtitle with text of a video, or the one beside it, to
+/// `language` or else to the one of the preferences.
+fn translate_subtitles(media: &str, language: Option<&str>) -> glib::ExitCode {
+    let shown = std::cell::RefCell::new(ProgressText::default());
+    let progress = |fraction: f64, status: &str| {
+        eprint!("{}", shown.borrow_mut().update(fraction, status));
+    };
+    let target = match language {
+        Some(language) => language.to_string(),
+        None => settings::load().subtitle_language(),
+    };
+    let media = std::path::Path::new(media);
+    let translated = mpv::Player::new_probe()
+        .and_then(|player| {
+            player.load_file(&media.to_string_lossy(), "replace")?;
+            wait_for_file(&player);
+            let tracks = player.get_string("track-list").unwrap_or_default();
+            translate::source(&tracks).ok_or_else(|| "this file has no subtitles with text".into())
+        })
+        .and_then(|source| {
+            translate::translate(media, &source, &target, &Default::default(), &progress)
+        });
+    match translated {
+        Ok(file) => {
+            println!("{}", file.display());
+            glib::ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("{}{err}", shown.borrow_mut().end_line());
+            glib::ExitCode::FAILURE
+        }
+    }
+}
+
+/// Waits until the engine opened its file, or gives up.
+fn wait_for_file(player: &mpv::Player) -> bool {
+    for _ in 0..150 {
+        if player.get_string("file-format").is_some() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
 }
 
 /// The progress of `--generate-subtitles` as terminal text: one line per step, and a

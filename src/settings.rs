@@ -44,6 +44,11 @@ pub fn path() -> PathBuf {
 }
 
 impl Settings {
+    /// The language wanted for subtitles, as in `opensubtitles::LANGUAGES`.
+    pub fn subtitle_language(&self) -> String {
+        self.subtitle_language.clone().unwrap_or_else(|| "es".into())
+    }
+
     /// Whether Vitral opens with the last playlist instead of the home page.
     pub fn restores_session(&self) -> bool {
         self.save_session.unwrap_or(false)

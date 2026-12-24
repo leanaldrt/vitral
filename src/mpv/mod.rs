@@ -156,6 +156,26 @@ impl Player {
         ])
     }
 
+    /// Headless instance that goes through a file as fast as it can to list the lines
+    /// of its subtitle `track`. Without one it waits, paused, for a subtitle file.
+    pub fn new_subtitle_reader(track: Option<i64>) -> Result<Self, String> {
+        let sid = track.map_or("no".into(), |track| track.to_string());
+        Self::with_options(&[
+            ("vo", "null"),
+            ("ao", "null"),
+            ("ao-null-untimed", "yes"),
+            ("vid", "no"),
+            ("sub-auto", "no"),
+            ("sid", &sid),
+            ("untimed", "yes"),
+            ("config", "no"),
+            ("terminal", "no"),
+            ("keep-open", "always"),
+            ("idle", "yes"),
+            ("pause", if track.is_some() { "no" } else { "yes" }),
+        ])
+    }
+
     /// Headless instance used by diagnostics: opens the file without playing.
     pub fn new_probe() -> Result<Self, String> {
         Self::with_options(&[

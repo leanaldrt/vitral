@@ -58,11 +58,7 @@ pub fn present(
     for (code, name) in opensubtitles::LANGUAGES {
         language.append(Some(code), &format!("{} ({code})", tr(name)));
     }
-    let preferred = settings
-        .borrow()
-        .subtitle_language
-        .clone()
-        .unwrap_or_else(|| "es".into());
+    let preferred = settings.borrow().subtitle_language();
     language.set_active_id(Some(&preferred));
     controls.append(&language);
 
