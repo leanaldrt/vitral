@@ -22,6 +22,7 @@ Everything runs on the PC, without internet, except S9 and the first download of
 
 - T1 (S1). `src/dialogue.rs`, `src/ui/speech_search.rs`. Done; checked in the running app: phrase in the video, whole list, jump to a line of another episode with subtitles inside. The transcription from the dialog was only checked up to its consent dialog.
 - T2 (S2). `src/ui/language_mode.rs`, `src/ui/repeat_line.rs`, `src/translate/words.rs`. Done; checked in the running app with the English to Spanish model of Firefox: two lines, word translated, line repeated at 0.75, missing translation generated and paired by itself.
+- T3 (S3). `src/ui/recap.rs`. Done; a card replaces the "Continuing at" notice and offers the recap or to start over, also with Ctrl+R. Checked in the running app: card, scenes with their lines, jump to a scene.
 
 ## Log
 

@@ -1,7 +1,7 @@
 // Translates the subtitles of a video on this PC, with the models of Firefox.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-mod language;
+pub mod language;
 mod models;
 mod text;
 pub mod words;

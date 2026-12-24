@@ -200,6 +200,15 @@ pub fn read(media: &Path, cancel: &Arc<AtomicBool>) -> Vec<Track> {
     }
 }
 
+/// The text in a language of the preferences, or the first one there is.
+pub fn in_language(mut tracks: Vec<Track>, language: &str) -> Track {
+    let wanted = translate::language::model_code(language);
+    let known = |track: &Track| translate::language::detect(track) == Some(wanted);
+    // A single one needs no reading to tell its language.
+    let index = if tracks.len() > 1 { tracks.iter().position(known) } else { None };
+    if tracks.is_empty() { Track::new() } else { tracks.swap_remove(index.unwrap_or(0)) }
+}
+
 /// Writes down what `media` says by listening to it.
 pub fn listen(
     pack: &Pack,

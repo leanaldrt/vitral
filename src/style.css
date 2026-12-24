@@ -437,6 +437,13 @@ toast {
   background-color: alpha(#0b0b0b, 0.92);
 }
 
+.resume-card {
+  margin: 0 0 124px 20px;
+  padding: 14px;
+  border-radius: 6px;
+  background-color: alpha(#0b0b0b, 0.92);
+}
+
 /* Narrow enough for the smallest window. */
 .options button.text-button {
   min-width: 0;

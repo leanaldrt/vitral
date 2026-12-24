@@ -367,6 +367,10 @@ const TEXTS: &[(&str, &str)] = &[
     ("Get the other subtitle", "Obtener el otro subtítulo"),
     ("Leave language mode", "Salir del modo idiomas"),
     ("Not translated: {}", "Sin traducir: {}"),
+    // What did I miss?
+    ("What Did I Miss?", "¿Qué me perdí?"),
+    ("What did I miss?", "¿Qué me perdí?"),
+    ("Continue at {}", "Seguir en {}"),
     // Shortcuts.
     ("General", "General"),
     ("Images only", "Solo en imágenes"),

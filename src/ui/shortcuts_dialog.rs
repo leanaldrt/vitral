@@ -21,6 +21,7 @@ fn groups() -> [(&'static str, Vec<Shortcut>); 4] {
                 (tr("Slower / faster"), "[ / ] | < / >"),
                 (tr("Normal speed"), "Backspace"),
                 (tr("Previous / next chapter"), "Page Up / Page Down"),
+                (tr("What did I miss?"), "Ctrl+R"),
                 (tr("Fullscreen"), "F | F11 | Double click"),
                 (tr("Audio tracks"), "A"),
             ],

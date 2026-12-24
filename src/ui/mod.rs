@@ -11,6 +11,7 @@ pub mod next_card;
 pub mod now_playing;
 pub mod options;
 pub mod preferences;
+pub mod recap;
 pub mod repeat_line;
 pub mod shortcuts_dialog;
 pub mod speech_search;

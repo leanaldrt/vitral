@@ -27,6 +27,7 @@ use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::popups::{hint, name, Popups};
 use crate::ui::preview::Preview;
 use crate::ui::language_mode::LanguageMode;
+use crate::ui::recap::{self, ResumeCard};
 use crate::ui::repeat_line::RepeatLine;
 use crate::ui::speech_search::{self, Library};
 use crate::ui::subtitles_dialog;
@@ -70,6 +71,7 @@ pub struct PlayerWindow {
     library: Rc<Library>,
     language: Rc<LanguageMode>,
     repeat_line: Rc<RepeatLine>,
+    resume_card: Rc<ResumeCard>,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -213,6 +215,8 @@ impl PlayerWindow {
         };
         overlay.add_overlay(&language.widget);
         overlay.add_overlay(&next_card.widget);
+        let resume_card = ResumeCard::new(player.clone());
+        overlay.add_overlay(&resume_card.widget);
         let panel = PlaylistPanel::new(player.clone(), playlist.clone(), &filter_button);
         overlay.add_overlay(&panel.widget);
         overlay.add_overlay(&controls.widget);
@@ -267,6 +271,7 @@ impl PlayerWindow {
             library: Library::new(toast.clone()),
             language,
             repeat_line: RepeatLine::new(player.clone(), osd.clone()),
+            resume_card,
             last_seek: Rc::default(),
             quality_scaling,
         };
@@ -448,6 +453,7 @@ impl PlayerWindow {
             app.set_accels_for_action("win.fullscreen", &["F11"]);
             app.set_accels_for_action("win.shortcuts", &["F1"]);
             app.set_accels_for_action("win.search-speech", &["<primary>f"]);
+            app.set_accels_for_action("win.recap", &["<primary>r"]);
             app.set_accels_for_action("win.quit", &["<primary>q"]);
         }
     }
@@ -609,6 +615,32 @@ impl PlayerWindow {
             repeat_line_action.connect_activate(move |_, _| repeat_line.repeat());
         }
         window.add_action(&repeat_line_action);
+
+        let recap_action = gio::SimpleAction::new("recap", None);
+        {
+            let window = window.clone();
+            let player = player.clone();
+            let playlist = playlist.clone();
+            let settings = self.settings.clone();
+            let toast = self.toast.clone();
+            let resume_card = self.resume_card.clone();
+            recap_action.connect_activate(move |_, _| {
+                resume_card.hide();
+                let state = playlist.borrow();
+                let video = state
+                    .current
+                    .and_then(|index| state.items.get(index))
+                    .filter(|item| item.kind == MediaKind::Video && !item.path.contains("://"));
+                match video {
+                    Some(video) => {
+                        let language = settings.borrow().subtitle_language();
+                        recap::present(&window, &player, &video.path, language);
+                    }
+                    None => toast.add_toast(adw::Toast::new(tr("Open a local video first"))),
+                }
+            });
+        }
+        window.add_action(&recap_action);
 
         let playlist_action = gio::SimpleAction::new("playlist", None);
         {
@@ -962,6 +994,7 @@ impl PlayerWindow {
         let search_button = self.search_button.clone();
         let language = self.language.clone();
         let repeat_line = self.repeat_line.clone();
+        let resume_card = self.resume_card.clone();
         let bar = controls.widget.clone();
         let refresh = Rc::new(move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
@@ -1085,11 +1118,13 @@ impl PlayerWindow {
                 title.set_text("Vitral");
                 next_card.hide();
                 language.widget.set_visible(false);
+                resume_card.hide();
                 home.enter();
                 return;
             }
             home.leave();
             repeat_line.update();
+            resume_card.update(player.get_string("path").as_deref());
             language.update(bars.shown());
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
@@ -1161,6 +1196,7 @@ impl PlayerWindow {
             let refresh = refresh.clone();
             let player = self.player.clone();
             let toast = self.toast.clone();
+            let resume_card = self.resume_card.clone();
             glib::spawn_future_local(async move {
                 loop {
                     events.notified().await;
@@ -1170,7 +1206,8 @@ impl PlayerWindow {
                         toast.add_toast(adw::Toast::new(&tr_with("Cannot play the file: {}", tr_message(&reason))));
                     }
                     if let Some((path, position)) = changes.resumed {
-                        toast.add_toast(resumed_toast(&player, path, position));
+                        let video = media_item(&path).kind == MediaKind::Video;
+                        resume_card.show(path, position, video);
                     }
                     if changes.properties {
                         refresh();
@@ -1183,20 +1220,6 @@ impl PlayerWindow {
             glib::ControlFlow::Continue
         });
     }
-}
-
-/// Tells that a file did not start at the beginning, and offers to.
-fn resumed_toast(player: &Rc<Player>, path: String, position: f64) -> adw::Toast {
-    let toast = adw::Toast::new(&tr_with("Continuing at {}", format_time(position)));
-    toast.set_button_label(Some(tr("Start Over")));
-    let player = player.clone();
-    toast.connect_button_clicked(move |_| {
-        if player.get_string("path").as_ref() == Some(&path) {
-            positions::forget(&path);
-            let _ = player.command(&["seek", "0", "absolute+exact"]);
-        }
-    });
-    toast
 }
 
 /// Seek bar changes closer together than this belong to one drag.
@@ -1964,6 +1987,7 @@ fn build_main_menu(app: &adw::Application, popups: &Popups) -> gtk::ToggleButton
         Some((tr("Open Folder…"), "win.open-folder")),
         Some((tr("Open URL…"), "win.open-url")),
         Some((tr("Search What Is Said…"), "win.search-speech")),
+        Some((tr("What Did I Miss?"), "win.recap")),
         // A line between the two groups.
         None,
         Some((tr("History"), "win.history")),
