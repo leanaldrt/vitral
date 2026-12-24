@@ -284,10 +284,35 @@ fn subtitle_page(
         let popup = popup.clone();
         generate.connect_clicked(move |_| {
             popup.close();
-            start_subtitle_job(&window, &player, &playlist, &toast);
+            start_subtitle_job(&window, &player, &playlist, &toast, None);
         });
     }
     actions.append(&generate);
+
+    let translate = gtk::Button::new();
+    translate.add_css_class("flat");
+    translate.set_halign(gtk::Align::Fill);
+    {
+        // The language can change in the preferences.
+        let settings = settings.clone();
+        translate.connect_map(move |button| {
+            button.set_label(&translate_label(&settings.borrow().subtitle_language()));
+        });
+    }
+    {
+        let window = window.clone();
+        let player = player.clone();
+        let playlist = playlist.clone();
+        let settings = settings.clone();
+        let toast = toast.clone();
+        let popup = popup.clone();
+        translate.connect_clicked(move |_| {
+            popup.close();
+            let target = settings.borrow().subtitle_language();
+            start_subtitle_job(&window, &player, &playlist, &toast, Some(target));
+        });
+    }
+    actions.append(&translate);
 
     let search_online = gtk::Button::with_label(tr("Search OpenSubtitles…"));
     search_online.add_css_class("flat");
@@ -520,6 +545,19 @@ fn apply_video_filters(player: &Player, settings: &Settings) {
 
 /// The tracks of one kind, read each time the page shows up, and room for more
 /// below them.
+/// "Translate to Spanish", or "Traducir al español".
+fn translate_label(language: &str) -> String {
+    let language = crate::opensubtitles::LANGUAGES
+        .iter()
+        .find(|(code, _)| *code == language)
+        .map_or(language, |(_, name)| tr(name));
+    let mut letters = language.chars();
+    let small = letters.next().map(|first| first.to_lowercase().chain(letters).collect::<String>());
+    // Spanish writes languages with a small letter, English does not.
+    let small = small.filter(|_| tr("Spanish") != "Spanish");
+    tr_with("Translate to {}", small.as_deref().unwrap_or(language))
+}
+
 fn track_page(
     player: Rc<Player>,
     kind: &'static str,

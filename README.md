@@ -104,6 +104,22 @@ written next to the video and loaded as an external track. Nothing is uploaded.
 The model is downloaded on demand from Hugging Face (about 740 MB, checked with
 SHA-256); it is not part of this repository.
 
+## Subtitle translation
+
+Subtitles → Translate to … translates the subtitle on screen, or the first one with
+text, to the preferred language of Preferences → Subtitles. A video without any is
+transcribed first. It works with the tracks inside the video and with subtitle files;
+disc subtitles (PGS, VobSub) are pictures and cannot be translated. The result is
+written next to the video as `<name>.auto.<language>.srt`. Nothing is uploaded.
+
+It uses the models of Firefox through **fxtranslate** (MPL-2.0), on the processor only:
+an episode takes a few seconds. Each pair of languages is downloaded on first use from
+Mozilla's server (15 to 50 MB, checked with SHA-256). That server is meant for Firefox;
+if a file goes away, `src/translate/models.tsv` has to be updated. Models translate from
+or to English, so Japanese to Spanish takes two of them and is less exact.
+
+`vitral --translate-subtitles <media file> [language]` does the same from a terminal.
+
 ## License and attribution
 
 Vitral is licensed under the **GNU General Public License v3.0 or later**
@@ -119,6 +135,9 @@ Third-party components keep their own licenses:
 - libmpv / mpv — GPL/LGPL; `python-mpv`'s binding informed the FFI shape.
 - `transcribe.cpp` (Rust binding `transcribe-cpp`) — MIT; the notice is in
   `licenses/transcribe-cpp-MIT.txt` and ships with the Windows bundle.
+- `fxtranslate` — MPL-2.0, a copy with changes in `vendor/fxtranslate` (see its
+  `VITRAL.md`), with gemmology (MIT) and xsimd (BSD 3-Clause). The Firefox translation
+  models are MPL-2.0 (Mozilla).
 - The FFmpeg libraries in the Windows bundle (used by libmpv) — their license and build flags are written to
   `ffmpeg-LICENSE.txt` and `ffmpeg-buildconf.txt` when the bundle is built. The
   summary is in `licenses/THIRD-PARTY.txt`.

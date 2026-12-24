@@ -13,6 +13,7 @@ use crate::opensubtitles::{self, Client, Query, SubtitleResult};
 use crate::session;
 use crate::settings::{self, Settings};
 use crate::subs;
+use crate::translate;
 use crate::ui::autohide::AutoHide;
 use crate::platform::media_controls::Button;
 use crate::ui::backdrop::Backdrop;
@@ -543,7 +544,7 @@ impl PlayerWindow {
             let playlist = playlist.clone();
             let toast = toast.clone();
             generate_action.connect_activate(move |_, _| {
-                start_subtitle_job(&window, &player, &playlist, &toast);
+                start_subtitle_job(&window, &player, &playlist, &toast, None);
             });
         }
         window.add_action(&generate_action);
@@ -2012,15 +2013,31 @@ pub(crate) fn add_subtitle_dialog(window: &adw::ApplicationWindow, player: &Rc<P
 
 enum SubtitleEvent {
     Progress(f64, String),
-    Done(PathBuf),
+    /// The subtitle file, and why its translation failed if it is the original one.
+    Done(PathBuf, Option<String>),
     Failed(String),
 }
 
+/// What a subtitle job does with its video.
+#[derive(Clone)]
+struct SubtitleJob {
+    media: PathBuf,
+    /// The subtitle to translate. Without one, the video is transcribed first.
+    source: Option<translate::Source>,
+    /// The language to translate to, if any.
+    target: Option<String>,
+    /// Whether the transcription model has to be downloaded.
+    download: bool,
+}
+
+/// Transcribes the video on screen. With a `target` language it translates instead,
+/// and only transcribes a video that has no subtitles with text.
 pub(crate) fn start_subtitle_job(
     window: &adw::ApplicationWindow,
     player: &Rc<Player>,
     playlist: &Rc<RefCell<PlaylistState>>,
     toast: &adw::ToastOverlay,
+    target: Option<String>,
 ) {
     let media = {
         let state = playlist.borrow();
@@ -2038,8 +2055,23 @@ pub(crate) fn start_subtitle_job(
         return;
     }
 
+    if target.is_some() && media.path.starts_with("http") {
+        toast.add_toast(adw::Toast::new(tr("Open a local video first.")));
+        return;
+    }
+    let source = target.as_ref().and_then(|_| {
+        player.get_string("track-list").and_then(|tracks| translate::source(&tracks))
+    });
+    let mut job =
+        SubtitleJob { media: PathBuf::from(&media.path), source, target, download: false };
+    if job.source.is_some() {
+        run_subtitle_pipeline(window, player, job, toast.clone());
+        return;
+    }
+
     let pack = subs::pack();
     if !subs::pack_ready(&pack) {
+        job.download = true;
         if let Some(err) = subs::missing_unmanaged_error(&pack) {
             toast.add_toast(adw::Toast::new(&tr_message(&err)));
             return;
@@ -2056,10 +2088,9 @@ pub(crate) fn start_subtitle_job(
         let window_clone = window.clone();
         let player = player.clone();
         let toast = toast.clone();
-        let path = PathBuf::from(&media.path);
         dialog.connect_response(None, move |_, response| {
             if response == "download" {
-                run_subtitle_pipeline(&window_clone, &player, path.clone(), toast.clone(), true);
+                run_subtitle_pipeline(&window_clone, &player, job.clone(), toast.clone());
             }
         });
         crate::ui::dismiss::register(&dialog);
@@ -2067,21 +2098,57 @@ pub(crate) fn start_subtitle_job(
         return;
     }
 
-    run_subtitle_pipeline(
-        window,
-        player,
-        PathBuf::from(&media.path),
-        toast.clone(),
-        false,
-    );
+    run_subtitle_pipeline(window, player, job, toast.clone());
+}
+
+/// Does the job, away from the window. A failed translation still leaves the
+/// transcription it started from.
+fn run_subtitle_job(
+    job: &SubtitleJob,
+    cancel: &Arc<AtomicBool>,
+    progress: &dyn Fn(f64, &str),
+) -> Result<(PathBuf, Option<String>), String> {
+    // The part of the progress that the transcription takes.
+    let transcribed = match (&job.source, &job.target) {
+        (Some(_), _) => 0.0,
+        (None, Some(_)) => 0.8,
+        (None, None) => 1.0,
+    };
+    let (source, original) = match &job.source {
+        Some(source) => (source.clone(), None),
+        None => {
+            let pack = if job.download {
+                subs::download_pack(cancel.clone(), &|done, status| {
+                    progress(done * 0.15 * transcribed, status);
+                })?
+            } else {
+                subs::pack()
+            };
+            let file = subs::generate(&pack, &job.media, cancel, &|done, status| {
+                progress((0.15 + done * 0.80) * transcribed, status);
+            })?;
+            (translate::Source::File(file.to_string_lossy().into_owned()), Some(file))
+        }
+    };
+    let translated = job.target.as_ref().map(|target| {
+        translate::translate(&job.media, &source, target, cancel, &|done, status| {
+            progress(transcribed + done * (1.0 - transcribed), status);
+        })
+    });
+    match (translated, original) {
+        (Some(Ok(file)), _) => Ok((file, None)),
+        (Some(Err(err)), Some(original)) => Ok((original, Some(err))),
+        (Some(Err(err)), None) => Err(err),
+        (None, Some(original)) => Ok((original, None)),
+        (None, None) => Err("nothing to do".into()),
+    }
 }
 
 fn run_subtitle_pipeline(
     window: &adw::ApplicationWindow,
     player: &Rc<Player>,
-    media: PathBuf,
+    job: SubtitleJob,
     toast: adw::ToastOverlay,
-    download: bool,
 ) {
     let dialog = adw::Dialog::builder().content_width(460).build();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -2112,7 +2179,8 @@ fn run_subtitle_pipeline(
 
     let (sender, receiver) = mpsc::channel::<SubtitleEvent>();
     let worker_cancel = cancelled.clone();
-    let worker_media = media.clone();
+    let media = job.media.clone();
+    let done = if job.target.is_some() { tr("Subtitles translated") } else { tr("Subtitles generated") };
     {
         // Dismissing the progress card (outside click included) also stops
         // the worker instead of leaving it running in the background.
@@ -2122,42 +2190,13 @@ fn run_subtitle_pipeline(
         });
     }
     std::thread::spawn(move || {
-        let send = |event: SubtitleEvent| {
-            let _ = sender.send(event);
+        let progress = |fraction: f64, status: &str| {
+            let _ = sender.send(SubtitleEvent::Progress(fraction, status.into()));
         };
-        let pack = subs::pack();
-        let pack = if download {
-            let progress = {
-                let sender = sender.clone();
-                move |fraction: f64, status: &str| {
-                    let _ = sender.send(SubtitleEvent::Progress(fraction * 0.15, status.into()));
-                }
-            };
-            match subs::download_pack(worker_cancel.clone(), &progress) {
-                Ok(pack) => pack,
-                Err(err) => {
-                    send(SubtitleEvent::Failed(err));
-                    return;
-                }
-            }
-        } else {
-            pack
-        };
-        let progress = {
-            let sender = sender.clone();
-            move |fraction: f64, status: &str| {
-                let fraction = 0.15 + fraction * 0.80;
-                let _ = sender.send(SubtitleEvent::Progress(fraction, status.into()));
-            }
-        };
-        let srt = match subs::generate(&pack, &worker_media, &worker_cancel, &progress) {
-            Ok(srt) => srt,
-            Err(err) => {
-                send(SubtitleEvent::Failed(err));
-                return;
-            }
-        };
-        send(SubtitleEvent::Done(srt));
+        let _ = sender.send(match run_subtitle_job(&job, &worker_cancel, &progress) {
+            Ok((file, failed)) => SubtitleEvent::Done(file, failed),
+            Err(err) => SubtitleEvent::Failed(err),
+        });
     });
 
     let player = player.clone();
@@ -2173,9 +2212,15 @@ fn run_subtitle_pipeline(
                     progress.set_fraction(fraction.clamp(0.0, 1.0));
                     label.set_text(&tr_message(&status));
                 }
-                Ok(SubtitleEvent::Done(path)) => {
+                Ok(SubtitleEvent::Done(path, failed)) => {
                     let applied = subtitles_dialog::apply(&player, &media, &path);
-                    let message = applied.message(tr("Subtitles generated"), &media);
+                    let message = match failed {
+                        Some(err) => {
+                            eprintln!("Vitral: subtitle translation failed: {err}");
+                            tr_with("Subtitles generated, but not translated: {}", tr_message(&err))
+                        }
+                        None => applied.message(done, &media),
+                    };
                     toast.add_toast(adw::Toast::new(&message));
                     receiver_done.close();
                     return glib::ControlFlow::Break;
@@ -2255,11 +2300,7 @@ pub(crate) fn auto_subtitle(
         ));
         return;
     };
-    let language = settings
-        .borrow()
-        .subtitle_language
-        .clone()
-        .unwrap_or_else(|| "es".into());
+    let language = settings.borrow().subtitle_language();
     let path = PathBuf::from(&media.path);
     let destination = subs::subtitle_path(&path, &format!("{language}.opensubtitles"));
 
