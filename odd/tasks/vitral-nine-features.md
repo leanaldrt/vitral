@@ -21,8 +21,11 @@ Everything runs on the PC, without internet, except S9 and the first download of
 ## Tasks
 
 - T1 (S1). `src/dialogue.rs`, `src/ui/speech_search.rs`. Done; checked in the running app: phrase in the video, whole list, jump to a line of another episode with subtitles inside. The transcription from the dialog was only checked up to its consent dialog.
+- T2 (S2). `src/ui/language_mode.rs`, `src/ui/repeat_line.rs`, `src/translate/words.rs`. Done; checked in the running app with the English to Spanish model of Firefox: two lines, word translated, line repeated at 0.75, missing translation generated and paired by itself.
 
 ## Log
 
 - L1: no Windows PC was reachable from this session. The app ran on Linux (GTK 4.22, libadwaita 1.9, libmpv 0.42, Xvfb) with a shim, kept out of the repository, in place of `src/platform`. Every feature was also type checked for `x86_64-pc-windows-gnu`. What only Windows has is pending there.
 - L2: libmpv 0.41 has no `sub-lines`; the app needs 0.42 to read subtitle tracks.
+- L3: found and fixed on the way: after generating or translating subtitles, the closed progress dialog still counted as open, so space, arrows and every other single key did nothing until a restart. Test `a_closed_dialog_gives_the_keys_back_even_if_something_keeps_it`.
+- L4: Mozilla's model server is blocked in this session. Its public bucket has the same files (same sizes), which were used for the tests.

@@ -451,3 +451,51 @@ toast {
 .speech-row .accent {
   color: @accent_color;
 }
+
+/* Above the playback bar, where it stays when the bar goes away. */
+.language {
+  margin: 0 32px 112px;
+}
+
+.language-said,
+.language-meaning,
+.language-word {
+  padding: 3px 12px;
+  border-radius: 6px;
+  background-color: alpha(black, 0.62);
+  color: white;
+}
+
+.language-said {
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.language-said link {
+  color: white;
+  text-decoration: none;
+}
+
+.language-said link:hover {
+  color: @accent_color;
+}
+
+.language-meaning {
+  color: alpha(white, 0.72);
+  font-size: 1.25rem;
+}
+
+.language-word {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+  font-size: 1.15rem;
+}
+
+.language-tools button {
+  background-color: alpha(black, 0.62);
+  color: white;
+}
+
+.language-tools button:hover {
+  background-color: alpha(black, 0.85);
+}

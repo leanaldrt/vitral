@@ -65,6 +65,10 @@ impl AutoHide {
         }
     }
 
+    pub fn shown(&self) -> bool {
+        !self.controls.has_css_class("faded")
+    }
+
     fn wake(&self) {
         self.last_activity.set(Instant::now());
         self.show(true, true);

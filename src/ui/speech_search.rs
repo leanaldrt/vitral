@@ -1,4 +1,3 @@
-use libadwaita as adw;
 // Finds the moment when something is said, in this video or in its whole folder.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -9,6 +8,7 @@ use crate::mpv::Player;
 use crate::subs;
 use crate::ui::window::{format_time, play_from, with_pack};
 use gtk::prelude::*;
+use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

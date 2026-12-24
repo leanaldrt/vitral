@@ -77,6 +77,10 @@ fn missing(route: &[Pair]) -> Vec<(PathBuf, File)> {
         .collect()
 }
 
+pub fn ready(route: &[Pair]) -> bool {
+    missing(route).is_empty()
+}
+
 /// Downloads what the route still needs.
 pub fn fetch(
     route: &[Pair],

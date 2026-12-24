@@ -332,6 +332,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("the translation engine failed", "falló el motor de traducción"),
     ("Subtitles failed: {}", "Fallaron los subtítulos: {}"),
     ("cancelled", "cancelado"),
+    ("download failed", "falló la descarga"),
     ("download failed: {}", "falló la descarga: {}"),
     ("no words recognized{}", "no se reconoció ninguna palabra{}"),
     ("cannot extract audio: {}", "no se puede extraer el audio: {}"),
@@ -357,6 +358,15 @@ const TEXTS: &[(&str, &str)] = &[
         "Write something that you remember being said",
         "Escribe algo que recuerdes que se dice",
     ),
+    // Language mode.
+    ("Language mode: two subtitles (L)", "Modo idiomas: dos subtítulos (L)"),
+    ("Language mode: two subtitles", "Modo idiomas: dos subtítulos"),
+    ("Repeat slower (R)", "Repetir más lento (R)"),
+    ("Repeat the last line, slower", "Repetir la última frase, más lento"),
+    ("Again, slower", "Otra vez, más lento"),
+    ("Get the other subtitle", "Obtener el otro subtítulo"),
+    ("Leave language mode", "Salir del modo idiomas"),
+    ("Not translated: {}", "Sin traducir: {}"),
     // Shortcuts.
     ("General", "General"),
     ("Images only", "Solo en imágenes"),

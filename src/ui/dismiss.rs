@@ -18,6 +18,13 @@ pub fn register<D: IsA<adw::Dialog>>(dialog: &D) {
         open.retain(|weak| weak.upgrade().is_some_and(|dialog| dialog.is_visible()));
         open.push(dialog.downgrade());
     });
+    // A closed dialog still calls itself visible for as long as something keeps it, and
+    // would take the keys of the player away.
+    dialog.connect_closed(|closed| {
+        OPEN.with(|open| {
+            open.borrow_mut().retain(|weak| weak.upgrade().is_some_and(|dialog| dialog != *closed));
+        });
+    });
     let dialog_widget = dialog.clone().upcast::<gtk::Widget>();
     glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
         attach(dialog_widget);
@@ -116,23 +123,31 @@ pub fn install(window: &adw::ApplicationWindow) {
         let Some(target) = host_widget.pick(x, y, gtk::PickFlags::DEFAULT) else {
             return glib::Propagation::Proceed;
         };
-        OPEN.with(|open| {
-            let mut open = open.borrow_mut();
-            open.retain(|weak| {
-                let Some(dialog) = weak.upgrade() else {
-                    return false;
-                };
-                if !dialog.is_visible() {
-                    return false;
-                }
-                if target.is_ancestor(&dialog) {
-                    return true;
-                }
-                dialog.close();
-                false
-            });
+        // Closing changes the list, so it is not in use by then.
+        let outside: Vec<adw::Dialog> = OPEN.with(|open| {
+            let open = open.borrow();
+            let dialogs = open.iter().filter_map(|weak| weak.upgrade());
+            dialogs.filter(|dialog| !target.is_ancestor(dialog)).collect()
         });
+        for dialog in outside {
+            dialog.close();
+        }
         glib::Propagation::Proceed
     });
     host.add_controller(controller);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    fn a_closed_dialog_gives_the_keys_back_even_if_something_keeps_it() {
+        let dialog = adw::Dialog::new();
+        register(&dialog);
+        assert!(any_open());
+        dialog.emit_by_name::<()>("closed", &[]);
+        assert!(dialog.is_visible(), "the reason why it has to be forgotten");
+        assert!(!any_open());
+    }
 }

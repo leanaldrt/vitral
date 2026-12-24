@@ -30,6 +30,8 @@ fn groups() -> [(&'static str, Vec<Shortcut>); 4] {
             vec![
                 (tr("Subtitle tracks"), "S"),
                 (tr("Subtitles earlier / later"), "Z / Shift+Z"),
+                (tr("Language mode: two subtitles"), "L"),
+                (tr("Repeat the last line, slower"), "R"),
                 (tr("Generate subtitles"), "Ctrl+Shift+S"),
                 (tr("Search OpenSubtitles"), "Ctrl+Shift+O"),
                 (tr("Download the best match"), "Ctrl+Shift+A"),

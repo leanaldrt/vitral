@@ -75,6 +75,10 @@ const WATCHED: &[(&str, c_int)] = &[
     ("metadata", sys::MPV_FORMAT_STRING),
     ("track-list", sys::MPV_FORMAT_STRING),
     ("chapter-list", sys::MPV_FORMAT_STRING),
+    ("sub-text", sys::MPV_FORMAT_STRING),
+    ("secondary-sub-text", sys::MPV_FORMAT_STRING),
+    ("sub-start", sys::MPV_FORMAT_DOUBLE),
+    ("sub-end", sys::MPV_FORMAT_DOUBLE),
 ];
 
 /// What happened since the last call to `Player::poll`.

@@ -259,6 +259,14 @@ fn subtitle_page(
     toast: &adw::ToastOverlay,
 ) -> gtk::Box {
     let (root, actions) = track_page(player.clone(), "sub", "sid");
+    let language = gtk::ToggleButton::with_label(tr("Language mode: two subtitles (L)"));
+    language.add_css_class("flat");
+    language.set_action_name(Some("win.language-mode"));
+    {
+        let popup = popup.clone();
+        language.connect_clicked(move |_| popup.close());
+    }
+    actions.append(&language);
     let add = gtk::Button::with_label(tr("Add Subtitle File…"));
     add.add_css_class("flat");
     add.set_halign(gtk::Align::Fill);

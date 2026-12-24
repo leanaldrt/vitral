@@ -26,6 +26,8 @@ use crate::ui::player_area::VideoArea;
 use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::popups::{hint, name, Popups};
 use crate::ui::preview::Preview;
+use crate::ui::language_mode::LanguageMode;
+use crate::ui::repeat_line::RepeatLine;
 use crate::ui::speech_search::{self, Library};
 use crate::ui::subtitles_dialog;
 use gio::prelude::*;
@@ -66,6 +68,8 @@ pub struct PlayerWindow {
     next_card: Rc<NextCard>,
     search_button: gtk::Button,
     library: Rc<Library>,
+    language: Rc<LanguageMode>,
+    repeat_line: Rc<RepeatLine>,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -200,6 +204,14 @@ impl PlayerWindow {
             let playlist = playlist.clone();
             NextCard::new(move || play_next(&player, &mut playlist.borrow_mut()))
         };
+        let language = {
+            let (window, player) = (window.clone(), player.clone());
+            let (playlist, toast) = (playlist.clone(), toast.clone());
+            LanguageMode::new(player.clone(), settings.clone(), move |target| {
+                start_subtitle_job(&window, &player, &playlist, &toast, target);
+            })
+        };
+        overlay.add_overlay(&language.widget);
         overlay.add_overlay(&next_card.widget);
         let panel = PlaylistPanel::new(player.clone(), playlist.clone(), &filter_button);
         overlay.add_overlay(&panel.widget);
@@ -243,7 +255,7 @@ impl PlayerWindow {
             options: controls.options.clone(),
             fullscreen_button: controls.fullscreen_button.clone(),
             volume: controls.volume.clone(),
-            osd,
+            osd: osd.clone(),
             settings: settings.clone(),
             last_history: Rc::new(RefCell::new(None)),
             filter_ui: filter_ui.clone(),
@@ -253,6 +265,8 @@ impl PlayerWindow {
             next_card,
             search_button,
             library: Library::new(toast.clone()),
+            language,
+            repeat_line: RepeatLine::new(player.clone(), osd.clone()),
             last_seek: Rc::default(),
             quality_scaling,
         };
@@ -572,6 +586,30 @@ impl PlayerWindow {
         }
         window.add_action(&search_action);
 
+        let language_action =
+            gio::SimpleAction::new_stateful("language-mode", None, &false.to_variant());
+        {
+            let language = self.language.clone();
+            let kind = self.kind.clone();
+            let toast = self.toast.clone();
+            language_action.connect_activate(move |action, _| {
+                if !language.is_on() && kind.get() != MediaKind::Video {
+                    toast.add_toast(adw::Toast::new(tr("Open a video first")));
+                    return;
+                }
+                language.set_on(!language.is_on());
+                action.set_state(&language.is_on().to_variant());
+            });
+        }
+        window.add_action(&language_action);
+
+        let repeat_line_action = gio::SimpleAction::new("repeat-line", None);
+        {
+            let repeat_line = self.repeat_line.clone();
+            repeat_line_action.connect_activate(move |_, _| repeat_line.repeat());
+        }
+        window.add_action(&repeat_line_action);
+
         let playlist_action = gio::SimpleAction::new("playlist", None);
         {
             let panel = self.panel.clone();
@@ -780,6 +818,14 @@ impl PlayerWindow {
                     options.open(Page::Audio);
                     Propagation::Stop
                 }
+                gdk::Key::l if !ctrl && !is_image => {
+                    let _ = WidgetExt::activate_action(&window, "win.language-mode", None);
+                    Propagation::Stop
+                }
+                gdk::Key::r if !ctrl && !is_image => {
+                    let _ = WidgetExt::activate_action(&window, "win.repeat-line", None);
+                    Propagation::Stop
+                }
                 gdk::Key::Left if is_image && !ctrl => {
                     play_step(&player, &playlist, &osd, -1);
                     Propagation::Stop
@@ -914,6 +960,8 @@ impl PlayerWindow {
         let home_button = self.home_button.clone();
         let next_card = self.next_card.clone();
         let search_button = self.search_button.clone();
+        let language = self.language.clone();
+        let repeat_line = self.repeat_line.clone();
         let bar = controls.widget.clone();
         let refresh = Rc::new(move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
@@ -1036,10 +1084,13 @@ impl PlayerWindow {
                 stack.set_visible_child_name("empty");
                 title.set_text("Vitral");
                 next_card.hide();
+                language.widget.set_visible(false);
                 home.enter();
                 return;
             }
             home.leave();
+            repeat_line.update();
+            language.update(bars.shown());
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
                 next_card.update(&playlist.borrow(), position, length, speed_of(&player));
