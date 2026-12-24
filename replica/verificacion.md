@@ -281,6 +281,15 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - Las listas de Preferencias se abren dentro del diálogo.
 - Siguen aparte: los diálogos de Windows para elegir archivos y el menú del clic derecho en los campos de texto.
 
+## Revisión antes de publicar en `master` (2026-12-24)
+
+- `vendor/fxtranslate` comparado con fxtranslate 0.5.1 de crates.io (SHA-256 igual al del índice): solo difieren los archivos que lista su `VITRAL.md`.
+- Sus 144 tests pasan con el núcleo AVX2 y con el SSSE3 (en Linux). El objeto SSSE3 no contiene instrucciones AVX y no comparte funciones con el otro.
+- `cargo audit`: ruzstd 0.7.3 tenía RUSTSEC-2026-0344 (agotar la memoria con un archivo chico). No era explotable en Vitral, porque el SHA-256 del modelo se comprueba antes de descomprimir. Actualizado a 0.9.1; sin avisos ahora.
+- Revisados `c0a943f` (Inicio) y `2802519` (español), sin hallazgos.
+- `cargo check --workspace --tests` para Windows: sin errores ni avisos.
+- Pendiente: compilar el instalador en Windows con ruzstd 0.9.1 y repetir ahí los tests y una traducción que descargue un modelo.
+
 ## Pendiente / incógnitas
 
 - Reordenar la playlist arrastrando y agregar carpeta sin reemplazar.

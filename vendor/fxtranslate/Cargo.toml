@@ -80,7 +80,7 @@ version = "0.9"
 optional = true
 
 [dependencies.ruzstd]
-version = "0.7"
+version = "0.9.1"
 optional = true
 
 [dependencies.sha2]
