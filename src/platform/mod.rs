@@ -306,6 +306,26 @@ pub fn round_corners(widget: &impl gtk::glib::object::IsA<gtk::Native>) {
     }
 }
 
+/// Makes what `socket` sends to everybody leave by the network of `address`. A PC can
+/// be in several, and Windows would choose a single one of them.
+pub fn multicast_from(socket: &std::net::UdpSocket, address: std::net::Ipv4Addr) {
+    use std::os::windows::io::AsRawSocket;
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn setsockopt(socket: usize, level: i32, name: i32, value: *const u8, size: i32) -> i32;
+    }
+    const IPPROTO_IP: i32 = 0;
+    const IP_MULTICAST_IF: i32 = 9;
+    let address = address.octets();
+    // SAFETY: a live socket and a value of the given size.
+    let result = unsafe {
+        setsockopt(socket.as_raw_socket() as usize, IPPROTO_IP, IP_MULTICAST_IF, address.as_ptr(), 4)
+    };
+    if result != 0 {
+        eprintln!("Vitral: cannot choose the network: {}", std::io::Error::last_os_error());
+    }
+}
+
 /// The first language in the list of the Windows settings, such as "es-AR". The
 /// language of Windows itself can be another one.
 pub fn preferred_language() -> Option<String> {

@@ -19,6 +19,7 @@ use crate::translate;
 use crate::ui::autohide::AutoHide;
 use crate::platform::media_controls::Button;
 use crate::ui::backdrop::Backdrop;
+use crate::ui::cast::TvPage;
 use crate::ui::chapters::{chapters, step_chapter, Marks};
 use crate::ui::home::Home;
 use crate::ui::mini::Mini;
@@ -80,6 +81,8 @@ pub struct PlayerWindow {
     language: Rc<LanguageMode>,
     repeat_line: Rc<RepeatLine>,
     resume_card: Rc<ResumeCard>,
+    cast: Rc<TvPage>,
+    cast_button: gtk::Button,
     skip: Rc<SkipButton>,
     part_loop: Rc<PartLoop>,
     mini: Rc<Mini>,
@@ -172,6 +175,12 @@ impl PlayerWindow {
         search_button.set_visible(false);
         header.pack_end(&search_button);
 
+        let cast_button = gtk::Button::from_icon_name("tv-symbolic");
+        name(&cast_button, tr("Watch on the TV"));
+        cast_button.set_action_name(Some("win.cast"));
+        cast_button.set_visible(false);
+        header.pack_end(&cast_button);
+
         toolbar.add_top_bar(&header);
 
         let stack = gtk::Stack::new();
@@ -262,8 +271,25 @@ impl PlayerWindow {
         let panel = PlaylistPanel::new(player.clone(), playlist.clone(), &filter_button);
         overlay.add_overlay(&panel.widget);
         overlay.add_overlay(&controls.widget);
+        let cast = {
+            let (step_player, step_list, osd) = (player.clone(), playlist.clone(), osd.clone());
+            let (next_player, next_list) = (player.clone(), playlist.clone());
+            TvPage::new(
+                &window,
+                toast.clone(),
+                player.clone(),
+                move |direction| play_step(&step_player, &step_list, &osd, direction),
+                move || {
+                    let mut state = next_list.borrow_mut();
+                    let another = state.advance_eof().is_some();
+                    play_next(&next_player, &mut state);
+                    another
+                },
+            )
+        };
         let preview = Preview::new();
         overlay.add_overlay(&preview.widget);
+        overlay.add_overlay(&cast.widget);
         overlay.add_overlay(&osd.label);
         connect_preview(
             &controls.seek,
@@ -323,6 +349,8 @@ impl PlayerWindow {
             language,
             repeat_line: RepeatLine::new(player.clone(), osd.clone()),
             resume_card,
+            cast,
+            cast_button,
             skip,
             part_loop,
             mini,
@@ -347,7 +375,9 @@ impl PlayerWindow {
             let playlist = this.playlist.clone();
             let settings = this.settings.clone();
             let updater = this.updater.clone();
+            let cast = this.cast.clone();
             this.window.connect_close_request(move |_| {
+                cast.finish();
                 settings::flush();
                 positions::flush();
                 updater.finish();
@@ -756,6 +786,23 @@ impl PlayerWindow {
         }
         window.add_action(&save_action);
 
+        let cast_action = gio::SimpleAction::new("cast", None);
+        {
+            let (cast, playlist) = (self.cast.clone(), playlist.clone());
+            let (toast, mini) = (self.toast.clone(), self.mini.clone());
+            cast_action.connect_activate(move |_, _| {
+                let state = playlist.borrow();
+                let item = state.current.and_then(|index| state.items.get(index));
+                if item.is_some_and(|item| !item.path.contains("://")) {
+                    let cast = cast.clone();
+                    mini.leave_for(move || cast.choose());
+                } else {
+                    toast.add_toast(adw::Toast::new(tr("Open a file of this PC first")));
+                }
+            });
+        }
+        window.add_action(&cast_action);
+
         let recap_action = gio::SimpleAction::new("recap", None);
         {
             let window = window.clone();
@@ -965,6 +1012,7 @@ impl PlayerWindow {
         let popups = self.popups.clone();
         let settings = self.settings.clone();
         let mini = self.mini.clone();
+        let cast = self.cast.clone();
         controller.connect_key_pressed(move |_, key, _code, state| {
             if key == gdk::Key::Escape && popups.close() {
                 return Propagation::Stop;
@@ -973,6 +1021,9 @@ impl PlayerWindow {
                 return Propagation::Proceed;
             }
             let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+            if !ctrl && cast.key(key) {
+                return Propagation::Stop;
+            }
             let is_image = {
                 let state = playlist.borrow();
                 state
@@ -1180,6 +1231,8 @@ impl PlayerWindow {
         let language = self.language.clone();
         let repeat_line = self.repeat_line.clone();
         let resume_card = self.resume_card.clone();
+        let cast = self.cast.clone();
+        let cast_button = self.cast_button.clone();
         let skip = self.skip.clone();
         let settings = self.settings.clone();
         let part_loop = self.part_loop.clone();
@@ -1251,7 +1304,8 @@ impl PlayerWindow {
                     .map(|item| (item.path.clone(), item.title.clone()))
             };
             if let Some((path, item_title)) = record {
-                if !seeking && length > 0.0 {
+                // The television tells where it is, and here it does not move.
+                if !seeking && length > 0.0 && !cast.is_on() {
                     positions::note(&path, position, length);
                     if series_ends(position, length) {
                         series::note_end(&path);
@@ -1296,7 +1350,12 @@ impl PlayerWindow {
             let playing = !paused
                 && player.get_f64("time-pos").is_some()
                 && !player.get_flag("eof-reached").unwrap_or(false);
-            let wanted = Awake::during(current_kind, playing);
+            // The television takes the file from this PC, whose screen may turn off.
+            let wanted = if cast.is_on() {
+                Awake::System
+            } else {
+                Awake::during(current_kind, playing)
+            };
             if awake.replace(wanted) != wanted {
                 crate::platform::keep_awake(wanted);
             }
@@ -1311,6 +1370,7 @@ impl PlayerWindow {
             home_button.set_visible(!at_home);
             part_loop.update(bars.shown(), !mini.is_on());
             search_button.set_visible(!at_home);
+            cast_button.set_visible(!at_home);
             if at_home {
                 stack.set_visible_child_name("empty");
                 title.set_text("Vitral");
@@ -1318,10 +1378,19 @@ impl PlayerWindow {
                 language.widget.set_visible(false);
                 resume_card.hide();
                 skip.hide();
+                cast.leave();
                 home.enter();
                 return;
             }
             home.leave();
+            if cast.is_on() {
+                mini.leave();
+                let item = {
+                    let state = playlist.borrow();
+                    state.current.and_then(|index| state.items.get(index)).cloned()
+                };
+                cast.update(item.as_ref(), position, length);
+            }
             repeat_line.update();
             resume_card.update(player.get_string("path").as_deref());
             language.update(bars.shown());
@@ -2220,7 +2289,7 @@ fn play_folder(
 }
 
 /// Whether the credits are on, which counts as having seen the video. Clips do not count.
-fn series_ends(position: f64, length: f64) -> bool {
+pub(crate) fn series_ends(position: f64, length: f64) -> bool {
     length >= 60.0 && position >= length * 0.95
 }
 
@@ -2284,6 +2353,7 @@ fn build_main_menu(app: &adw::Application, popups: &Popups) -> gtk::ToggleButton
         Some((tr("Search What Is Said…"), "win.search-speech")),
         Some((tr("What Did I Miss?"), "win.recap")),
         Some((tr("Mini Window"), "win.mini")),
+        Some((tr("Watch on the TV"), "win.cast")),
         // A line between the two groups.
         None,
         Some((tr("History"), "win.history")),

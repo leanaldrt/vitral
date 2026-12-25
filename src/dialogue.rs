@@ -158,6 +158,12 @@ pub fn embedded(media: &Path, cancel: &Arc<AtomicBool>) -> Result<Track, String>
     Ok(track)
 }
 
+/// The subtitles of a file in SRT, whatever it had and however it was written.
+pub fn as_srt(file: &Path) -> Option<String> {
+    let lines = parse(&fs::read(file).ok()?);
+    (!lines.is_empty()).then(|| translate::text::srt(&lines))
+}
+
 /// The subtitle with text that `media` has, if any.
 fn source(media: &Path, cancel: &AtomicBool) -> Result<Option<translate::Source>, String> {
     let player = Player::new_probe()?;

@@ -1,5 +1,6 @@
 pub mod autohide;
 pub mod backdrop;
+pub mod cast;
 pub mod chapters;
 pub mod dismiss;
 pub mod edges;

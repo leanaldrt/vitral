@@ -3,7 +3,7 @@
 
 pub mod language;
 mod models;
-mod text;
+pub mod text;
 pub mod words;
 
 use crate::mpv::Player;
