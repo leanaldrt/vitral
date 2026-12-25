@@ -187,6 +187,11 @@ impl Player {
         ])
     }
 
+    /// Instance that writes what it plays to a file, as told by the `options`.
+    pub fn new_encoder(options: &[(&str, &str)]) -> Result<Self, String> {
+        Self::with_options(options)
+    }
+
     /// Headless instance that goes through a file as fast as it can to list the lines
     /// of its subtitle `track`. Without one it waits, paused, for a subtitle file. Only a
     /// video without sound needs the `picture`, which takes longer to go through.

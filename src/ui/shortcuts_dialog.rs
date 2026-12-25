@@ -24,6 +24,7 @@ fn groups() -> [(&'static str, Vec<Shortcut>); 4] {
                 (tr("Skip the intro or the credits"), "I"),
                 (tr("What did I miss?"), "Ctrl+R"),
                 (tr("Fullscreen"), "F | F11 | Double click"),
+                (tr("Repeat a part, and save it as a clip or GIF"), "B"),
                 (tr("Audio tracks"), "A"),
                 (tr("Voices: normal, clear or night"), "V"),
             ],

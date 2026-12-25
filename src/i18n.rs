@@ -406,6 +406,28 @@ const TEXTS: &[(&str, &str)] = &[
     ("Could not open the playlist", "No se pudo abrir la lista"),
     ("There is nothing in the playlist", "No hay nada en la lista"),
     ("Files of this playlist that are gone: {}", "Archivos de esta lista que ya no están: {}"),
+    // Repeating a part and clips.
+    ("Repeat a part: start and end (B)", "Repetir un tramo: inicio y fin (B)"),
+    ("Repeat a part, and save it as a clip or GIF", "Repetir un tramo y guardarlo como clip o GIF"),
+    ("Repeat from {}. Press B again at the end", "Repetir desde {}. Pulsa B otra vez en el final"),
+    ("Repeating {}", "Repitiendo {}"),
+    ("Repeat off", "Sin repetir"),
+    ("Stop repeating", "Dejar de repetir"),
+    ("Save clip", "Guardar clip"),
+    ("Save GIF", "Guardar GIF"),
+    ("Saving…", "Guardando…"),
+    ("Saving… {}%", "Guardando… {}%"),
+    ("Saved: {}", "Guardado: {}"),
+    ("Show", "Mostrar"),
+    ("Could not save the clip", "No se pudo guardar el clip"),
+    (
+        "Only files on this computer can be saved as a clip",
+        "Solo se pueden guardar como clip los archivos de este equipo",
+    ),
+    (
+        "A GIF can be up to {} seconds long. Save a clip instead",
+        "Un GIF puede durar hasta {} segundos. Guarda un clip en su lugar",
+    ),
     // Shortcuts.
     ("General", "General"),
     ("Images only", "Solo en imágenes"),

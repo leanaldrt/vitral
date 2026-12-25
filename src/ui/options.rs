@@ -285,6 +285,10 @@ fn playback_page(
             settings::save(&settings.borrow());
         },
     ));
+    let part = gtk::Button::with_label(tr("Repeat a part: start and end (B)"));
+    part.add_css_class("flat");
+    part.set_action_name(Some("win.repeat-part"));
+    root.append(&part);
     let shuffle = gtk::ToggleButton::with_label(tr("Shuffle the playlist"));
     shuffle.add_css_class("flat");
     shuffle.set_action_name(Some("win.shuffle"));

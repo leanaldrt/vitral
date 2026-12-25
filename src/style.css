@@ -519,6 +519,14 @@ toast {
   background-color: alpha(black, 0.85);
 }
 
+.part-bar {
+  margin: 62px 0 0 20px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 6px;
+  background-color: alpha(#0b0b0b, 0.88);
+  color: white;
+}
+
 .skip-button {
   margin: 0 20px 124px 0;
   padding: 10px 20px;

@@ -24,6 +24,7 @@ use crate::ui::next_card::NextCard;
 use crate::ui::now_playing::NowPlaying;
 use crate::ui::options::{next_speed, set_speed, set_voices, speed_of, voices_label, Options, Page};
 use crate::ui::player_area::VideoArea;
+use crate::ui::part_loop::PartLoop;
 use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::popups::{hint, name, Popups};
 use crate::ui::preview::Preview;
@@ -76,6 +77,7 @@ pub struct PlayerWindow {
     repeat_line: Rc<RepeatLine>,
     resume_card: Rc<ResumeCard>,
     skip: Rc<SkipButton>,
+    part_loop: Rc<PartLoop>,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -232,6 +234,15 @@ impl PlayerWindow {
             })
         };
         overlay.add_overlay(&skip.widget);
+        let part_loop = PartLoop::new(
+            &window,
+            player.clone(),
+            playlist.clone(),
+            osd.clone(),
+            controls.marks.clone(),
+            toast.clone(),
+        );
+        overlay.add_overlay(&part_loop.widget);
         let resume_card = ResumeCard::new(player.clone());
         overlay.add_overlay(&resume_card.widget);
         let panel = PlaylistPanel::new(player.clone(), playlist.clone(), &filter_button);
@@ -290,6 +301,7 @@ impl PlayerWindow {
             repeat_line: RepeatLine::new(player.clone(), osd.clone()),
             resume_card,
             skip,
+            part_loop,
             last_seek: Rc::default(),
             quality_scaling,
         };
@@ -642,6 +654,13 @@ impl PlayerWindow {
         }
         window.add_action(&skip_action);
 
+        let part_action = gio::SimpleAction::new("repeat-part", None);
+        {
+            let part_loop = self.part_loop.clone();
+            part_action.connect_activate(move |_, _| part_loop.press());
+        }
+        window.add_action(&part_action);
+
         let shuffled = self.playlist.borrow().shuffle.is_some();
         let shuffle_action = gio::SimpleAction::new_stateful("shuffle", None, &shuffled.to_variant());
         {
@@ -911,6 +930,10 @@ impl PlayerWindow {
                     let _ = WidgetExt::activate_action(&window, "win.skip", None);
                     Propagation::Stop
                 }
+                gdk::Key::b if !ctrl && !is_image => {
+                    let _ = WidgetExt::activate_action(&window, "win.repeat-part", None);
+                    Propagation::Stop
+                }
                 gdk::Key::v if !ctrl && !is_image => {
                     let voices = settings.borrow().voices().next();
                     set_voices(&settings, voices);
@@ -1060,6 +1083,7 @@ impl PlayerWindow {
         let resume_card = self.resume_card.clone();
         let skip = self.skip.clone();
         let settings = self.settings.clone();
+        let part_loop = self.part_loop.clone();
         let voice_filter = VoiceFilter::default();
         let bar = controls.widget.clone();
         let refresh = Rc::new(move || {
@@ -1178,6 +1202,7 @@ impl PlayerWindow {
             let at_home = playlist.borrow().items.is_empty();
             bar.set_visible(!at_home);
             home_button.set_visible(!at_home);
+            part_loop.update(bars.shown());
             search_button.set_visible(!at_home);
             if at_home {
                 stack.set_visible_child_name("empty");

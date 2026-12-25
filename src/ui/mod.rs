@@ -3,6 +3,7 @@ pub mod backdrop;
 pub mod chapters;
 pub mod dismiss;
 pub mod edges;
+pub mod part_loop;
 pub mod player_area;
 pub mod history_dialog;
 pub mod home;

@@ -67,6 +67,8 @@ pub struct Marks {
     area: gtk::DrawingArea,
     chapters: RefCell<Vec<Chapter>>,
     duration: Cell<f64>,
+    /// The part that repeats, in seconds.
+    part: Cell<Option<(f64, f64)>>,
 }
 
 impl Marks {
@@ -85,6 +87,7 @@ impl Marks {
             area,
             chapters: RefCell::default(),
             duration: Cell::default(),
+            part: Cell::default(),
         });
         {
             let marks = Rc::downgrade(&this);
@@ -115,6 +118,11 @@ impl Marks {
         }
     }
 
+    pub fn set_part(&self, part: Option<(f64, f64)>) {
+        self.part.set(part);
+        self.area.queue_draw();
+    }
+
     pub fn any(&self) -> bool {
         !self.chapters.borrow().is_empty()
     }
@@ -130,6 +138,15 @@ impl Marks {
         let middle = f64::from(self.area.height()) / 2.0;
         let (start, end) = seek.slider_range();
         let handle = f64::from(start)..=f64::from(end);
+        if let Some((from, to)) = self.part.get().filter(|_| self.duration.get() > 0.0) {
+            let x = |second: f64| x_of(seek, (second / self.duration.get()).clamp(0.0, 1.0));
+            context.set_source_rgba(1.0, 1.0, 1.0, 0.9);
+            for second in [from, to] {
+                context.rectangle(x(second) - 1.0, middle - 7.0, 2.0, 14.0);
+            }
+            context.rectangle(x(from), middle - 7.0, x(to) - x(from), 2.0);
+            let _ = context.fill();
+        }
         context.set_source_rgb(0.0, 0.0, 0.0);
         for part in mark_fractions(&self.chapters.borrow(), self.duration.get()) {
             let x = x_of(seek, part);

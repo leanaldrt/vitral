@@ -5,6 +5,7 @@
 // A desktop app, not a console program: Windows must not open a terminal.
 #![windows_subsystem = "windows"]
 
+mod clips;
 mod app;
 mod dialogue;
 mod history;
