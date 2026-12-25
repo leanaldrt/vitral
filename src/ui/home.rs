@@ -7,6 +7,7 @@ use crate::history::{self, HistoryEntry};
 use crate::i18n::{tr, tr_with};
 use crate::media::{MediaItem, MediaKind};
 use crate::positions::{self, Entry};
+use crate::ui::series_shelf::SeriesShelf;
 use crate::ui::thumbs;
 use crate::ui::window::{format_time, media_item};
 use gtk::prelude::*;
@@ -18,8 +19,8 @@ use std::rc::Rc;
 
 /// Cards per section.
 const LIMIT: usize = 8;
-const CARD_WIDTH: i32 = 216;
-const CARD_HEIGHT: i32 = 122;
+pub const CARD_WIDTH: i32 = 216;
+pub const CARD_HEIGHT: i32 = 122;
 const FEATURE_HEIGHT: i32 = 380;
 const FEATURE_PICTURE: i32 = 1280;
 
@@ -27,6 +28,7 @@ pub struct Home {
     pub widget: gtk::Stack,
     feature: Feature,
     watching: Section,
+    series: Rc<SeriesShelf>,
     recent: Section,
     open: Box<dyn Fn(&str)>,
     shown: Cell<bool>,
@@ -66,7 +68,7 @@ struct Shelves {
 
 impl Home {
     /// `open` plays the file of the card that was clicked.
-    pub fn new(open: impl Fn(&str) + 'static) -> Rc<Self> {
+    pub fn new(series: Rc<SeriesShelf>, open: impl Fn(&str) + 'static) -> Rc<Self> {
         let watching = Section::new(tr("Continue watching"));
         let recent = Section::new(tr("Recent"));
 
@@ -75,6 +77,7 @@ impl Home {
         let sections = gtk::Box::new(gtk::Orientation::Vertical, 28);
         sections.add_css_class("home");
         sections.append(&watching.root);
+        sections.append(&series.root);
         sections.append(&recent.root);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&feature.root);
@@ -93,11 +96,21 @@ impl Home {
             widget,
             feature,
             watching,
+            series,
             recent,
             open: Box::new(open),
             shown: Cell::default(),
             load: Cell::default(),
         });
+        {
+            // Series of a new folder show up even when nothing was ever played.
+            let home = Rc::downgrade(&this);
+            this.series.connect_found(move |any| {
+                if let Some(home) = home.upgrade().filter(|_| any) {
+                    home.widget.set_visible_child_name("shelves");
+                }
+            });
+        }
         {
             let home = Rc::downgrade(&this);
             this.feature.play.connect_clicked(move |_| {
@@ -130,6 +143,13 @@ impl Home {
         self.shown.set(false);
     }
 
+    /// Loads everything again, if the page is on screen.
+    pub fn refresh(self: &Rc<Self>) {
+        if self.shown.get() {
+            self.reload();
+        }
+    }
+
     fn reload(self: &Rc<Self>) {
         let load = self.load.get() + 1;
         self.load.set(load);
@@ -138,10 +158,13 @@ impl Home {
         glib::spawn_future_local(async move {
             // Looking for the files may take long on a sleeping or lost drive.
             let shelves = gio::spawn_blocking(move || {
-                shelves(positions, history::list(), |path| Path::new(path).exists())
+                let history = history::list();
+                let played = history.iter().map(|entry| entry.filename.clone()).collect();
+                (shelves(positions, history, |path| Path::new(path).exists()), played)
             });
-            let shelves = shelves.await.unwrap_or_default();
+            let (shelves, played) = shelves.await.unwrap_or_default();
             if this.load.get() == load {
+                this.series.reload(played);
                 this.fill(&shelves);
             }
         });
@@ -154,8 +177,8 @@ impl Home {
         if let Some(card) = feature {
             self.feature.show(card);
         }
-        let page = if feature.is_none() { "welcome" } else { "shelves" };
-        self.widget.set_visible_child_name(page);
+        self.feature.root.set_visible(feature.is_some());
+        self.widget.set_visible_child_name(if feature.is_none() { "welcome" } else { "shelves" });
     }
 }
 

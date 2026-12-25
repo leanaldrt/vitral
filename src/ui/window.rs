@@ -11,6 +11,7 @@ use crate::playlist_file;
 use crate::platform::Awake;
 use crate::positions;
 use crate::opensubtitles::{self, Client, Query, SubtitleResult};
+use crate::series;
 use crate::session;
 use crate::settings::{self, Settings};
 use crate::subs;
@@ -34,6 +35,7 @@ use crate::voices::VoiceFilter;
 use crate::ui::language_mode::LanguageMode;
 use crate::ui::recap::{self, ResumeCard};
 use crate::ui::repeat_line::RepeatLine;
+use crate::ui::series_shelf::{self, SeriesShelf};
 use crate::ui::skip::SkipButton;
 use crate::ui::speech_search::{self, Library};
 use crate::ui::subtitles_dialog;
@@ -178,7 +180,15 @@ impl PlayerWindow {
         let home = {
             let player = player.clone();
             let playlist = playlist.clone();
-            Home::new(move |path| {
+            let series = {
+                let (player, playlist) = (player.clone(), playlist.clone());
+                SeriesShelf::new(settings.clone(), move |paths, start| {
+                    let items: Vec<MediaItem> = paths.iter().map(|path| media_item(path)).collect();
+                    playlist.borrow_mut().replace_items(None, items.clone(), Some(start));
+                    load_playlist(&player, &items, start);
+                })
+            };
+            Home::new(series, move |path| {
                 if path.starts_with("http") {
                     open_url(&player, &playlist, path);
                 } else {
@@ -536,6 +546,22 @@ impl PlayerWindow {
             });
         }
         window.add_action(&open_folder);
+
+        let reload_home = gio::SimpleAction::new("reload-home", None);
+        {
+            let home = self.home.clone();
+            reload_home.connect_activate(move |_, _| home.refresh());
+        }
+        window.add_action(&reload_home);
+        let add_series = gio::SimpleAction::new("add-series", None);
+        {
+            let (window, home, settings) = (Some(window.clone()), self.home.clone(), settings.clone());
+            add_series.connect_activate(move |_, _| {
+                let home = home.clone();
+                series_shelf::add_folder(&window, &settings, move || home.refresh());
+            });
+        }
+        window.add_action(&add_series);
 
         let fullscreen = gio::SimpleAction::new("fullscreen", None);
         {
@@ -1227,6 +1253,9 @@ impl PlayerWindow {
             if let Some((path, item_title)) = record {
                 if !seeking && length > 0.0 {
                     positions::note(&path, position, length);
+                    if series_ends(position, length) {
+                        series::note_end(&path);
+                    }
                 }
                 let mut last = last_history.borrow_mut();
                 if last.as_deref() != Some(path.as_str()) {
@@ -2190,6 +2219,11 @@ fn play_folder(
     load_playlist(player, &items, start);
 }
 
+/// Whether the credits are on, which counts as having seen the video. Clips do not count.
+fn series_ends(position: f64, length: f64) -> bool {
+    length >= 60.0 && position >= length * 0.95
+}
+
 fn load_playlist(player: &Rc<Player>, items: &[MediaItem], start: usize) {
     let _ = player.command(&["stop"]);
     for item in items {
@@ -2246,6 +2280,7 @@ fn build_main_menu(app: &adw::Application, popups: &Popups) -> gtk::ToggleButton
         Some((tr("Open Files…"), "win.open-file")),
         Some((tr("Open Folder…"), "win.open-folder")),
         Some((tr("Open URL…"), "win.open-url")),
+        Some((tr("Add a Series Folder…"), "win.add-series")),
         Some((tr("Search What Is Said…"), "win.search-speech")),
         Some((tr("What Did I Miss?"), "win.recap")),
         Some((tr("Mini Window"), "win.mini")),

@@ -16,6 +16,7 @@ pub mod preferences;
 pub mod recap;
 pub mod repeat_line;
 pub mod shortcuts_dialog;
+pub mod series_shelf;
 pub mod skip;
 pub mod speech_search;
 pub mod subtitles_dialog;

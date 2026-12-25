@@ -47,6 +47,8 @@ pub struct Settings {
     pub updates_checked: Option<u64>,
     /// Skips them without asking.
     pub skip_by_itself: Option<bool>,
+    /// Folders where the series are.
+    pub series_folders: Vec<String>,
 }
 
 pub fn path() -> PathBuf {

@@ -6,6 +6,7 @@
 use crate::i18n::tr;
 use crate::mpv::Player;
 use crate::settings::{self, Settings};
+use crate::ui::popups::name;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -190,7 +191,61 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
     group.add(&updates);
 
     page.add(&group);
+    page.add(&series_group(settings));
     page
+}
+
+/// The folders where the series are, to take them away or add others.
+fn series_group(settings: &Rc<RefCell<Settings>>) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::new();
+    group.set_title(tr("Folders with series"));
+    group.set_description(Some(tr("Series that you already played show up by themselves")));
+    let add = gtk::Button::from_icon_name("folder-new-symbolic");
+    add.add_css_class("flat");
+    name(&add, tr("Add a folder with series"));
+    group.set_header_suffix(Some(&add));
+    let show = {
+        let (group, settings) = (group.downgrade(), settings.clone());
+        move |folder: &str| {
+            let Some(group) = group.upgrade() else { return };
+            let row = adw::ActionRow::new();
+            row.set_use_markup(false);
+            row.set_title(folder);
+            let remove = gtk::Button::from_icon_name("user-trash-symbolic");
+            remove.add_css_class("flat");
+            remove.set_valign(gtk::Align::Center);
+            name(&remove, tr("Remove the folder"));
+            row.add_suffix(&remove);
+            group.add(&row);
+            let (group, row) = (group.downgrade(), row.downgrade());
+            let (settings, folder) = (settings.clone(), folder.to_string());
+            remove.connect_clicked(move |button| {
+                settings.borrow_mut().series_folders.retain(|known| *known != folder);
+                settings::save(&settings.borrow());
+                let _ = button.activate_action("win.reload-home", None);
+                if let (Some(group), Some(row)) = (group.upgrade(), row.upgrade()) {
+                    group.remove(&row);
+                }
+            });
+        }
+    };
+    for folder in &settings.borrow().series_folders {
+        show(folder);
+    }
+    let settings = settings.clone();
+    add.connect_clicked(move |button| {
+        let window = button.root().and_downcast::<adw::ApplicationWindow>();
+        let (show, settings) = (show.clone(), settings.clone());
+        let button = button.clone();
+        let known = settings.borrow().series_folders.len();
+        crate::ui::series_shelf::add_folder(&window, &settings.clone(), move || {
+            for folder in settings.borrow().series_folders.iter().skip(known) {
+                show(folder);
+            }
+            let _ = button.activate_action("win.reload-home", None);
+        });
+    });
+    group
 }
 
 fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::PreferencesPage {

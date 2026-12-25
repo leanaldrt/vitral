@@ -17,6 +17,7 @@ mod platform;
 mod playlist_file;
 mod positions;
 mod repeated;
+mod series;
 mod session;
 mod settings;
 mod subs;
