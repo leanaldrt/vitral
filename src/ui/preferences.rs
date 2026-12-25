@@ -253,6 +253,21 @@ fn video_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::Pre
     page.set_title(tr("Video"));
     page.set_icon_name(Some("video-display-symbolic"));
 
+    let screen = adw::PreferencesGroup::new();
+    let hdr = adw::SwitchRow::new();
+    hdr.set_title(tr("Use the HDR of the screen"));
+    hdr.set_subtitle(tr("For HDR videos, when HDR is on in the settings of Windows"));
+    hdr.set_active(settings.borrow().hdr.unwrap_or(false));
+    {
+        let settings = settings.clone();
+        hdr.connect_active_notify(move |row| {
+            settings.borrow_mut().hdr = Some(row.is_active());
+            settings::save(&settings.borrow());
+        });
+    }
+    screen.add(&hdr);
+    page.add(&screen);
+
     let color = adw::PreferencesGroup::new();
     color.set_title(tr("Picture"));
 

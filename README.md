@@ -42,10 +42,16 @@ voices and a night mode (V) raise the dialogue. The playlist shuffles, is reorde
 dragging or with Alt and the arrows, and is saved as M3U. B marks a part that repeats
 and can be saved as a clip or a GIF. P leaves a mini window above the others.
 
+The home page groups the episodes of each series by season, remembers the ones that were
+seen and offers the next one. A video can be sent to a television of the same network
+that supports DLNA (not Chromecast), with Vitral as its remote control. HDR videos are
+adapted to common screens, and can use the brightness of an HDR one (Preferences, Video);
+this last part has not been tested on such a screen.
+
 Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
 plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine
-parity matrix (89.8 overall). DRM-protected services are out of scope.
-Still pending: testing the 0.2.0 features on a real Windows PC (so far under Wine), an .msi and code signing. See
+parity matrix (90.3 overall). DRM-protected services are out of scope.
+Still pending: testing the features since 0.2.0 on a real Windows PC (so far under Wine), a real television and an HDR screen, an .msi and code signing. See
 `replica/verificacion.md`.
 
 ## Packaging
@@ -68,7 +74,7 @@ Installed copies look for a new version once a day in the releases of this repos
 Change `version` in `Cargo.toml` and `MyAppVersion` in `installer/vitral.iss`, build the
 installer and publish it with its name unchanged:
 
-`gh release create v0.2.0 dist/Vitral-Setup-x86_64.exe`
+`gh release create v0.3.0 dist/Vitral-Setup-x86_64.exe`
 
 The repository, or the one named in `src/updates.rs`, has to be public: copies carry no
 password to read a private one.

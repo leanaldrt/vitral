@@ -34,7 +34,7 @@ pub struct Info {
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq)]
-struct Guid(u32, u16, u16, [u8; 8]);
+pub(super) struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
 const IID_UNKNOWN: Guid = Guid(0, 0, 0, [0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
 /// Tells that an object may be called from any thread.
@@ -106,7 +106,7 @@ unsafe extern "system" {
 }
 
 /// The error code of a failed call.
-type Failure = i32;
+pub(super) type Failure = i32;
 
 fn check(result: i32) -> Result<(), Failure> {
     if result < 0 {
@@ -117,11 +117,11 @@ fn check(result: i32) -> Result<(), Failure> {
 }
 
 /// An owned reference to a system object.
-struct Object(*mut c_void);
+pub(super) struct Object(pub *mut c_void);
 
 impl Object {
     /// Runs a call that hands back an object.
-    fn from_call(call: impl FnOnce(*mut *mut c_void) -> i32) -> Result<Self, Failure> {
+    pub fn from_call(call: impl FnOnce(*mut *mut c_void) -> i32) -> Result<Self, Failure> {
         let mut object = std::ptr::null_mut();
         check(call(&mut object))?;
         if object.is_null() {
@@ -134,10 +134,21 @@ impl Object {
     ///
     /// # Safety
     /// `F` has to be the type of that function.
-    unsafe fn method<F: Copy>(&self, index: usize) -> F {
+    pub unsafe fn method<F: Copy>(&self, index: usize) -> F {
         const { assert!(size_of::<F>() == size_of::<*const c_void>()) };
         let table = *self.0.cast::<*const *const c_void>();
         std::mem::transmute_copy(&*table.add(index))
+    }
+
+    /// The same object through another of its interfaces.
+    pub fn query(&self, iid: &Guid) -> Result<Self, Failure> {
+        type Query =
+            unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32;
+        // SAFETY: the first function of every object.
+        unsafe {
+            let query: Query = self.method(0);
+            Self::from_call(|out| query(self.0, iid, out))
+        }
     }
 
     /// Calls a function that hands back an object and takes nothing.

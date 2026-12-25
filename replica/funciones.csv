@@ -38,7 +38,7 @@ Brillo/contraste/gamma/saturacion,Video,importante,si,si,
 Zoom y panscan,Video,importante,si,parcial,
 Aspecto y rotacion/flip,Video,importante,si,si,Shaders GL
 Shaders / upscaling,Video,opcional,parcial,no,Issue #97
-HDR / tonemapping,Video,opcional,parcial,no,Issue #84; depende de GPU
+HDR / tonemapping,Video,opcional,parcial,parcial,Tono natural en pantallas comunes; salida HDR opcional sin probar en una pantalla HDR
 Decodificacion por hardware,Video,importante,si,si,hwdec configurable
 gpu-next,Video,opcional,si,no,
 Miniatura en la barra de progreso,UI,opcional,si,si,thumbnail preview

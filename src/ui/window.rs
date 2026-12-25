@@ -21,6 +21,7 @@ use crate::platform::media_controls::Button;
 use crate::ui::backdrop::Backdrop;
 use crate::ui::cast::TvPage;
 use crate::ui::chapters::{chapters, step_chapter, Marks};
+use crate::ui::hdr::Hdr;
 use crate::ui::home::Home;
 use crate::ui::mini::Mini;
 use crate::ui::next_card::NextCard;
@@ -82,6 +83,7 @@ pub struct PlayerWindow {
     repeat_line: Rc<RepeatLine>,
     resume_card: Rc<ResumeCard>,
     cast: Rc<TvPage>,
+    hdr: Rc<Hdr>,
     cast_button: gtk::Button,
     skip: Rc<SkipButton>,
     part_loop: Rc<PartLoop>,
@@ -311,6 +313,20 @@ impl PlayerWindow {
             })
         };
         overlay.add_overlay(&mini.widget);
+        let hdr = Hdr::new(
+            &window,
+            player.clone(),
+            &video.widget,
+            vec![
+                header.clone().upcast(),
+                overlay.clone().upcast(),
+                toast.clone().upcast(),
+                popups.widget.clone().upcast(),
+            ],
+            &osd.label,
+            settings.clone(),
+            toast.clone(),
+        );
 
         let bars = AutoHide::install(
             &window,
@@ -350,6 +366,7 @@ impl PlayerWindow {
             repeat_line: RepeatLine::new(player.clone(), osd.clone()),
             resume_card,
             cast,
+            hdr,
             cast_button,
             skip,
             part_loop,
@@ -1232,6 +1249,7 @@ impl PlayerWindow {
         let repeat_line = self.repeat_line.clone();
         let resume_card = self.resume_card.clone();
         let cast = self.cast.clone();
+        let hdr = self.hdr.clone();
         let cast_button = self.cast_button.clone();
         let skip = self.skip.clone();
         let settings = self.settings.clone();
@@ -1379,6 +1397,7 @@ impl PlayerWindow {
                 resume_card.hide();
                 skip.hide();
                 cast.leave();
+                hdr.leave();
                 home.enter();
                 return;
             }
@@ -1391,6 +1410,10 @@ impl PlayerWindow {
                 };
                 cast.update(item.as_ref(), position, length);
             }
+            // The two subtitles of the language mode are drawn over the picture, and
+            // would cut it all the time.
+            let alone = !cast.is_on() && !mini.is_on() && !language.is_on();
+            hdr.update(alone && current_kind == Some(MediaKind::Video));
             repeat_line.update();
             resume_card.update(player.get_string("path").as_deref());
             language.update(bars.shown());

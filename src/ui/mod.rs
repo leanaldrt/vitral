@@ -6,6 +6,7 @@ pub mod dismiss;
 pub mod edges;
 pub mod part_loop;
 pub mod player_area;
+pub mod hdr;
 pub mod history_dialog;
 pub mod home;
 pub mod language_mode;

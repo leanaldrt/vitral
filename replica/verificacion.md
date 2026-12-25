@@ -301,6 +301,17 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - **Sin probar:** un Windows de verdad, `scripts/build-windows.ps1` completo, el botón de saltar la intro en la versión de Windows (solo sus tests), que la ventana mini quede por encima de otras apps, soltar archivos desde el Explorador, y todo lo que se oye. Sin placa de sonido, un clip se guarda sin audio.
 - **Las actualizaciones no encuentran nada todavía:** el repositorio es privado y no tiene versiones publicadas. Hace falta publicar una donde cualquiera pueda leerla.
 
+## Series, tele y HDR (2026-12-25)
+
+- Hechas: biblioteca de series, enviar a la tele por DLNA y salida HDR. Versión 0.3.0. Detalle: `odd/tasks/vitral-series-tv-hdr.md`.
+- Paridad: 90,3 / 100. Tests: 189 verdes en Linux (falla solo el que necesita `cmd` de Windows) y 191 con Wine (falla solo el del panel multimedia, que Wine no tiene). `cargo check` para Windows sin errores ni avisos.
+- Series: usada en la app en marcha: sección en Inicio, temporadas, marcar visto a mano y al terminar, episodio que sigue.
+- Tele: usada contra un receptor DLNA real por programa (gmediarender): encontrar, reproducir, saltar, pausar, siguiente episodio, volver a la PC y tele apagada.
+- HDR: en la versión de Windows con Wine se probó todo menos lo que se ve en una pantalla HDR: barras, paneles, pantalla completa, pausa, cambio entre archivos, Inicio, diálogos, ventana mini, modo idiomas, tele, activar y desactivar en marcha, y cerrar.
+- Corregido de paso: en pausa, la barra que se escondía dejaba una franja negra sobre el video HDR.
+- **Sin probar:** una pantalla HDR (brillo, colores y detección), una tele de verdad, el permiso del firewall de Windows, elegir la carpeta de series con el diálogo de Windows y una PC con Windows real.
+- Límite conocido: con HDR activado, las barras y los paneles tapan una franja del video mientras se ven, en lugar de quedar transparentes encima.
+
 ## Pendiente / incógnitas
 
 - Agregar una carpeta a la playlist sin reemplazarla.

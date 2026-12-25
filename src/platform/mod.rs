@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 pub mod gl;
+pub mod hdr;
 pub mod media_controls;
 
 use crate::media::MediaKind;

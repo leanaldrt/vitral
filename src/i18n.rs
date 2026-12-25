@@ -474,6 +474,14 @@ const TEXTS: &[(&str, &str)] = &[
         "Las series que ya viste aparecen solas",
     ),
     ("Remove the folder", "Quitar la carpeta"),
+    // HDR.
+    ("This video and your screen are HDR", "Este video y tu pantalla son HDR"),
+    ("Turn On HDR", "Activar HDR"),
+    ("Use the HDR of the screen", "Usar el HDR de la pantalla"),
+    (
+        "For HDR videos, when HDR is on in the settings of Windows",
+        "Para los videos HDR, cuando el HDR está activado en la configuración de Windows",
+    ),
     // Television.
     ("Watch on the TV", "Ver en la tele"),
     ("Looking for televisions…", "Buscando teles…"),

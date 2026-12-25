@@ -79,6 +79,9 @@ const WATCHED: &[(&str, c_int)] = &[
     ("secondary-sub-text", sys::MPV_FORMAT_STRING),
     ("sub-start", sys::MPV_FORMAT_DOUBLE),
     ("sub-end", sys::MPV_FORMAT_DOUBLE),
+    ("video-params/gamma", sys::MPV_FORMAT_STRING),
+    ("current-vo", sys::MPV_FORMAT_STRING),
+    ("vid", sys::MPV_FORMAT_STRING),
 ];
 
 /// What happened since the last call to `Player::poll`.
