@@ -37,6 +37,10 @@ pub struct Settings {
     pub subtitle_language: Option<String>,
     pub opensubtitles_key: Option<String>,
     pub auto_search_subtitles: Option<bool>,
+    /// Looks for the intro and the credits of each episode.
+    pub skip_intros: Option<bool>,
+    /// Skips them without asking.
+    pub skip_by_itself: Option<bool>,
 }
 
 pub fn path() -> PathBuf {

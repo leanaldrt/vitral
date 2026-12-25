@@ -162,6 +162,31 @@ impl Player {
         ])
     }
 
+    /// Headless instance that writes `length` seconds of the sound of a file to a small
+    /// WAV, from `start`, which counts from the end when it is negative.
+    pub fn new_listener(wav_path: &str, start: &str, length: f64) -> Result<Self, String> {
+        Self::with_options(&[
+            ("vo", "null"),
+            ("ao", "pcm"),
+            ("ao-pcm-file", wav_path),
+            ("ao-pcm-waveheader", "yes"),
+            ("audio-samplerate", "8000"),
+            ("audio-channels", "mono"),
+            ("audio-format", "s16"),
+            ("start", start),
+            ("length", &length.to_string()),
+            ("hr-seek", "yes"),
+            ("vid", "no"),
+            ("sid", "no"),
+            ("untimed", "yes"),
+            ("config", "no"),
+            ("terminal", "no"),
+            ("keep-open", "always"),
+            ("idle", "yes"),
+            ("pause", "no"),
+        ])
+    }
+
     /// Headless instance that goes through a file as fast as it can to list the lines
     /// of its subtitle `track`. Without one it waits, paused, for a subtitle file. Only a
     /// video without sound needs the `picture`, which takes longer to go through.

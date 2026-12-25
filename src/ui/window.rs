@@ -29,6 +29,7 @@ use crate::ui::preview::Preview;
 use crate::ui::language_mode::LanguageMode;
 use crate::ui::recap::{self, ResumeCard};
 use crate::ui::repeat_line::RepeatLine;
+use crate::ui::skip::SkipButton;
 use crate::ui::speech_search::{self, Library};
 use crate::ui::subtitles_dialog;
 use gio::prelude::*;
@@ -72,6 +73,7 @@ pub struct PlayerWindow {
     language: Rc<LanguageMode>,
     repeat_line: Rc<RepeatLine>,
     resume_card: Rc<ResumeCard>,
+    skip: Rc<SkipButton>,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -215,6 +217,18 @@ impl PlayerWindow {
         };
         overlay.add_overlay(&language.widget);
         overlay.add_overlay(&next_card.widget);
+        let skip = {
+            let (next_player, playlist) = (player.clone(), playlist.clone());
+            SkipButton::new(player.clone(), settings.clone(), move || {
+                let mut state = playlist.borrow_mut();
+                let another = state.advance_eof().filter(|next| Some(*next) != state.current);
+                if another.is_some() {
+                    play_next(&next_player, &mut state);
+                }
+                another.is_some()
+            })
+        };
+        overlay.add_overlay(&skip.widget);
         let resume_card = ResumeCard::new(player.clone());
         overlay.add_overlay(&resume_card.widget);
         let panel = PlaylistPanel::new(player.clone(), playlist.clone(), &filter_button);
@@ -272,6 +286,7 @@ impl PlayerWindow {
             language,
             repeat_line: RepeatLine::new(player.clone(), osd.clone()),
             resume_card,
+            skip,
             last_seek: Rc::default(),
             quality_scaling,
         };
@@ -616,6 +631,13 @@ impl PlayerWindow {
         }
         window.add_action(&repeat_line_action);
 
+        let skip_action = gio::SimpleAction::new("skip", None);
+        {
+            let skip = self.skip.clone();
+            skip_action.connect_activate(move |_, _| skip.skip());
+        }
+        window.add_action(&skip_action);
+
         let recap_action = gio::SimpleAction::new("recap", None);
         {
             let window = window.clone();
@@ -854,6 +876,10 @@ impl PlayerWindow {
                     let _ = WidgetExt::activate_action(&window, "win.language-mode", None);
                     Propagation::Stop
                 }
+                gdk::Key::i if !ctrl && !is_image => {
+                    let _ = WidgetExt::activate_action(&window, "win.skip", None);
+                    Propagation::Stop
+                }
                 gdk::Key::r if !ctrl && !is_image => {
                     let _ = WidgetExt::activate_action(&window, "win.repeat-line", None);
                     Propagation::Stop
@@ -995,6 +1021,7 @@ impl PlayerWindow {
         let language = self.language.clone();
         let repeat_line = self.repeat_line.clone();
         let resume_card = self.resume_card.clone();
+        let skip = self.skip.clone();
         let bar = controls.widget.clone();
         let refresh = Rc::new(move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
@@ -1119,6 +1146,7 @@ impl PlayerWindow {
                 next_card.hide();
                 language.widget.set_visible(false);
                 resume_card.hide();
+                skip.hide();
                 home.enter();
                 return;
             }
@@ -1129,6 +1157,7 @@ impl PlayerWindow {
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
                 next_card.update(&playlist.borrow(), position, length, speed_of(&player));
+                skip.update(&playlist.borrow(), position, length);
                 marks.update(chapters(&player), length);
                 options.sync(current_kind, marks.any());
                 let mut fast = fast_scaling.get();

@@ -137,6 +137,32 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
     }
     group.add(&resume);
 
+    let skip = adw::SwitchRow::new();
+    skip.set_title(tr("Skip intros and credits"));
+    skip.set_subtitle(tr("Finds the music that the episodes of a folder share, and offers to skip it"));
+    skip.set_active(settings.borrow().skip_intros.unwrap_or(true));
+    let alone = adw::SwitchRow::new();
+    alone.set_title(tr("Skip them without asking"));
+    alone.set_active(settings.borrow().skip_by_itself.unwrap_or(false));
+    alone.set_sensitive(skip.is_active());
+    {
+        let (settings, alone) = (settings.clone(), alone.clone());
+        skip.connect_active_notify(move |row| {
+            alone.set_sensitive(row.is_active());
+            settings.borrow_mut().skip_intros = Some(row.is_active());
+            settings::save(&settings.borrow());
+        });
+    }
+    {
+        let settings = settings.clone();
+        alone.connect_active_notify(move |row| {
+            settings.borrow_mut().skip_by_itself = Some(row.is_active());
+            settings::save(&settings.borrow());
+        });
+    }
+    group.add(&skip);
+    group.add(&alone);
+
     let auto_search = adw::SwitchRow::new();
     auto_search.set_title(tr("Search subtitles automatically"));
     auto_search.set_subtitle(tr("Pre-fill the OpenSubtitles search for the current video"));

@@ -371,6 +371,16 @@ const TEXTS: &[(&str, &str)] = &[
     ("What Did I Miss?", "¿Qué me perdí?"),
     ("What did I miss?", "¿Qué me perdí?"),
     ("Continue at {}", "Seguir en {}"),
+    // Intros and credits.
+    ("Skip Intro (I)", "Saltar intro (I)"),
+    ("Skip Credits (I)", "Saltar créditos (I)"),
+    ("Skip the intro or the credits", "Saltar la intro o los créditos"),
+    ("Skip intros and credits", "Saltar intros y créditos"),
+    (
+        "Finds the music that the episodes of a folder share, and offers to skip it",
+        "Encuentra la música que comparten los episodios de una carpeta y ofrece saltarla",
+    ),
+    ("Skip them without asking", "Saltarlos sin preguntar"),
     // Shortcuts.
     ("General", "General"),
     ("Images only", "Solo en imágenes"),

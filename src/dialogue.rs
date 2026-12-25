@@ -6,13 +6,12 @@ use crate::media::{classify_path, MediaKind};
 use crate::mpv::Player;
 use crate::subs::{self, Pack};
 use crate::translate::{self, Line};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Seconds between two lines of the same exchange.
 const TOGETHER: f64 = 6.0;
@@ -129,15 +128,9 @@ fn plain(row: &str) -> String {
     output.trim().to_string()
 }
 
-/// Where the text read from inside `media` is kept. Another file under the same
-/// name has another one.
+/// Where the text read from inside `media` is kept.
 fn cache_path(media: &Path) -> Option<PathBuf> {
-    let data = fs::metadata(media).ok()?;
-    let time = data.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let name = format!("{}\n{}\n{time}", media.display(), data.len());
-    let hash: String =
-        Sha256::digest(name).iter().take(16).map(|byte| format!("{byte:02x}")).collect();
-    Some(subs::data_dir().join("dialogue").join(format!("{hash}.json")))
+    subs::cache_path(media, "dialogue", "json")
 }
 
 /// `None` when nobody looked inside the video yet, no lines when it has none.

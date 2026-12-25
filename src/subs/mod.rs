@@ -288,6 +288,25 @@ fn remove_stale_audio(dir: &Path) {
     }
 }
 
+/// The file of `folder` that keeps what was learned about `media`. Another file under
+/// the same name has another one.
+pub fn cache_path(media: &Path, folder: &str, kind: &str) -> Option<PathBuf> {
+    let data = fs::metadata(media).ok()?;
+    let time = data.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    let name = format!("{}\n{}\n{time}", media.display(), data.len());
+    let hash: String =
+        Sha256::digest(name).iter().take(16).map(|byte| format!("{byte:02x}")).collect();
+    Some(data_dir().join(folder).join(format!("{hash}.{kind}")))
+}
+
+/// A new WAV file for the sound of a video.
+pub fn temporary_wav() -> Result<PathBuf, String> {
+    let temp = data_dir().join("tmp");
+    fs::create_dir_all(&temp).map_err(|err| format!("cannot create {}: {err}", temp.display()))?;
+    remove_stale_audio(&temp);
+    Ok(temp.join(unique_name("audio", "wav")))
+}
+
 /// Writes the subtitles of `media` and returns their file.
 pub fn generate(
     pack: &Pack,
