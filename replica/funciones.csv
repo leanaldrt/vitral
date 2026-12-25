@@ -12,11 +12,11 @@ Orden alfabetico natural en carpeta,Playlist,importante,parcial,si,Locale-aware
 Agregar archivos a la playlist,Playlist,imprescindible,si,si,
 Agregar carpeta a la playlist,Playlist,importante,si,parcial,Aplica el filtro activo
 Quitar item / limpiar playlist,Playlist,imprescindible,si,si,
-Mover items con drag and drop,Playlist,importante,si,no,
+Mover items con drag and drop,Playlist,importante,si,si,Tambien Alt+flechas; probado en Linux con sustituto de Windows
 Buscar dentro de la playlist,Playlist,importante,si,si,
-Shuffle,Playlist,importante,si,no,
+Shuffle,Playlist,importante,si,si,El orden se mantiene: anterior vuelve a lo que sono
 Repeat off/playlist/file,Playlist,imprescindible,si,si,Estado persistido
-Abrir y guardar m3u8,Playlist,importante,parcial,no,
+Abrir y guardar m3u8,Playlist,importante,parcial,si,Rutas relativas a la lista
 Restaurar sesion anterior,Sesion,importante,si,si,Con verificacion de playlist intacta
 Historial de reproduccion,Sesion,importante,si,si,JSONL append
 Borrar entradas del historial,Sesion,opcional,si,si,
@@ -26,12 +26,12 @@ Seleccion de pista de audio,Motor,imprescindible,si,si,Incluye pista externa
 Seleccion de subtitulos,Motor,imprescindible,si,si,Incluye externos y VTT
 Sincronizacion de subtitulos,Motor,importante,si,si,
 Estilo de subtitulos (fuente/tamano/color/fondo),Subtitulos,importante,si,si,Preferencias
-Doble subtitulo,Subtitulos,opcional,no,no,Issue #95 cerrado en original; evaluar
+Doble subtitulo,Subtitulos,opcional,no,si,Modo idiomas (L); issue #95 cerrado en original
 Generar subtitulos automaticos con Parakeet Ultra,Subtitulos,imprescindible,no,si,Local; timestamps por palabra; pedido explicito
 Descarga y gestion del pack de IA,Subtitulos,importante,no,si,~900 MB modelo + ~30 MB binario; cancelable
 Progreso y cancelacion de transcripcion,Subtitulos,importante,no,si,Proceso hijo con estado
 Capítulos,Motor,importante,si,si,Menu y Re Pag / Av Pag
-A-B loop,Motor,opcional,si,no,
+A-B loop,Motor,opcional,si,si,Tecla B; guarda el tramo como MP4 o GIF
 Velocidad de reproduccion,Motor,importante,si,si,
 Skip silence,Motor,opcional,si,no,
 Brillo/contraste/gamma/saturacion,Video,importante,si,si,

@@ -290,9 +290,18 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - `cargo check --workspace --tests` para Windows: sin errores ni avisos.
 - Pendiente: compilar el instalador en Windows con ruzstd 0.9.1 y repetir ahí los tests y una traducción que descargue un modelo.
 
+## Las nueve propuestas (2026-12-25)
+
+- Hechas: buscar por lo que se dice, modo idiomas, "¿Qué me perdí?", saltar intro y créditos, voces claras, orden aleatorio con reordenar y guardar listas, repetir un tramo y guardarlo como clip o GIF, ventana mini y actualizaciones. Detalle: `odd/tasks/vitral-nine-features.md`.
+- Paridad: 89,8 / 100. Tests: 169 verdes en Linux con un sustituto de las llamadas a Windows; `cargo check` para Windows sin errores ni avisos. El único test que falla ahí necesita `cmd` de Windows.
+- Cada función se usó en la app en marcha (Linux, pantalla virtual, sin sonido).
+- Corregido de paso: tras generar o traducir subtítulos, las teclas dejaban de responder hasta reiniciar; y las filas de la lista quedaban vacías mientras corría un video en una PC lenta.
+- **Sin probar en Windows real:** compilar el instalador, ventana mini por encima de las demás y en la esquina, arrastrar filas, instalación silenciosa de una actualización, codificadores del paquete (MP4, GIF, M4A) y el sonido de las voces claras con películas.
+- **Las actualizaciones no encuentran nada todavía:** el repositorio es privado y no tiene versiones publicadas. Hace falta publicar una donde cualquiera pueda leerla.
+
 ## Pendiente / incógnitas
 
-- Reordenar la playlist arrastrando y agregar carpeta sin reemplazar.
+- Agregar una carpeta a la playlist sin reemplazarla.
 - Instalador `.msi` y firma de código en Windows.
 - Prueba del modelo v3 con GPU dedicada (Vulkan) en hardware real — no disponible en este equipo.
 - Desde 2026-12-21 el preview y las miniaturas se decodifican dentro de la app con libmpv. El paquete de Windows ya no incluye `ffmpeg.exe`.

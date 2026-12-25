@@ -98,3 +98,4 @@ Inicio: 2026-11-21
 - Actualización 2026-12-23: rediseño visual (inicio, panel único, marcas de capítulos, fondo de música, siguiente episodio) hecho y probado; ver `replica/verificacion.md` § Rediseño visual. La fase sigue en curso.
 - Actualización 2026-12-23 (2): diseño minimalista nuevo; ver `replica/verificacion.md` § Diseño minimalista. La fase sigue en curso.
 - Actualización 2026-12-24: revisión previa a `master` hecha; ver `replica/verificacion.md` § Revisión antes de publicar en `master`. Falta recompilar el instalador en Windows.
+- Actualización 2026-12-25: las nueve propuestas hechas; ver `replica/verificacion.md` § Las nueve propuestas. Falta probarlas en Windows y publicar una versión para que funcionen las actualizaciones.

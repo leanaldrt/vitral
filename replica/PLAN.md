@@ -200,3 +200,4 @@ modelo **Parakeet Ultra**.
 - **Rediseño visual (2026-12-23)**: bloque 2 terminado (`odd/tasks/vitral-visual-redesign.md`). Queda a decisión del usuario el bloque 3 (traducción de subtítulos y HDR).
 - **Traducción y HDR (2026-12-23)**: bloque 3 terminado (`odd/tasks/vitral-translation-hdr.md`). Los subtítulos se traducen en la PC con los modelos de Firefox (unos 24 MB por par de idiomas), no con el modelo de 735 MB que figuraba antes. HDR se muestra con tono natural en pantallas comunes; la salida HDR sigue afuera.
 - **Publicación en `master` (2026-12-24)**: motor de traducción revisado y ruzstd actualizado por seguridad. Falta recompilar el instalador en Windows.
+- **Nueve propuestas (2026-12-25)**: terminadas (`odd/tasks/vitral-nine-features.md`), versión 0.2.0. Queda a decisión del usuario dónde publicar las versiones, porque el repositorio es privado.

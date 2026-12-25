@@ -34,10 +34,18 @@ with a double click. The media panel of Windows shows the title and picture, and
 control playback. Playing keeps the PC awake. The interface is in English and
 Spanish, and F1 lists every shortcut.
 
+Ctrl+F searches what is said in a video or in the whole playlist. The language mode
+(L) shows two subtitles, translates the word that is clicked and repeats the last line
+slower (R). "What did I miss?" (Ctrl+R) sums up a film before going on with it. A button
+skips the intro and the credits, found by the music that episodes share (I). Clearer
+voices and a night mode (V) raise the dialogue. The playlist shuffles, is reordered by
+dragging or with Alt and the arrows, and is saved as M3U. B marks a part that repeats
+and can be saved as a clip or a GIF. P leaves a mini window above the others.
+
 Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
 plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine
-parity matrix (83.3 overall). DRM-protected services are out of scope.
-Still pending: reordering the playlist by dragging, an .msi and code signing. See
+parity matrix (89.8 overall). DRM-protected services are out of scope.
+Still pending: testing the 0.2.0 features on real Windows, an .msi and code signing. See
 `replica/verificacion.md`.
 
 ## Packaging
@@ -53,6 +61,17 @@ default-app associations for 77 media extensions) builds from
 `installer/vitral.iss` when Inno Setup is present;
 `scripts/build-windows.ps1` compiles it automatically to
 `dist/Vitral-Setup-x86_64.exe`. An .msi is still pending.
+
+### Publishing a version
+
+Installed copies look for a new version once a day in the releases of this repository.
+Change `version` in `Cargo.toml` and `MyAppVersion` in `installer/vitral.iss`, build the
+installer and publish it with its name unchanged:
+
+`gh release create v0.2.0 dist/Vitral-Setup-x86_64.exe`
+
+The repository, or the one named in `src/updates.rs`, has to be public: copies carry no
+password to read a private one.
 
 Because `vitral.exe` opens no terminal, PowerShell does not wait for it. Pipe the
 command line modes (`.\vitral.exe --check-media file.mp4 | Out-String`) to see
