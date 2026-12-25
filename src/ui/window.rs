@@ -20,6 +20,7 @@ use crate::platform::media_controls::Button;
 use crate::ui::backdrop::Backdrop;
 use crate::ui::chapters::{chapters, step_chapter, Marks};
 use crate::ui::home::Home;
+use crate::ui::mini::Mini;
 use crate::ui::next_card::NextCard;
 use crate::ui::now_playing::NowPlaying;
 use crate::ui::options::{next_speed, set_speed, set_voices, speed_of, voices_label, Options, Page};
@@ -78,6 +79,7 @@ pub struct PlayerWindow {
     resume_card: Rc<ResumeCard>,
     skip: Rc<SkipButton>,
     part_loop: Rc<PartLoop>,
+    mini: Rc<Mini>,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -263,6 +265,15 @@ impl PlayerWindow {
         popups.widget.set_child(Some(&toolbar));
         window.set_content(Some(&popups.widget));
 
+        let mini = {
+            let (step_player, playlist, osd) = (player.clone(), playlist.clone(), osd.clone());
+            let texts = audio.title.parent();
+            Mini::new(&window, &header, &stack, texts, player.clone(), move |direction| {
+                play_step(&step_player, &playlist, &osd, direction);
+            })
+        };
+        overlay.add_overlay(&mini.widget);
+
         let bars = AutoHide::install(
             &window,
             &header,
@@ -302,6 +313,7 @@ impl PlayerWindow {
             resume_card,
             skip,
             part_loop,
+            mini,
             last_seek: Rc::default(),
             quality_scaling,
         };
@@ -584,7 +596,11 @@ impl PlayerWindow {
         let video_options_action = gio::SimpleAction::new("video-options", None);
         {
             let options = self.options.clone();
-            video_options_action.connect_activate(move |_, _| options.open(Page::Picture));
+            let mini = self.mini.clone();
+            video_options_action.connect_activate(move |_, _| {
+                let options = options.clone();
+                mini.leave_for(move || options.open(Page::Picture));
+            });
         }
         window.add_action(&video_options_action);
 
@@ -661,6 +677,27 @@ impl PlayerWindow {
         }
         window.add_action(&part_action);
 
+        let mini_action = gio::SimpleAction::new("mini", None);
+        {
+            let mini = self.mini.clone();
+            let panel = self.panel.clone();
+            let popups = self.popups.clone();
+            let playlist = self.playlist.clone();
+            let toast = self.toast.clone();
+            mini_action.connect_activate(move |_, _| {
+                if mini.is_on() {
+                    mini.leave();
+                } else if playlist.borrow().items.is_empty() {
+                    toast.add_toast(adw::Toast::new(tr("Open a file first")));
+                } else {
+                    popups.close();
+                    panel.set_open(false);
+                    mini.enter();
+                }
+            });
+        }
+        window.add_action(&mini_action);
+
         let shuffled = self.playlist.borrow().shuffle.is_some();
         let shuffle_action = gio::SimpleAction::new_stateful("shuffle", None, &shuffled.to_variant());
         {
@@ -716,7 +753,11 @@ impl PlayerWindow {
         let playlist_action = gio::SimpleAction::new("playlist", None);
         {
             let panel = self.panel.clone();
-            playlist_action.connect_activate(move |_, _| panel.set_open(!panel.is_open()));
+            let mini = self.mini.clone();
+            playlist_action.connect_activate(move |_, _| {
+                let panel = panel.clone();
+                mini.leave_for(move || panel.set_open(!panel.is_open()));
+            });
         }
         window.add_action(&playlist_action);
 
@@ -884,6 +925,7 @@ impl PlayerWindow {
         let osd = self.osd.clone();
         let popups = self.popups.clone();
         let settings = self.settings.clone();
+        let mini = self.mini.clone();
         controller.connect_key_pressed(move |_, key, _code, state| {
             if key == gdk::Key::Escape && popups.close() {
                 return Propagation::Stop;
@@ -900,6 +942,18 @@ impl PlayerWindow {
                     .map(|item| item.kind == MediaKind::Image)
                     .unwrap_or(false)
             };
+            if mini.is_on() {
+                let needs_room = matches!(
+                    key,
+                    gdk::Key::Escape | gdk::Key::f | gdk::Key::F11 | gdk::Key::l
+                );
+                if needs_room {
+                    mini.leave();
+                }
+                if key == gdk::Key::Escape {
+                    return Propagation::Stop;
+                }
+            }
             match key {
                 gdk::Key::space => {
                     let paused = player.get_flag("pause").unwrap_or(false);
@@ -907,7 +961,8 @@ impl PlayerWindow {
                     Propagation::Stop
                 }
                 gdk::Key::s if !ctrl => {
-                    options.open(Page::Subtitles);
+                    let options = options.clone();
+                    mini.leave_for(move || options.open(Page::Subtitles));
                     Propagation::Stop
                 }
                 gdk::Key::z if !ctrl => {
@@ -919,7 +974,8 @@ impl PlayerWindow {
                     Propagation::Stop
                 }
                 gdk::Key::a if !ctrl => {
-                    options.open(Page::Audio);
+                    let options = options.clone();
+                    mini.leave_for(move || options.open(Page::Audio));
                     Propagation::Stop
                 }
                 gdk::Key::l if !ctrl && !is_image => {
@@ -932,6 +988,10 @@ impl PlayerWindow {
                 }
                 gdk::Key::b if !ctrl && !is_image => {
                     let _ = WidgetExt::activate_action(&window, "win.repeat-part", None);
+                    Propagation::Stop
+                }
+                gdk::Key::p if !ctrl => {
+                    let _ = WidgetExt::activate_action(&window, "win.mini", None);
                     Propagation::Stop
                 }
                 gdk::Key::v if !ctrl && !is_image => {
@@ -1084,6 +1144,7 @@ impl PlayerWindow {
         let skip = self.skip.clone();
         let settings = self.settings.clone();
         let part_loop = self.part_loop.clone();
+        let mini = self.mini.clone();
         let voice_filter = VoiceFilter::default();
         let bar = controls.widget.clone();
         let refresh = Rc::new(move || {
@@ -1200,9 +1261,13 @@ impl PlayerWindow {
             now_playing.update(&player, &playlist.borrow(), playing);
             // At home there is nothing to control.
             let at_home = playlist.borrow().items.is_empty();
-            bar.set_visible(!at_home);
+            if at_home {
+                mini.leave();
+            }
+            bar.set_visible(!at_home && !mini.is_on());
+            mini.update(bars.shown(), position, length, playing);
             home_button.set_visible(!at_home);
-            part_loop.update(bars.shown());
+            part_loop.update(bars.shown() && !mini.is_on());
             search_button.set_visible(!at_home);
             if at_home {
                 stack.set_visible_child_name("empty");
@@ -1220,7 +1285,13 @@ impl PlayerWindow {
             language.update(bars.shown());
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
-                next_card.update(&playlist.borrow(), position, length, speed_of(&player));
+                // They do not fit in the mini window.
+                if mini.is_on() {
+                    next_card.hide();
+                    resume_card.hide();
+                } else {
+                    next_card.update(&playlist.borrow(), position, length, speed_of(&player));
+                }
                 let voices = settings.borrow().voices();
                 voice_filter.sync(&player, voices, current_kind == MediaKind::Video);
                 skip.update(&playlist.borrow(), position, length);
@@ -2164,6 +2235,7 @@ fn build_main_menu(app: &adw::Application, popups: &Popups) -> gtk::ToggleButton
         Some((tr("Open URL…"), "win.open-url")),
         Some((tr("Search What Is Said…"), "win.search-speech")),
         Some((tr("What Did I Miss?"), "win.recap")),
+        Some((tr("Mini Window"), "win.mini")),
         // A line between the two groups.
         None,
         Some((tr("History"), "win.history")),

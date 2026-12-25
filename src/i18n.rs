@@ -428,6 +428,12 @@ const TEXTS: &[(&str, &str)] = &[
         "A GIF can be up to {} seconds long. Save a clip instead",
         "Un GIF puede durar hasta {} segundos. Guarda un clip en su lugar",
     ),
+    // Mini window.
+    ("Close", "Cerrar"),
+    ("Mini Window", "Ventana mini"),
+    ("Mini window, always visible", "Ventana mini, siempre visible"),
+    ("Back to the full window (P)", "Volver a la ventana completa (P)"),
+    ("Open a file first", "Abre un archivo primero"),
     // Shortcuts.
     ("General", "General"),
     ("Images only", "Solo en imágenes"),

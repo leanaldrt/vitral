@@ -43,6 +43,7 @@ headerbar,
   transition: opacity 160ms ease;
 }
 
+.mini-bar.faded,
 headerbar.faded,
 .controls.faded {
   opacity: 0;
@@ -525,6 +526,38 @@ toast {
   border-radius: 6px;
   background-color: alpha(#0b0b0b, 0.88);
   color: white;
+}
+
+.mini-bar {
+  padding: 6px;
+  background-color: alpha(black, 0.45);
+  color: white;
+  transition: opacity 160ms;
+}
+
+.mini-bar button {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+
+.mini-bar .mini-play {
+  -gtk-icon-size: 28px;
+  min-width: 52px;
+  min-height: 52px;
+}
+
+.mini-bar progressbar > trough,
+.mini-bar progressbar > trough > progress {
+  min-height: 3px;
+}
+
+window.mini .music {
+  padding: 0;
+}
+
+window.mini .skip-button {
+  margin: 0 12px 20px 0;
 }
 
 .skip-button {

@@ -163,6 +163,98 @@ pub fn window_handle(widget: &impl gtk::glib::object::IsA<gtk::Native>) -> Optio
     (!window.is_null()).then_some(window)
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Rect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[repr(C)]
+struct MonitorInfo {
+    size: u32,
+    monitor: Rect,
+    /// Without the taskbar.
+    work: Rect,
+    flags: u32,
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetWindowRect(window: *mut c_void, rect: *mut Rect) -> i32;
+    fn MonitorFromWindow(window: *mut c_void, flags: u32) -> *mut c_void;
+    fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfo) -> i32;
+    fn SetWindowPos(
+        window: *mut c_void,
+        after: *mut c_void,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        flags: u32,
+    ) -> i32;
+}
+
+const SWP_NOSIZE: u32 = 0x1;
+const SWP_NOMOVE: u32 = 0x2;
+const SWP_NOZORDER: u32 = 0x4;
+const SWP_NOACTIVATE: u32 = 0x10;
+
+/// Keeps the window over those of other apps, or stops doing it.
+pub fn keep_above(widget: &impl gtk::glib::object::IsA<gtk::Native>, above: bool) {
+    const HWND_TOPMOST: isize = -1;
+    const HWND_NOTOPMOST: isize = -2;
+    let Some(window) = window_handle(widget) else { return };
+    let after = if above { HWND_TOPMOST } else { HWND_NOTOPMOST } as *mut c_void;
+    // SAFETY: a plain user32 call with a live window.
+    unsafe {
+        SetWindowPos(window, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+/// Where the top left corner of the window is, in pixels of the screen.
+pub fn window_place(widget: &impl gtk::glib::object::IsA<gtk::Native>) -> Option<(i32, i32)> {
+    let mut rect = Rect::default();
+    // SAFETY: a live window and a valid pointer.
+    let known = unsafe { GetWindowRect(window_handle(widget)?, &mut rect) } != 0;
+    known.then_some((rect.left, rect.top))
+}
+
+/// Where the window has to be to sit at the bottom right of its screen.
+pub fn corner_place(widget: &impl gtk::glib::object::IsA<gtk::Native>) -> Option<(i32, i32)> {
+    const MONITOR_DEFAULTTONEAREST: u32 = 2;
+    const MARGIN: i32 = 24;
+    let window = window_handle(widget)?;
+    let mut rect = Rect::default();
+    let mut info = MonitorInfo {
+        size: size_of::<MonitorInfo>() as u32,
+        monitor: Rect::default(),
+        work: Rect::default(),
+        flags: 0,
+    };
+    // SAFETY: a live window, valid pointers, and a structure that tells its size.
+    let known = unsafe {
+        GetWindowRect(window, &mut rect) != 0
+            && GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut info) != 0
+    };
+    known.then(|| {
+        let x = info.work.right - (rect.right - rect.left) - MARGIN;
+        let y = info.work.bottom - (rect.bottom - rect.top) - MARGIN;
+        (x.max(info.work.left), y.max(info.work.top))
+    })
+}
+
+pub fn move_window(widget: &impl gtk::glib::object::IsA<gtk::Native>, (x, y): (i32, i32)) {
+    let Some(window) = window_handle(widget) else { return };
+    let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    // SAFETY: a plain user32 call with a live window.
+    unsafe {
+        SetWindowPos(window, std::ptr::null_mut(), x, y, 0, 0, flags);
+    }
+}
+
 /// Asks Windows 11 to round the corners of `widget`'s own window, in place of
 /// the corners GTK can only draw on a transparent surface. Earlier versions of
 /// Windows ignore it and keep square corners.

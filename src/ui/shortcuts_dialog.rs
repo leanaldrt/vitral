@@ -56,6 +56,7 @@ fn groups() -> [(&'static str, Vec<Shortcut>); 4] {
                 (tr("Open Files"), "Ctrl+O"),
                 (tr("Open Folder"), "Ctrl+I"),
                 (tr("Open URL"), "Ctrl+U"),
+                (tr("Mini window, always visible"), "P"),
                 (tr("Playlist"), "Ctrl+P"),
                 (tr("Save the playlist"), "Ctrl+S"),
                 (tr("Move the selected row of the playlist"), "Alt+↑/↓"),

@@ -8,6 +8,7 @@ pub mod player_area;
 pub mod history_dialog;
 pub mod home;
 pub mod language_mode;
+pub mod mini;
 pub mod next_card;
 pub mod now_playing;
 pub mod options;

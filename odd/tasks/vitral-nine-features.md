@@ -27,6 +27,7 @@ Everything runs on the PC, without internet, except S9 and the first download of
 - T5 (S5). `src/voices.rs`. Done: V or the Audio page, Normal, Clearer and Night. Measured with a voice and an explosion: 30 dB apart in 5.1 and 22 dB in stereo, 10 dB with Clearer and 6 dB with Night. Pending: hearing it with real films.
 - T6 (S6). `PlaylistState::{set_shuffle, move_item}`, `src/playlist_file.rs`, dragging in `src/ui/playlist_panel.rs`. Done; checked in the running app: a row dragged past two others, shuffle, a list saved and opened again. Fixed on the way: the rows of the list stayed empty while a video played on a slow computer, because they waited for the application to be idle. Pending: dragging on real Windows; Alt with the arrows does the same.
 - T7 (S7). `src/clips.rs` (encoding with libmpv itself, nothing new to ship), `src/ui/part_loop.rs`, the marks in `src/ui/chapters.rs`. Done; checked in the running app: a part that repeats, an MP4 and a GIF with the subtitles on screen. Known limit: an HDR video loses its range in the clip without tone mapping. Pending: the encoders of the MSYS2 build (libx264, gif and aac are in its FFmpeg, not run here).
+- T8 (S8). `src/ui/mini.rs`, and `keep_above`, `window_place`, `corner_place` and `move_window` in `src/platform/mod.rs`. Done; checked in the running app: size, buttons, dragging, music, and panels that need the full window. Pending, only possible on real Windows: staying above the other windows and going to the corner (their code only passed the type check for Windows).
 
 ## Log
 
