@@ -7,6 +7,7 @@ use crate::i18n::{tr, tr_with};
 use crate::media::{MediaKind, PlaylistState, Repeat};
 use crate::mpv::Player;
 use crate::settings::{self, Settings};
+use crate::voices::Voices;
 use crate::ui::chapters;
 use crate::ui::popups::{name, Popup, Popups};
 use crate::ui::subtitles_dialog;
@@ -74,7 +75,8 @@ impl Options {
             tr("Playback"),
             playback_page(player.clone(), playlist.clone(), settings.clone()).upcast(),
         );
-        let (audio, _) = track_page(player.clone(), "audio", "aid");
+        let (audio, more) = track_page(player.clone(), "audio", "aid");
+        more.append(&voices(settings.clone()));
         add(Page::Audio, tr("Audio"), audio.upcast());
         let subtitles =
             subtitle_page(window, &popup, &player, &playlist, &settings, &toast);
@@ -211,6 +213,42 @@ fn choices(
         }
     });
     grid
+}
+
+/// How loud the voices are, compared with everything else.
+fn voices(settings: Rc<RefCell<Settings>>) -> gtk::Box {
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    root.append(&heading(tr("Voices in videos (V)")));
+    let labels = Voices::ALL.map(|voices| voices_label(voices).to_string());
+    let reader = settings.clone();
+    root.append(&choices(
+        &labels,
+        3,
+        move || Voices::ALL.iter().position(|voices| *voices == reader.borrow().voices()),
+        move |index| set_voices(&settings, Voices::ALL[index]),
+    ));
+    let about = gtk::Label::new(Some(tr("Clearer raises the dialogue. Night also keeps the explosions low.")));
+    about.set_xalign(0.0);
+    about.set_wrap(true);
+    about.set_max_width_chars(40);
+    about.add_css_class("caption");
+    about.add_css_class("dim-label");
+    root.append(&about);
+    root
+}
+
+pub fn voices_label(voices: Voices) -> &'static str {
+    match voices {
+        Voices::Off => tr("Normal"),
+        Voices::Clear => tr("Clearer"),
+        Voices::Night => tr("Night"),
+    }
+}
+
+/// The player follows the settings.
+pub fn set_voices(settings: &Rc<RefCell<Settings>>, voices: Voices) {
+    settings.borrow_mut().voices = Some(voices.as_str().into());
+    settings::save(&settings.borrow());
 }
 
 fn playback_page(

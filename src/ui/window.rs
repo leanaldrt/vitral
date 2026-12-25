@@ -21,11 +21,12 @@ use crate::ui::chapters::{chapters, step_chapter, Marks};
 use crate::ui::home::Home;
 use crate::ui::next_card::NextCard;
 use crate::ui::now_playing::NowPlaying;
-use crate::ui::options::{next_speed, set_speed, speed_of, Options, Page};
+use crate::ui::options::{next_speed, set_speed, set_voices, speed_of, voices_label, Options, Page};
 use crate::ui::player_area::VideoArea;
 use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::popups::{hint, name, Popups};
 use crate::ui::preview::Preview;
+use crate::voices::VoiceFilter;
 use crate::ui::language_mode::LanguageMode;
 use crate::ui::recap::{self, ResumeCard};
 use crate::ui::repeat_line::RepeatLine;
@@ -834,6 +835,7 @@ impl PlayerWindow {
         let volume = self.volume.clone();
         let osd = self.osd.clone();
         let popups = self.popups.clone();
+        let settings = self.settings.clone();
         controller.connect_key_pressed(move |_, key, _code, state| {
             if key == gdk::Key::Escape && popups.close() {
                 return Propagation::Stop;
@@ -878,6 +880,12 @@ impl PlayerWindow {
                 }
                 gdk::Key::i if !ctrl && !is_image => {
                     let _ = WidgetExt::activate_action(&window, "win.skip", None);
+                    Propagation::Stop
+                }
+                gdk::Key::v if !ctrl && !is_image => {
+                    let voices = settings.borrow().voices().next();
+                    set_voices(&settings, voices);
+                    osd.show(&tr_with("Voices: {}", voices_label(voices).to_lowercase()));
                     Propagation::Stop
                 }
                 gdk::Key::r if !ctrl && !is_image => {
@@ -1022,6 +1030,8 @@ impl PlayerWindow {
         let repeat_line = self.repeat_line.clone();
         let resume_card = self.resume_card.clone();
         let skip = self.skip.clone();
+        let settings = self.settings.clone();
+        let voice_filter = VoiceFilter::default();
         let bar = controls.widget.clone();
         let refresh = Rc::new(move || {
             let position = player.get_f64("time-pos").unwrap_or(0.0);
@@ -1157,6 +1167,8 @@ impl PlayerWindow {
             if let Some(current_kind) = current_kind {
                 kind.set(current_kind);
                 next_card.update(&playlist.borrow(), position, length, speed_of(&player));
+                let voices = settings.borrow().voices();
+                voice_filter.sync(&player, voices, current_kind == MediaKind::Video);
                 skip.update(&playlist.borrow(), position, length);
                 marks.update(chapters(&player), length);
                 options.sync(current_kind, marks.any());

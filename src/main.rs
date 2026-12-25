@@ -20,6 +20,7 @@ mod settings;
 mod subs;
 mod translate;
 mod ui;
+mod voices;
 
 fn main() -> glib::ExitCode {
     // The subtitle engine runs as its own process, so a cancel can kill it (see

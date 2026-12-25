@@ -37,6 +37,8 @@ pub struct Settings {
     pub subtitle_language: Option<String>,
     pub opensubtitles_key: Option<String>,
     pub auto_search_subtitles: Option<bool>,
+    /// See `voices::Voices`.
+    pub voices: Option<String>,
     /// Looks for the intro and the credits of each episode.
     pub skip_intros: Option<bool>,
     /// Skips them without asking.
@@ -51,6 +53,10 @@ impl Settings {
     /// The language wanted for subtitles, as in `opensubtitles::LANGUAGES`.
     pub fn subtitle_language(&self) -> String {
         self.subtitle_language.clone().unwrap_or_else(|| "es".into())
+    }
+
+    pub fn voices(&self) -> crate::voices::Voices {
+        crate::voices::Voices::from_str(self.voices.as_deref().unwrap_or_default())
     }
 
     /// Whether Vitral opens with the last playlist instead of the home page.

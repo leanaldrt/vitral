@@ -25,6 +25,7 @@ fn groups() -> [(&'static str, Vec<Shortcut>); 4] {
                 (tr("What did I miss?"), "Ctrl+R"),
                 (tr("Fullscreen"), "F | F11 | Double click"),
                 (tr("Audio tracks"), "A"),
+                (tr("Voices: normal, clear or night"), "V"),
             ],
         ),
         (

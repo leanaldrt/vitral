@@ -381,6 +381,17 @@ const TEXTS: &[(&str, &str)] = &[
         "Encuentra la música que comparten los episodios de una carpeta y ofrece saltarla",
     ),
     ("Skip them without asking", "Saltarlos sin preguntar"),
+    // Voices.
+    ("Voices in videos (V)", "Voces en los videos (V)"),
+    ("Voices: normal, clear or night", "Voces: normales, claras o noche"),
+    ("Voices: {}", "Voces: {}"),
+    ("Normal", "Normales"),
+    ("Clearer", "Claras"),
+    ("Night", "Noche"),
+    (
+        "Clearer raises the dialogue. Night also keeps the explosions low.",
+        "Claras sube los diálogos. Noche además baja las explosiones.",
+    ),
     // Shortcuts.
     ("General", "General"),
     ("Images only", "Solo en imágenes"),
