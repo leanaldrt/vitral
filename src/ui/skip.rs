@@ -130,7 +130,7 @@ impl SkipButton {
         if alone && *self.skipped.borrow() != done {
             self.skipped.replace(done);
             // Another file may play next, and that changes the list.
-            glib::idle_add_local_once({
+            glib::timeout_add_local_once(std::time::Duration::from_millis(1), {
                 let button = self.button.clone();
                 move || drop(button.activate_action("win.skip", None))
             });

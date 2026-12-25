@@ -7,6 +7,7 @@ use crate::i18n::{tr, tr_with};
 use crate::media::{MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::mpv::Player;
 use crate::ui::thumbs;
+use gtk::gdk;
 use gtk::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -89,6 +90,17 @@ impl PlaylistPanel {
             header.append(child);
         }
         header.append(types);
+        let shuffle = gtk::ToggleButton::new();
+        shuffle.set_icon_name("media-playlist-shuffle-symbolic");
+        shuffle.add_css_class("flat");
+        shuffle.set_action_name(Some("win.shuffle"));
+        name(&shuffle, tr("Shuffle"));
+        header.append(&shuffle);
+        let save = gtk::Button::from_icon_name("document-save-symbolic");
+        save.add_css_class("flat");
+        save.set_action_name(Some("win.save-playlist"));
+        name(&save, tr("Save the playlist (Ctrl+S)"));
+        header.append(&save);
         header.append(&clear);
         header.append(&close);
 
@@ -133,6 +145,8 @@ impl PlaylistPanel {
             completing: Cell::default(),
         });
         this.connect_rows();
+        this.connect_keys();
+        this.scroll_while_dragging();
         let panel = Rc::downgrade(&this);
         let complete = move || {
             if let Some(panel) = panel.upgrade() {
@@ -275,13 +289,165 @@ impl PlaylistPanel {
         self.update_count();
     }
 
+    /// Puts an item just before or after another one of the list.
+    fn move_next_to(&self, from: usize, target: usize, after: bool) {
+        // Taking the item away moves back those that come after it.
+        let to = (target + usize::from(after)).saturating_sub(usize::from(from < target + usize::from(after)));
+        if from == to {
+            return;
+        }
+        self.state.borrow_mut().move_item(from, to);
+        // libmpv counts the place before the item leaves its own.
+        let place = to + usize::from(from < to);
+        let _ = self.player.command(&["playlist-move", &from.to_string(), &place.to_string()]);
+        let scroll = self.scrolled.vadjustment();
+        let value = scroll.value();
+        self.sync();
+        scroll.set_value(value);
+    }
+
+    /// Alt with the arrows moves the row that has the focus.
+    fn connect_keys(self: &Rc<Self>) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let panel = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            let down = match key {
+                gdk::Key::Down => true,
+                gdk::Key::Up => false,
+                _ => return glib::Propagation::Proceed,
+            };
+            let Some(panel) = panel.upgrade().filter(|_| modifiers.contains(gdk::ModifierType::ALT_MASK))
+            else {
+                return glib::Propagation::Proceed;
+            };
+            let position = panel.rows.borrow().iter().find_map(|(row_item, row)| {
+                let focused = row.root.parent()?.has_focus();
+                focused.then(|| row_item.position())
+            });
+            if let Some(position) = position {
+                let other = if down { position.checked_add(1) } else { position.checked_sub(1) };
+                let target = other.and_then(|other| Some((other, panel.index_at(other)?)));
+                if let (Some(from), Some((other, target))) = (panel.index_at(position), target) {
+                    panel.move_next_to(from, target, down);
+                    panel.list.scroll_to(other, gtk::ListScrollFlags::FOCUS, None);
+                }
+            }
+            glib::Propagation::Stop
+        });
+        self.list.add_controller(keys);
+    }
+
+    /// A row held near the top or the bottom brings the rest of the list.
+    fn scroll_while_dragging(self: &Rc<Self>) {
+        let motion = gtk::DropControllerMotion::new();
+        let speed = Rc::new(Cell::new(0.0));
+        let timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+        let stop = {
+            let (speed, timer) = (speed.clone(), timer.clone());
+            move || {
+                speed.set(0.0);
+                if let Some(timer) = timer.take() {
+                    timer.remove();
+                }
+            }
+        };
+        let panel = Rc::downgrade(self);
+        motion.connect_motion({
+            let stop = stop.clone();
+            move |_, _, y| {
+                let Some(panel) = panel.upgrade() else { return };
+                let height = f64::from(panel.scrolled.height());
+                let pace = drag_pace(y, height);
+                if pace == 0.0 {
+                    stop();
+                    return;
+                }
+                speed.set(pace);
+                if timer.borrow().is_none() {
+                    let (speed, scroll) = (speed.clone(), panel.scrolled.vadjustment());
+                    let source = glib::timeout_add_local(Duration::from_millis(16), move || {
+                        scroll.set_value(scroll.value() + speed.get());
+                        glib::ControlFlow::Continue
+                    });
+                    timer.replace(Some(source));
+                }
+            }
+        });
+        motion.connect_leave(move |_| stop());
+        self.scrolled.add_controller(motion);
+    }
+
+    /// A row can be taken to another place of the list.
+    fn connect_drag(self: &Rc<Self>, row_item: &gtk::ListItem, row: &Rc<Row>) {
+        let source = gtk::DragSource::new();
+        source.set_actions(gdk::DragAction::MOVE);
+        let dragged = row_item.downgrade();
+        source.connect_prepare(move |_, _, _| {
+            let index = u32::try_from(index_in(&dragged.upgrade()?)?).ok()?;
+            Some(gdk::ContentProvider::for_value(&index.to_value()))
+        });
+        let root = row.root.downgrade();
+        source.connect_drag_begin(move |source, _| {
+            if let Some(root) = root.upgrade() {
+                source.set_icon(Some(&gtk::WidgetPaintable::new(Some(&root)).current_image()), 20, 20);
+                root.add_css_class("dragged");
+            }
+        });
+        let root = row.root.downgrade();
+        source.connect_drag_end(move |_, _, _| {
+            if let Some(root) = root.upgrade() {
+                root.remove_css_class("dragged");
+            }
+        });
+        row.root.add_controller(source);
+
+        let target = gtk::DropTarget::new(u32::static_type(), gdk::DragAction::MOVE);
+        let after = |root: &gtk::Box, y: f64| y > f64::from(root.height()) / 2.0;
+        let unmark = |root: &gtk::Box| {
+            root.remove_css_class("drop-before");
+            root.remove_css_class("drop-after");
+        };
+        let root = row.root.downgrade();
+        target.connect_motion(move |_, _, y| {
+            if let Some(root) = root.upgrade() {
+                unmark(&root);
+                root.add_css_class(if after(&root, y) { "drop-after" } else { "drop-before" });
+            }
+            gdk::DragAction::MOVE
+        });
+        let root = row.root.downgrade();
+        target.connect_leave(move |_| {
+            if let Some(root) = root.upgrade() {
+                unmark(&root);
+            }
+        });
+        let (panel, root, row_item) =
+            (Rc::downgrade(self), row.root.downgrade(), row_item.downgrade());
+        target.connect_drop(move |_, value, _, y| {
+            let (Some(panel), Some(root), Some(row_item)) =
+                (panel.upgrade(), root.upgrade(), row_item.upgrade())
+            else {
+                return false;
+            };
+            unmark(&root);
+            let (Ok(from), Some(target)) = (value.get::<u32>(), index_in(&row_item)) else {
+                return false;
+            };
+            panel.move_next_to(from as usize, target, after(&root, y));
+            true
+        });
+        row.root.add_controller(target);
+    }
+
     /// Runs once the rows are in place, after the next drawing.
     fn complete_rows_soon(self: &Rc<Self>) {
         if self.completing.replace(true) {
             return;
         }
         let panel = Rc::downgrade(self);
-        glib::idle_add_local_once(move || {
+        // Not when idle: a slow computer that plays a video never is.
+        glib::timeout_add_local_once(Duration::from_millis(1), move || {
             if let Some(panel) = panel.upgrade() {
                 panel.completing.set(false);
                 panel.complete_rows();
@@ -321,6 +487,7 @@ impl PlaylistPanel {
                     return;
                 }
                 let remove = row.build();
+                self.connect_drag(&row_item, &row);
                 let (panel, row_item) = (Rc::downgrade(self), row_item.downgrade());
                 remove.connect_clicked(move |_| {
                     let (Some(panel), Some(row_item)) = (panel.upgrade(), row_item.upgrade())
@@ -405,6 +572,18 @@ impl PlaylistPanel {
                 }
             }
         });
+    }
+}
+
+/// How fast the list moves for a row held at `y`, in pixels each time.
+fn drag_pace(y: f64, height: f64) -> f64 {
+    const EDGE: f64 = 48.0;
+    if y < EDGE {
+        (y - EDGE) / 4.0
+    } else if y > height - EDGE {
+        (y - height + EDGE) / 4.0
+    } else {
+        0.0
     }
 }
 
@@ -661,6 +840,29 @@ mod tests {
         assert_eq!(indices(), [0, 2]);
 
         panel.search("");
+        for item in &state.borrow().items {
+            panel.player.load_file(&item.path, "append").unwrap();
+        }
+        // libmpv must end with the same order after each move.
+        let in_step = || {
+            for (index, item) in state.borrow().items.iter().enumerate() {
+                let property = format!("playlist/{index}/filename");
+                assert_eq!(panel.player.get_string(&property).as_deref(), Some(item.path.as_str()));
+            }
+        };
+        for (from, target, after) in [(0, 3, true), (3, 0, false), (1, 2, true), (2, 0, true)] {
+            panel.move_next_to(from, target, after);
+            in_step();
+        }
+        panel.move_next_to(0, 2, false);
+        panel.move_next_to(3, 0, false);
+        in_step();
+        let titles: Vec<String> =
+            state.borrow().items.iter().map(|item| item.title.clone()).collect();
+        assert_eq!(titles, ["Odd 3", "Odd 1", "Even 0", "Even 2"]);
+        assert_eq!(state.borrow().current, Some(2), "still playing the same item");
+        assert_eq!(indices(), [0, 1, 2, 3]);
+
         state.borrow_mut().replace_items(None, items(20_000), Some(19_999));
         let started = std::time::Instant::now();
         panel.sync();

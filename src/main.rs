@@ -13,6 +13,7 @@ mod media;
 mod mpv;
 mod opensubtitles;
 mod platform;
+mod playlist_file;
 mod positions;
 mod repeated;
 mod session;

@@ -21,7 +21,7 @@
 ; File types that Explorer shows with the pictures of Vitral, and those that the
 ; task "defaults" opens with it.
 #dim ThumbnailTypes[49] {"mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "mpg", "mpeg", "ogv", "ogm", "flv", "f4v", "wmv", "3gp", "divx", "vob", "rm", "rmvb", "asf", "mxf", "dv", "h264", "hevc", "av1", "ivf", "tiff", "tif", "webp", "avif", "jxl", "svg", "qoi", "exr", "dpx", "hdr", "heic", "heif", "jp2", "j2k", "pnm", "ppm", "pgm", "pbm", "tga", "xpm", "xbm"}
-#dim DefaultTypes[56] {"mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "mpg", "mpeg", "ogv", "ogm", "flv", "f4v", "wmv", "3gp", "divx", "vob", "rm", "rmvb", "asf", "mxf", "dv", "h264", "hevc", "av1", "ivf", "png", "jpg", "jpeg", "webp", "avif", "jxl", "tiff", "tif", "bmp", "gif", "svg", "qoi", "exr", "dpx", "hdr", "heic", "heif", "ico", "jfif", "jp2", "j2k", "pnm", "ppm", "pgm", "pbm", "tga", "xpm", "xbm"}
+#dim DefaultTypes[58] {"m3u8", "m3u", "mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "mpg", "mpeg", "ogv", "ogm", "flv", "f4v", "wmv", "3gp", "divx", "vob", "rm", "rmvb", "asf", "mxf", "dv", "h264", "hevc", "av1", "ivf", "png", "jpg", "jpeg", "webp", "avif", "jxl", "tiff", "tif", "bmp", "gif", "svg", "qoi", "exr", "dpx", "hdr", "heic", "heif", "ico", "jfif", "jp2", "j2k", "pnm", "ppm", "pgm", "pbm", "tga", "xpm", "xbm"}
 #define Index 0
 
 [Setup]
@@ -96,6 +96,8 @@ Root: HKCU; Subkey: "Software\Classes\.{#DefaultTypes[Index]}"; ValueType: strin
 Root: HKCU; Subkey: "Software\Vitral\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Vitral"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Vitral\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Video, audio and image player with a folder playlist and local automatic subtitles"
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Vitral"; ValueData: "Software\Vitral\Capabilities"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m3u8"; ValueData: "Vitral.Media"
+Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m3u"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp4"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mkv"; ValueData: "Vitral.Media"
 Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webm"; ValueData: "Vitral.Media"

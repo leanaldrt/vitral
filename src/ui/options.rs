@@ -285,6 +285,10 @@ fn playback_page(
             settings::save(&settings.borrow());
         },
     ));
+    let shuffle = gtk::ToggleButton::with_label(tr("Shuffle the playlist"));
+    shuffle.add_css_class("flat");
+    shuffle.set_action_name(Some("win.shuffle"));
+    root.append(&shuffle);
     root
 }
 

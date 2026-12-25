@@ -25,6 +25,7 @@ Everything runs on the PC, without internet, except S9 and the first download of
 - T3 (S3). `src/ui/recap.rs`. Done; a card replaces the "Continuing at" notice and offers the recap or to start over, also with Ctrl+R. Checked in the running app: card, scenes with their lines, jump to a scene.
 - T4 (S4). `src/repeated.rs` (sound codes and comparison), `src/ui/skip.rs`. Done; checked in the running app with three episodes made for it, with the same music at different times and AAC bitrates: the intro ended within half a second, and the credits went on to the next episode. Listening to an episode costs about 1 s of processor, once. Pending: real series, where a voice over the music or a shortened intro may move the edges.
 - T5 (S5). `src/voices.rs`. Done: V or the Audio page, Normal, Clearer and Night. Measured with a voice and an explosion: 30 dB apart in 5.1 and 22 dB in stereo, 10 dB with Clearer and 6 dB with Night. Pending: hearing it with real films.
+- T6 (S6). `PlaylistState::{set_shuffle, move_item}`, `src/playlist_file.rs`, dragging in `src/ui/playlist_panel.rs`. Done; checked in the running app: a row dragged past two others, shuffle, a list saved and opened again. Fixed on the way: the rows of the list stayed empty while a video played on a slow computer, because they waited for the application to be idle. Pending: dragging on real Windows; Alt with the arrows does the same.
 
 ## Log
 

@@ -7,6 +7,7 @@ use crate::history::{self, HistoryEntry};
 use crate::media::{self, MediaItem, MediaKind, PlaylistState, TypeFilter};
 use crate::media::Repeat;
 use crate::mpv::Player;
+use crate::playlist_file;
 use crate::platform::Awake;
 use crate::positions;
 use crate::opensubtitles::{self, Client, Query, SubtitleResult};
@@ -115,6 +116,7 @@ impl PlayerWindow {
             if let Some(value) = &settings.repeat {
                 state.repeat = Repeat::from_str(value);
             }
+            state.set_shuffle(settings.shuffle.unwrap_or(false));
             if let Some(volume) = settings.volume {
                 let _ = player.set_property_string("volume", &volume.to_string());
             }
@@ -469,6 +471,7 @@ impl PlayerWindow {
             app.set_accels_for_action("win.fullscreen", &["F11"]);
             app.set_accels_for_action("win.shortcuts", &["F1"]);
             app.set_accels_for_action("win.search-speech", &["<primary>f"]);
+            app.set_accels_for_action("win.save-playlist", &["<primary>s"]);
             app.set_accels_for_action("win.recap", &["<primary>r"]);
             app.set_accels_for_action("win.quit", &["<primary>q"]);
         }
@@ -638,6 +641,32 @@ impl PlayerWindow {
             skip_action.connect_activate(move |_, _| skip.skip());
         }
         window.add_action(&skip_action);
+
+        let shuffled = self.playlist.borrow().shuffle.is_some();
+        let shuffle_action = gio::SimpleAction::new_stateful("shuffle", None, &shuffled.to_variant());
+        {
+            let playlist = self.playlist.clone();
+            let settings = self.settings.clone();
+            let osd = self.osd.clone();
+            shuffle_action.connect_activate(move |action, _| {
+                let on = playlist.borrow().shuffle.is_none();
+                playlist.borrow_mut().set_shuffle(on);
+                action.set_state(&on.to_variant());
+                settings.borrow_mut().shuffle = Some(on);
+                settings::save(&settings.borrow());
+                osd.show(if on { tr("Shuffle on") } else { tr("Shuffle off") });
+            });
+        }
+        window.add_action(&shuffle_action);
+
+        let save_action = gio::SimpleAction::new("save-playlist", None);
+        {
+            let window = window.clone();
+            let playlist = self.playlist.clone();
+            let toast = self.toast.clone();
+            save_action.connect_activate(move |_, _| save_playlist(&window, &playlist, &toast));
+        }
+        window.add_action(&save_action);
 
         let recap_action = gio::SimpleAction::new("recap", None);
         {
@@ -1754,6 +1783,8 @@ fn open_files_dialog(
     for mime in ["video/*", "audio/*", "image/*"] {
         filter.add_mime_type(mime);
     }
+    filter.add_suffix("m3u8");
+    filter.add_suffix("m3u");
     let filters = gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
     dialog.set_filters(Some(&filters));
@@ -1808,6 +1839,9 @@ fn open_paths(
         [path] if std::path::Path::new(path).is_dir() => {
             play_folder(player, playlist, path, toast);
         }
+        [path] if playlist_file::is_playlist(path) => {
+            open_playlist(player, playlist, toast, path);
+        }
         [path] => play_file(player, playlist, path),
         // An explicit multi-selection wins over the folder context.
         _ => {
@@ -1816,17 +1850,91 @@ fn open_paths(
                 toast.add_toast(adw::Toast::new(tr("No playable media found")));
                 return;
             }
-            {
-                let mut state = playlist.borrow_mut();
-                state.replace_items(None, items.clone(), Some(0));
-                // A type that the filter hides could never play next.
-                state.filter.video |= items.iter().any(|item| item.kind == MediaKind::Video);
-                state.filter.audio |= items.iter().any(|item| item.kind == MediaKind::Audio);
-                state.filter.image |= items.iter().any(|item| item.kind == MediaKind::Image);
-            }
-            load_playlist(player, &items, 0);
+            play_list(player, playlist, items);
         }
     }
+}
+
+/// Plays these files and no others.
+fn play_list(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, items: Vec<MediaItem>) {
+    {
+        let mut state = playlist.borrow_mut();
+        state.replace_items(None, items.clone(), Some(0));
+        // A type that the filter hides could never play next.
+        state.filter.video |= items.iter().any(|item| item.kind == MediaKind::Video);
+        state.filter.audio |= items.iter().any(|item| item.kind == MediaKind::Audio);
+        state.filter.image |= items.iter().any(|item| item.kind == MediaKind::Image);
+    }
+    load_playlist(player, &items, 0);
+}
+
+fn open_playlist(
+    player: &Rc<Player>,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    toast: &adw::ToastOverlay,
+    path: &str,
+) {
+    match playlist_file::load(std::path::Path::new(path)) {
+        Ok(Some((items, missing))) => {
+            if missing > 0 {
+                toast.add_toast(adw::Toast::new(&tr_with(
+                    "Files of this playlist that are gone: {}",
+                    missing,
+                )));
+            }
+            if items.is_empty() {
+                toast.add_toast(adw::Toast::new(tr("No playable media found")));
+            } else {
+                play_list(player, playlist, items);
+            }
+        }
+        // A stream.
+        Ok(None) => open_url(player, playlist, path),
+        Err(err) => {
+            eprintln!("Vitral: cannot read {path}: {err}");
+            toast.add_toast(adw::Toast::new(tr("Could not open the playlist")));
+        }
+    }
+}
+
+fn save_playlist(
+    window: &adw::ApplicationWindow,
+    playlist: &Rc<RefCell<PlaylistState>>,
+    toast: &adw::ToastOverlay,
+) {
+    let (items, folder) = {
+        let state = playlist.borrow();
+        (state.items.clone(), state.folder.clone())
+    };
+    if items.is_empty() {
+        toast.add_toast(adw::Toast::new(tr("There is nothing in the playlist")));
+        return;
+    }
+    let dialog = gtk::FileDialog::new();
+    dialog.set_title(tr("Save Playlist"));
+    let folder_name = folder.as_ref().and_then(|folder| folder.file_name());
+    let title = folder_name.map_or(tr("Playlist").into(), |name| name.to_string_lossy());
+    dialog.set_initial_name(Some(&format!("{title}.m3u8")));
+    if let Some(folder) = &folder {
+        dialog.set_initial_folder(Some(&gio::File::for_path(folder)));
+    }
+    let toast = toast.clone();
+    dialog.save(Some(window), None::<&gio::Cancellable>, move |result| {
+        let Some(mut path) = result.ok().and_then(|file| file.path()) else {
+            return;
+        };
+        if !playlist_file::is_playlist(&path.to_string_lossy()) {
+            path.as_mut_os_string().push(".m3u8");
+        }
+        let note = match playlist_file::save(&path, &items) {
+            Ok(()) => tr("Playlist saved. Open it like any other file."),
+            Err(err) => {
+                eprintln!("Vitral: cannot save {}: {err}", path.display());
+                tr("Could not save the playlist")
+            }
+        };
+        toast.add_toast(adw::Toast::new(note));
+    });
 }
 
 /// The media in a selection, with folders replaced by what they contain.
@@ -1913,6 +2021,8 @@ pub(crate) fn play_file(
         let index = state.index_of(path).unwrap_or(0);
         state.current = Some(index);
         state.eof_handled = false;
+        let shuffled = state.shuffle.is_some();
+        state.set_shuffle(shuffled);
         (state.items.clone(), index)
     };
     load_playlist(player, &items, index);

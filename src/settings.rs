@@ -14,6 +14,7 @@ pub struct Settings {
     pub filter_image: Option<bool>,
     pub volume: Option<f64>,
     pub repeat: Option<String>,
+    pub shuffle: Option<bool>,
     pub save_session: Option<bool>,
     pub resume: Option<bool>,
     pub language: Option<String>,

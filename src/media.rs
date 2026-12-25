@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use gio::prelude::FileExt;
+use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -88,6 +90,15 @@ impl TypeFilter {
     }
 }
 
+/// A random order that stays put while files come and go, so the previous button
+/// goes back to what played.
+pub struct Shuffle {
+    seed: RandomState,
+    /// What played when the order was made; everything else comes after it.
+    first: Option<String>,
+    order: RefCell<Option<(u64, TypeFilter, Vec<usize>)>>,
+}
+
 pub struct PlaylistState {
     pub folder: Option<PathBuf>,
     pub items: Vec<MediaItem>,
@@ -95,6 +106,7 @@ pub struct PlaylistState {
     pub current: Option<usize>,
     pub eof_handled: bool,
     pub repeat: Repeat,
+    pub shuffle: Option<Shuffle>,
     /// Changes whenever `items` does, so a view can tell when to update.
     pub revision: u64,
 }
@@ -108,6 +120,7 @@ impl Default for PlaylistState {
             current: None,
             eof_handled: false,
             repeat: Repeat::Off,
+            shuffle: None,
             revision: 0,
         }
     }
@@ -125,6 +138,52 @@ impl PlaylistState {
         self.current = current;
         self.eof_handled = false;
         self.revision += 1;
+        self.set_shuffle(self.shuffle.is_some());
+    }
+
+    /// Turning it on makes a new order that starts with what plays now.
+    pub fn set_shuffle(&mut self, on: bool) {
+        self.shuffle = on.then(|| Shuffle {
+            seed: RandomState::new(),
+            first: self.current.and_then(|index| Some(self.items.get(index)?.path.clone())),
+            order: RefCell::default(),
+        });
+    }
+
+    /// The visible items in the order they play.
+    fn order(&self) -> Vec<usize> {
+        let Some(shuffle) = &self.shuffle else {
+            return self.visible();
+        };
+        let mut known = shuffle.order.borrow_mut();
+        if let Some((revision, filter, order)) = &*known {
+            if (*revision, *filter) == (self.revision, self.filter) {
+                return order.clone();
+            }
+        }
+        let mut order = self.visible();
+        order.sort_by_cached_key(|index| {
+            let path = &self.items[*index].path;
+            (shuffle.first.as_ref() != Some(path), shuffle.seed.hash_one(path))
+        });
+        *known = Some((self.revision, self.filter, order.clone()));
+        order
+    }
+
+    /// Moves an item to another place in the list.
+    pub fn move_item(&mut self, from: usize, to: usize) {
+        if from == to || from.max(to) >= self.items.len() {
+            return;
+        }
+        let item = self.items.remove(from);
+        self.items.insert(to, item);
+        self.revision += 1;
+        self.current = self.current.map(|current| match current {
+            current if current == from => to,
+            current if from < current && current <= to => current - 1,
+            current if to <= current && current < from => current + 1,
+            current => current,
+        });
     }
 
     /// Indices into `items` that pass the current type filter.
@@ -143,7 +202,7 @@ impl PlaylistState {
 
     /// Next visible index in `direction` (+1/-1), clamped at the ends.
     pub fn step(&self, direction: i32) -> Option<usize> {
-        let visible = self.visible();
+        let mut visible = self.order();
         if visible.is_empty() {
             return None;
         }
@@ -158,6 +217,8 @@ impl PlaylistState {
                 Some(visible[candidate as usize])
             }
             None => {
+                // Hidden by the filter, so its neighbours in the list serve.
+                visible.sort_unstable();
                 if direction > 0 {
                     visible.iter().copied().find(|index| *index > current)
                 } else {
@@ -172,7 +233,7 @@ impl PlaylistState {
     /// the ends. `None` when there is nothing else to play.
     pub fn step_around(&self, direction: i32) -> Option<usize> {
         self.step(direction).or_else(|| {
-            let visible = self.visible();
+            let visible = self.order();
             let end = if direction > 0 { visible.first() } else { visible.last() };
             end.copied().filter(|index| Some(*index) != self.current)
         })
@@ -209,7 +270,7 @@ impl PlaylistState {
         }
         match self.step(1) {
             Some(next) => Some(next),
-            None if self.repeat == Repeat::Playlist => self.visible().first().copied(),
+            None if self.repeat == Repeat::Playlist => self.order().first().copied(),
             None => None,
         }
     }
@@ -425,6 +486,7 @@ mod tests {
             current: Some(0),
             eof_handled: false,
             repeat: Repeat::Off,
+            shuffle: None,
             revision: 0,
         };
         assert_eq!(state.visible(), vec![0, 3]);
@@ -449,6 +511,7 @@ mod tests {
             current: Some(1),
             eof_handled: false,
             repeat: Repeat::Off,
+            shuffle: None,
             revision: 0,
         };
         assert_eq!(state.step(1), Some(2));
@@ -468,6 +531,7 @@ mod tests {
             current: Some(1),
             eof_handled: false,
             repeat: Repeat::Off,
+            shuffle: None,
             revision: 0,
         };
         assert!(!state.remove(0));
@@ -518,6 +582,7 @@ mod tests {
             current: Some(1),
             eof_handled: false,
             repeat: Repeat::Off,
+            shuffle: None,
             revision: 0,
         };
         assert_eq!(state.advance_eof(), None);
@@ -532,6 +597,51 @@ mod tests {
             path: path.into(),
             kind,
             title: path.into(),
+        }
+    }
+
+    fn list(count: usize) -> PlaylistState {
+        let mut state = PlaylistState::default();
+        let items = (0..count).map(|n| item(&format!("{n}.mkv"), MediaKind::Video)).collect();
+        state.replace_items(None, items, Some(3));
+        state
+    }
+
+    #[test]
+    fn shuffle_plays_everything_once() {
+        let mut state = list(50);
+        state.set_shuffle(true);
+        let mut played = vec![3];
+        while let Some(next) = state.advance_eof() {
+            assert_eq!({ state.current = Some(next); state.step(-1) }, played.last().copied());
+            played.push(next);
+            assert!(played.len() <= 50);
+        }
+        assert_ne!(played, (0..50).collect::<Vec<_>>());
+        let mut sorted = played.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..50).collect::<Vec<_>>());
+
+        // Another file gone does not change what comes next.
+        let mut state = list(50);
+        state.set_shuffle(true);
+        let next = state.items[state.step(1).unwrap()].path.clone();
+        let other = (0..50).find(|n| *n != 3 && state.items[*n].path != next).unwrap();
+        state.remove(other);
+        assert_eq!(state.items[state.step(1).unwrap()].path, next);
+        state.set_shuffle(false);
+        assert_eq!(state.step(1), state.current.map(|current| current + 1));
+    }
+
+    #[test]
+    fn moving_an_item_keeps_the_current_one() {
+        for from in 0..6 {
+            for to in 0..6 {
+                let mut state = list(6);
+                state.move_item(from, to);
+                assert_eq!(state.items[to].path, format!("{from}.mkv"));
+                assert_eq!(state.items[state.current.unwrap()].path, "3.mkv", "{from} to {to}");
+            }
         }
     }
 }
