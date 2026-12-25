@@ -176,6 +176,19 @@ fn playback_page(player: &Rc<Player>, settings: &Rc<RefCell<Settings>>) -> adw::
     }
     group.add(&auto_search);
 
+    let updates = adw::SwitchRow::new();
+    updates.set_title(tr("Look for new versions"));
+    updates.set_subtitle(tr("Asks GitHub once a day. Nothing is downloaded without asking you"));
+    updates.set_active(settings.borrow().updates.unwrap_or(true));
+    {
+        let settings = settings.clone();
+        updates.connect_active_notify(move |row| {
+            settings.borrow_mut().updates = Some(row.is_active());
+            settings::save(&settings.borrow());
+        });
+    }
+    group.add(&updates);
+
     page.add(&group);
     page
 }

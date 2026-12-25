@@ -10,7 +10,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
 #define MyAppName "Vitral"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "Leandro"
 #define MyAppExeName "vitral.exe"
 ; The class in thumbnailer/src/com.rs, and the name Windows gives to thumbnail
@@ -182,9 +182,16 @@ Root: HKCU; Subkey: "Software\Vitral\Capabilities\FileAssociations"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,Vitral}"; Flags: nowait postinstall skipifsilent
+; Vitral updates itself with a silent install, and says whether to open again.
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent; Check: OpensAgain
 Filename: "ms-settings:defaultapps"; Description: "Abrir Configuracion de Windows para elegir Vitral como aplicacion predeterminada"; Flags: postinstall nowait skipifsilent unchecked
 
 [Code]
+function OpensAgain(): Boolean;
+begin
+  Result := ExpandConstant('{param:REOPEN|0}') = '1';
+end;
+
 // Whether a value under Software\Classes is missing or already ours.
 function IsFree(Key, Ours: String): Boolean;
 var

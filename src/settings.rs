@@ -42,6 +42,9 @@ pub struct Settings {
     pub voices: Option<String>,
     /// Looks for the intro and the credits of each episode.
     pub skip_intros: Option<bool>,
+    /// Looks for new versions, and when it last did, in seconds since 1970.
+    pub updates: Option<bool>,
+    pub updates_checked: Option<u64>,
     /// Skips them without asking.
     pub skip_by_itself: Option<bool>,
 }

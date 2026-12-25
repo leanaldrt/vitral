@@ -29,6 +29,7 @@ use crate::ui::part_loop::PartLoop;
 use crate::ui::playlist_panel::PlaylistPanel;
 use crate::ui::popups::{hint, name, Popups};
 use crate::ui::preview::Preview;
+use crate::ui::updater::Updater;
 use crate::voices::VoiceFilter;
 use crate::ui::language_mode::LanguageMode;
 use crate::ui::recap::{self, ResumeCard};
@@ -80,6 +81,7 @@ pub struct PlayerWindow {
     skip: Rc<SkipButton>,
     part_loop: Rc<PartLoop>,
     mini: Rc<Mini>,
+    updater: Rc<Updater>,
     /// When the user last moved the seek bar.
     last_seek: Rc<Cell<Option<Instant>>>,
     quality_scaling: Rc<Vec<(&'static str, String)>>,
@@ -314,10 +316,12 @@ impl PlayerWindow {
             skip,
             part_loop,
             mini,
+            updater: Updater::new(&window, &toast, settings.clone()),
             last_seek: Rc::default(),
             quality_scaling,
         };
 
+        this.updater.start();
         this.connect_actions();
         this.connect_playback(&controls);
         this.connect_keys();
@@ -332,9 +336,11 @@ impl PlayerWindow {
         {
             let playlist = this.playlist.clone();
             let settings = this.settings.clone();
+            let updater = this.updater.clone();
             this.window.connect_close_request(move |_| {
                 settings::flush();
                 positions::flush();
+                updater.finish();
                 if !settings.borrow().restores_session() {
                     return Propagation::Proceed;
                 }
@@ -830,6 +836,13 @@ impl PlayerWindow {
             });
         }
         window.add_action(&about);
+
+        let update = gio::SimpleAction::new("update", None);
+        {
+            let updater = self.updater.clone();
+            update.connect_activate(move |_, _| updater.check(true));
+        }
+        window.add_action(&update);
 
         let quit = gio::SimpleAction::new("quit", None);
         {
@@ -2243,6 +2256,7 @@ fn build_main_menu(app: &adw::Application, popups: &Popups) -> gtk::ToggleButton
         Some((tr("Video Settings"), "win.preferences-video")),
         Some((tr("Subtitle Settings"), "win.preferences-subtitles")),
         Some((tr("Keyboard Shortcuts"), "win.shortcuts")),
+        Some((tr("Check for Updates"), "win.update")),
         Some((tr("About Vitral"), "win.about")),
         Some((tr("Quit"), "win.quit")),
     ] {

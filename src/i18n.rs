@@ -434,6 +434,26 @@ const TEXTS: &[(&str, &str)] = &[
     ("Mini window, always visible", "Ventana mini, siempre visible"),
     ("Back to the full window (P)", "Volver a la ventana completa (P)"),
     ("Open a file first", "Abre un archivo primero"),
+    // Updates.
+    ("Check for Updates", "Buscar actualizaciones"),
+    ("Look for new versions", "Buscar versiones nuevas"),
+    (
+        "Asks GitHub once a day. Nothing is downloaded without asking you",
+        "Pregunta a GitHub una vez al día. No descarga nada sin preguntarte",
+    ),
+    ("Looking for a new version…", "Buscando una versión nueva…"),
+    ("You have the latest version", "Tienes la última versión"),
+    ("Could not check for new versions", "No se pudo buscar versiones nuevas"),
+    ("Vitral {} is available", "Vitral {} está disponible"),
+    ("Update", "Actualizar"),
+    ("Downloading the update…", "Descargando la actualización…"),
+    ("Downloading the update… {}%", "Descargando la actualización… {}%"),
+    ("Could not download the update", "No se pudo descargar la actualización"),
+    (
+        "The update will be installed when you close Vitral",
+        "La actualización se instalará al cerrar Vitral",
+    ),
+    ("Restart now", "Reiniciar ahora"),
     // Shortcuts.
     ("General", "General"),
     ("Images only", "Solo en imágenes"),

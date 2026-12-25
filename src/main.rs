@@ -22,6 +22,7 @@ mod settings;
 mod subs;
 mod translate;
 mod ui;
+mod updates;
 mod voices;
 
 fn main() -> glib::ExitCode {
