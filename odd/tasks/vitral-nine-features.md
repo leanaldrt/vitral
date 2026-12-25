@@ -36,3 +36,4 @@ Everything runs on the PC, without internet, except S9 and the first download of
 - L2: libmpv 0.41 has no `sub-lines`; the app needs 0.42 to read subtitle tracks.
 - L3: found and fixed on the way: after generating or translating subtitles, the closed progress dialog still counted as open, so space, arrows and every other single key did nothing until a restart. Test `a_closed_dialog_gives_the_keys_back_even_if_something_keeps_it`.
 - L4: Mozilla's model server is blocked in this session. Its public bucket has the same files (same sizes), which were used for the tests.
+- L5: the Windows build then ran under Wine 10. It showed that GTK ignores `set_default_size` there once a window is open (`gdk_win32_surface` asks for the current size on every layout), so `platform::resize_window` asks Windows; that the drag and drop of GTK did not deliver the row and closed the app under Wine, so the playlist follows the pointer itself; and that a test joined paths with `/`.

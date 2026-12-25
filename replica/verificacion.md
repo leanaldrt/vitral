@@ -296,7 +296,9 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - Paridad: 89,8 / 100. Tests: 169 verdes en Linux con un sustituto de las llamadas a Windows; `cargo check` para Windows sin errores ni avisos. El único test que falla ahí necesita `cmd` de Windows.
 - Cada función se usó en la app en marcha (Linux, pantalla virtual, sin sonido).
 - Corregido de paso: tras generar o traducir subtítulos, las teclas dejaban de responder hasta reiniciar; y las filas de la lista quedaban vacías mientras corría un video en una PC lenta.
-- **Sin probar en Windows real:** compilar el instalador, ventana mini por encima de las demás y en la esquina, arrastrar filas, instalación silenciosa de una actualización, codificadores del paquete (MP4, GIF, M4A) y el sonido de las voces claras con películas.
+- **La versión de Windows, probada con Wine 10** (compilada con clang contra los paquetes de MSYS2, sin Vulkan y en modo debug): 171 tests verdes de 172. El que falla usa el panel multimedia, que Wine no tiene. En la app se usaron la búsqueda, el modo idiomas, "¿Qué me perdí?", el cambio de voces, clip y GIF, arrastrar filas (también en una lista de 30), el diálogo de guardar lista, la ventana mini y la actualización completa con el instalador real de Inno Setup, contra un servidor local.
+- Errores que aparecieron ahí, corregidos: la ventana mini no se achicaba; soltar una fila no la movía; con la barra escondida se perdía el primer clic en "Guardar clip"; y un test con barras de Linux habría cortado `scripts/build-windows.ps1`.
+- **Sin probar:** un Windows de verdad, `scripts/build-windows.ps1` completo, el botón de saltar la intro en la versión de Windows (solo sus tests), que la ventana mini quede por encima de otras apps, soltar archivos desde el Explorador, y todo lo que se oye. Sin placa de sonido, un clip se guarda sin audio.
 - **Las actualizaciones no encuentran nada todavía:** el repositorio es privado y no tiene versiones publicadas. Hace falta publicar una donde cualquiera pueda leerla.
 
 ## Pendiente / incógnitas
