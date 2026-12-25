@@ -16,7 +16,8 @@ const WIDTH: f64 = 420.0;
 const HEIGHT: f64 = 300.0;
 /// How far the pointer goes before the window follows it.
 const DRAG: f64 = 4.0;
-/// Windows needs a moment to give the window its new size.
+/// GTK needs a moment to lay the window out, and until then it does not let it be
+/// smaller than what it showed before.
 const RESIZED: Duration = Duration::from_millis(150);
 
 /// What to go back to.
@@ -177,33 +178,46 @@ impl Mini {
             self.player.get_f64("dwidth").unwrap_or(0.0),
             self.player.get_f64("dheight").unwrap_or(0.0),
         );
-        self.window.set_default_size(width, height);
-        platform::keep_above(&self.window, true);
-        let mini = Rc::downgrade(self);
-        glib::timeout_add_local_once(RESIZED, move || {
-            if let Some(mini) = mini.upgrade().filter(|mini| mini.is_on()) {
-                if let Some(corner) = platform::corner_place(&mini.window) {
-                    platform::move_window(&mini.window, corner);
-                }
+        let mini = self.clone();
+        glib::spawn_future_local(async move {
+            glib::timeout_future(RESIZED).await;
+            if !mini.is_on() {
+                return;
+            }
+            platform::resize_window(&mini.window, (width, height));
+            glib::timeout_future(RESIZED).await;
+            if !mini.is_on() {
+                return;
+            }
+            platform::keep_above(&mini.window, true);
+            if let Some(corner) = platform::corner_place(&mini.window) {
+                platform::move_window(&mini.window, corner);
             }
         });
     }
 
-    pub fn leave(&self) {
+    pub fn leave(self: &Rc<Self>) {
         let Some(before) = self.before.take() else { return };
-        platform::keep_above(&self.window, false);
         self.widget.set_visible(false);
         self.header.set_visible(true);
         self.window.remove_css_class("mini");
         self.spread(true);
-        self.window.set_default_size(before.size.0, before.size.1);
-        if let Some(place) = before.place {
-            platform::move_window(&self.window, place);
-        }
-        // Fullscreen is not something to land in from a small window.
-        if before.maximized {
-            self.window.maximize();
-        }
+        platform::resize_window(&self.window, before.size);
+        let mini = self.clone();
+        glib::spawn_future_local(async move {
+            glib::timeout_future(RESIZED).await;
+            if mini.is_on() {
+                return;
+            }
+            platform::keep_above(&mini.window, false);
+            if let Some(place) = before.place {
+                platform::move_window(&mini.window, place);
+            }
+            // Fullscreen is not something to land in from a small window.
+            if before.maximized {
+                mini.window.maximize();
+            }
+        });
     }
 
     fn spread(&self, full: bool) {
@@ -215,7 +229,7 @@ impl Mini {
     }
 
     /// Runs `then` once the window is back to its size, right away if it is already.
-    pub fn leave_for(&self, then: impl FnOnce() + 'static) {
+    pub fn leave_for(self: &Rc<Self>, then: impl FnOnce() + 'static) {
         if self.is_on() {
             self.leave();
             glib::timeout_add_local_once(RESIZED * 2, then);

@@ -90,8 +90,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vitral-m3u-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("lists/below")).unwrap();
         let paths = [
-            dir.join("lists/#1 canción.mp3"),
-            dir.join("lists/below/b.mkv"),
+            dir.join("lists").join("#1 canción.mp3"),
+            dir.join("lists").join("below").join("b.mkv"),
             dir.join("a.mkv"),
         ];
         let mut items: Vec<MediaItem> = paths

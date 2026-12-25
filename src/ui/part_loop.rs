@@ -63,8 +63,8 @@ pub struct PartLoop {
     toast: adw::ToastOverlay,
     path: RefCell<Option<String>>,
     part: Cell<Part>,
-    /// Whether the controls of the window are on screen.
-    controls: Cell<bool>,
+    /// Whether the window has room for the bar.
+    allowed: Cell<bool>,
     /// Stops the clip that is being saved.
     saving: RefCell<Option<Arc<AtomicBool>>>,
 }
@@ -118,7 +118,7 @@ impl PartLoop {
             toast,
             path: RefCell::default(),
             part: Cell::default(),
-            controls: Cell::new(true),
+            allowed: Cell::new(true),
             saving: RefCell::default(),
         });
         let on = |button: &gtk::Button, act: fn(&Rc<Self>)| {
@@ -160,10 +160,18 @@ impl PartLoop {
         });
     }
 
-    /// The marks belong to one file. The bar comes and goes with the `controls`.
-    pub fn update(&self, controls: bool) {
-        self.controls.set(controls);
+    /// The marks belong to one file. The bar comes and goes with the other
+    /// controls, and like them it stays in place to take the click that wakes it.
+    pub fn update(&self, controls: bool, allowed: bool) {
+        self.allowed.set(allowed);
         self.reveal();
+        if let Some(bar) = self.widget.child() {
+            if controls || self.saving.borrow().is_some() {
+                bar.remove_css_class("faded");
+            } else {
+                bar.add_css_class("faded");
+            }
+        }
         let path = self.player.get_string("path");
         if *self.path.borrow() != path {
             self.path.replace(path);
@@ -214,7 +222,7 @@ impl PartLoop {
 
     fn reveal(&self) {
         let marked = self.part.get().start.is_some();
-        let open = self.saving.borrow().is_some() || marked && self.controls.get();
+        let open = self.saving.borrow().is_some() || marked && self.allowed.get();
         self.widget.set_reveal_child(open);
         self.widget.set_can_target(open);
     }

@@ -1280,7 +1280,7 @@ impl PlayerWindow {
             bar.set_visible(!at_home && !mini.is_on());
             mini.update(bars.shown(), position, length, playing);
             home_button.set_visible(!at_home);
-            part_loop.update(bars.shown() && !mini.is_on());
+            part_loop.update(bars.shown(), !mini.is_on());
             search_button.set_visible(!at_home);
             if at_home {
                 stack.set_visible_child_name("empty");

@@ -20,6 +20,8 @@ const THUMB_HEIGHT: i32 = 45;
 const BUILD_LIMIT: Duration = Duration::from_millis(6);
 /// Rows built above and below the visible ones.
 const NEAR_ROWS: f64 = 3.0;
+/// How far the pointer goes before a row follows it.
+const DRAG: f64 = 6.0;
 const ROW_HEIGHT: i32 = THUMB_HEIGHT + 12;
 
 pub struct PlaylistPanel {
@@ -39,6 +41,18 @@ pub struct PlaylistPanel {
     playing: Cell<Option<usize>>,
     /// Whether `complete_rows` is about to run.
     completing: Cell<bool>,
+    held: RefCell<Option<Held>>,
+}
+
+/// The row on its way to another place.
+struct Held {
+    index: usize,
+    item: MediaItem,
+    /// Its place among the rows, which the filter and the search can change.
+    position: u32,
+    /// Where the pointer is.
+    y: f64,
+    timer: glib::SourceId,
 }
 
 /// GTK keeps about 200 rows around the visible ones, and building all of them
@@ -143,10 +157,11 @@ impl PlaylistPanel {
             shown: Cell::default(),
             playing: Cell::default(),
             completing: Cell::default(),
+            held: RefCell::default(),
         });
         this.connect_rows();
         this.connect_keys();
-        this.scroll_while_dragging();
+        this.connect_drag();
         let panel = Rc::downgrade(&this);
         let complete = move || {
             if let Some(panel) = panel.upgrade() {
@@ -338,106 +353,124 @@ impl PlaylistPanel {
         self.list.add_controller(keys);
     }
 
-    /// A row held near the top or the bottom brings the rest of the list.
-    fn scroll_while_dragging(self: &Rc<Self>) {
-        let motion = gtk::DropControllerMotion::new();
-        let speed = Rc::new(Cell::new(0.0));
-        let timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
-        let stop = {
-            let (speed, timer) = (speed.clone(), timer.clone());
-            move || {
-                speed.set(0.0);
-                if let Some(timer) = timer.take() {
-                    timer.remove();
-                }
-            }
-        };
+    /// A row can be taken to another place of the list. The list follows the
+    /// pointer by itself: the drag and drop of Windows is made for taking things to
+    /// other apps, and loses or breaks on what only this one understands.
+    fn connect_drag(self: &Rc<Self>) {
+        let drag = gtk::GestureDrag::new();
         let panel = Rc::downgrade(self);
-        motion.connect_motion({
-            let stop = stop.clone();
-            move |_, _, y| {
-                let Some(panel) = panel.upgrade() else { return };
-                let height = f64::from(panel.scrolled.height());
-                let pace = drag_pace(y, height);
-                if pace == 0.0 {
-                    stop();
+        drag.connect_drag_update(move |drag, x, y| {
+            let (Some(panel), Some((_, start))) = (panel.upgrade(), drag.start_point()) else {
+                return;
+            };
+            if panel.held.borrow().is_none() {
+                if x.hypot(y) < DRAG {
                     return;
                 }
-                speed.set(pace);
-                if timer.borrow().is_none() {
-                    let (speed, scroll) = (speed.clone(), panel.scrolled.vadjustment());
-                    let source = glib::timeout_add_local(Duration::from_millis(16), move || {
-                        scroll.set_value(scroll.value() + speed.get());
-                        glib::ControlFlow::Continue
-                    });
-                    timer.replace(Some(source));
+                // A finger scrolls the list.
+                let finger = drag.device().is_some_and(|it| it.source() == gdk::InputSource::Touchscreen);
+                if finger || !panel.hold(start) {
+                    drag.set_state(gtk::EventSequenceState::Denied);
+                    return;
                 }
+                drag.set_state(gtk::EventSequenceState::Claimed);
+            }
+            if let Some(held) = panel.held.borrow_mut().as_mut() {
+                held.y = start + y;
+            }
+            panel.mark_drop();
+        });
+        let panel = Rc::downgrade(self);
+        drag.connect_drag_end(move |_, _, _| {
+            if let Some(panel) = panel.upgrade() {
+                panel.let_go(true);
             }
         });
-        motion.connect_leave(move |_| stop());
-        self.scrolled.add_controller(motion);
+        let panel = Rc::downgrade(self);
+        drag.connect_cancel(move |_, _| {
+            if let Some(panel) = panel.upgrade() {
+                panel.let_go(false);
+            }
+        });
+        self.scrolled.add_controller(drag);
     }
 
-    /// A row can be taken to another place of the list.
-    fn connect_drag(self: &Rc<Self>, row_item: &gtk::ListItem, row: &Rc<Row>) {
-        let source = gtk::DragSource::new();
-        source.set_actions(gdk::DragAction::MOVE);
-        let dragged = row_item.downgrade();
-        source.connect_prepare(move |_, _, _| {
-            let index = u32::try_from(index_in(&dragged.upgrade()?)?).ok()?;
-            Some(gdk::ContentProvider::for_value(&index.to_value()))
-        });
-        let root = row.root.downgrade();
-        source.connect_drag_begin(move |source, _| {
-            if let Some(root) = root.upgrade() {
-                source.set_icon(Some(&gtk::WidgetPaintable::new(Some(&root)).current_image()), 20, 20);
-                root.add_css_class("dragged");
-            }
-        });
-        let root = row.root.downgrade();
-        source.connect_drag_end(move |_, _, _| {
-            if let Some(root) = root.upgrade() {
-                root.remove_css_class("dragged");
-            }
-        });
-        row.root.add_controller(source);
-
-        let target = gtk::DropTarget::new(u32::static_type(), gdk::DragAction::MOVE);
-        let after = |root: &gtk::Box, y: f64| y > f64::from(root.height()) / 2.0;
-        let unmark = |root: &gtk::Box| {
-            root.remove_css_class("drop-before");
-            root.remove_css_class("drop-after");
+    /// The place in the list at `y`, with the part of the row as decimals. All rows
+    /// are equally high.
+    fn place_at(&self, y: f64) -> Option<f64> {
+        let (scroll, count) = (self.scrolled.vadjustment(), f64::from(self.store.n_items()));
+        let place = (scroll.value() + y) / scroll.upper().max(1.0) * count;
+        // A short list leaves room below its last row.
+        let place = if scroll.upper() <= scroll.page_size() {
+            (scroll.value() + y) / f64::from(self.list.first_child()?.height().max(1))
+        } else {
+            place
         };
-        let root = row.root.downgrade();
-        target.connect_motion(move |_, _, y| {
-            if let Some(root) = root.upgrade() {
-                unmark(&root);
-                root.add_css_class(if after(&root, y) { "drop-after" } else { "drop-before" });
+        (count > 0.0).then_some(place)
+    }
+
+    fn hold(self: &Rc<Self>, y: f64) -> bool {
+        let Some(position) = self.place_at(y).filter(|place| *place >= 0.0).map(|place| place as u32)
+        else {
+            return false;
+        };
+        let Some(index) = self.index_at(position) else { return false };
+        let Some(item) = self.state.borrow().items.get(index).cloned() else { return false };
+        // Near the top or the bottom, the rest of the list comes along.
+        let panel = Rc::downgrade(self);
+        let timer = glib::timeout_add_local(Duration::from_millis(16), move || {
+            if let Some(panel) = panel.upgrade() {
+                let y = panel.held.borrow().as_ref().map_or(0.0, |held| held.y);
+                let pace = drag_pace(y, f64::from(panel.scrolled.height()));
+                if pace != 0.0 {
+                    let scroll = panel.scrolled.vadjustment();
+                    scroll.set_value(scroll.value() + pace);
+                    panel.mark_drop();
+                }
             }
-            gdk::DragAction::MOVE
+            glib::ControlFlow::Continue
         });
-        let root = row.root.downgrade();
-        target.connect_leave(move |_| {
-            if let Some(root) = root.upgrade() {
-                unmark(&root);
+        self.held.replace(Some(Held { index, item, position, y, timer }));
+        true
+    }
+
+    /// The row next to which the held one would land, and whether after it.
+    fn drop_place(&self) -> Option<(u32, bool)> {
+        let y = self.held.borrow().as_ref()?.y;
+        Some(drop_beside(self.place_at(y)?, self.store.n_items()))
+    }
+
+    fn mark_drop(&self) {
+        let place = self.drop_place();
+        let held = self.held.borrow().as_ref().map(|held| held.position);
+        for (row_item, row) in self.rows.borrow().iter() {
+            let position = row_item.position();
+            for (class, on) in [
+                ("dragged", held == Some(position)),
+                ("drop-before", place == Some((position, false))),
+                ("drop-after", place == Some((position, true))),
+            ] {
+                if on {
+                    row.root.add_css_class(class);
+                } else {
+                    row.root.remove_css_class(class);
+                }
             }
-        });
-        let (panel, root, row_item) =
-            (Rc::downgrade(self), row.root.downgrade(), row_item.downgrade());
-        target.connect_drop(move |_, value, _, y| {
-            let (Some(panel), Some(root), Some(row_item)) =
-                (panel.upgrade(), root.upgrade(), row_item.upgrade())
-            else {
-                return false;
-            };
-            unmark(&root);
-            let (Ok(from), Some(target)) = (value.get::<u32>(), index_in(&row_item)) else {
-                return false;
-            };
-            panel.move_next_to(from as usize, target, after(&root, y));
-            true
-        });
-        row.root.add_controller(target);
+        }
+    }
+
+    fn let_go(&self, here: bool) {
+        let place = self.drop_place();
+        let Some(held) = self.held.take() else { return };
+        held.timer.remove();
+        self.mark_drop();
+        // The list may have changed meanwhile.
+        let same = self.state.borrow().items.get(held.index) == Some(&held.item);
+        if let (true, Some((position, after))) = (here && same, place) {
+            if let Some(target) = self.index_at(position) {
+                self.move_next_to(held.index, target, after);
+            }
+        }
     }
 
     /// Runs once the rows are in place, after the next drawing.
@@ -487,7 +520,6 @@ impl PlaylistPanel {
                     return;
                 }
                 let remove = row.build();
-                self.connect_drag(&row_item, &row);
                 let (panel, row_item) = (Rc::downgrade(self), row_item.downgrade());
                 remove.connect_clicked(move |_| {
                     let (Some(panel), Some(row_item)) = (panel.upgrade(), row_item.upgrade())
@@ -573,6 +605,15 @@ impl PlaylistPanel {
             }
         });
     }
+}
+
+/// The row beside which something let go at `place` lands, and whether after it.
+fn drop_beside(place: f64, count: u32) -> (u32, bool) {
+    if place >= f64::from(count) {
+        return (count.saturating_sub(1), true);
+    }
+    let place = place.max(0.0);
+    (place as u32, place.fract() > 0.5)
 }
 
 /// How fast the list moves for a row held at `y`, in pixels each time.
@@ -750,6 +791,14 @@ fn kind_label(kind: MediaKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_lands_beside_the_one_under_the_pointer() {
+        assert_eq!(drop_beside(-0.4, 3), (0, false));
+        assert_eq!(drop_beside(1.2, 3), (1, false));
+        assert_eq!(drop_beside(1.8, 3), (1, true));
+        assert_eq!(drop_beside(7.0, 3), (2, true));
+    }
 
     #[test]
     fn removing_the_playing_item_starts_the_next_one() {

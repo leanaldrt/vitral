@@ -255,6 +255,27 @@ pub fn move_window(widget: &impl gtk::glib::object::IsA<gtk::Native>, (x, y): (i
     }
 }
 
+/// Gives the window a new size, in the units of GTK. On Windows, GTK itself takes
+/// `set_default_size` only before the window is on screen.
+pub fn resize_window(window: &impl gtk::glib::object::IsA<gtk::Window>, (width, height): (i32, i32)) {
+    use gtk::prelude::WidgetExt;
+    let window = window.as_ref();
+    let mut rect = Rect::default();
+    let Some(handle) = window_handle(window) else { return };
+    let scale = window.scale_factor();
+    // SAFETY: plain user32 calls with a live window and a valid pointer.
+    unsafe {
+        if GetWindowRect(handle, &mut rect) == 0 {
+            return;
+        }
+        // What surrounds the content stays as it is.
+        let width = rect.right - rect.left + (width - window.width()) * scale;
+        let height = rect.bottom - rect.top + (height - window.height()) * scale;
+        let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+        SetWindowPos(handle, std::ptr::null_mut(), 0, 0, width, height, flags);
+    }
+}
+
 /// Asks Windows 11 to round the corners of `widget`'s own window, in place of
 /// the corners GTK can only draw on a transparent surface. Earlier versions of
 /// Windows ignore it and keep square corners.
