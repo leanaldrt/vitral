@@ -309,7 +309,11 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - Tele: usada contra un receptor DLNA real por programa (gmediarender): encontrar, reproducir, saltar, pausar, siguiente episodio, volver a la PC y tele apagada.
 - HDR: en la versión de Windows con Wine se probó todo menos lo que se ve en una pantalla HDR: barras, paneles, pantalla completa, pausa, cambio entre archivos, Inicio, diálogos, ventana mini, modo idiomas, tele, activar y desactivar en marcha, y cerrar.
 - Corregido de paso: en pausa, la barra que se escondía dejaba una franja negra sobre el video HDR.
-- **Sin probar:** una pantalla HDR (brillo, colores y detección), una tele de verdad, el permiso del firewall de Windows, elegir la carpeta de series con el diálogo de Windows y una PC con Windows real.
+- **Sin probar:** una pantalla HDR (brillo, colores y detección), una tele de verdad, el permiso del firewall de Windows, elegir la carpeta de series con el diálogo de Windows y todo lo que se oye.
+- **Windows 11 real (2026-12-26)**, compilada, empaquetada e instalada ahí sobre la 0.1.0, con la configuración y el historial intactos: 192 + 3 + 20 tests verdes, 40 de 40 formatos con `--check-media`, y en la app instalada pausa, saltos, pantalla completa, ventana mini, música, imágenes, Inicio con series y cierre (el proceso termina en menos de 0,4 s). La ventana aparece en unos 2 s.
+- Consumo con 1080p a 60 cuadros: 1,6 núcleos de 16, igual que la 0.1.0.
+- HDR en esa PC, forzado con `VITRAL_HDR_FORCE=1`: funciona con su placa. Corregido: al salir de HDR en pausa la imagen quedaba negra 3 de cada 8 veces; ahora 0 de 16.
+- El instalador ya puede dejar a Vitral como predeterminado también para la música (83 tipos). Windows no deja que un programa reemplace lo que el usuario eligió: en esa PC 72 tipos quedaron con Vitral y 11 de música se eligen en Configuración.
 - Límite conocido: con HDR activado, las barras y los paneles tapan una franja del video mientras se ven, en lugar de quedar transparentes encima.
 
 ## Pendiente / incógnitas

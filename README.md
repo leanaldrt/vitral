@@ -51,7 +51,7 @@ this last part has not been tested on such a screen.
 Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
 plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine
 parity matrix (90.3 overall). DRM-protected services are out of scope.
-Still pending: testing the features since 0.2.0 on a real Windows PC (so far under Wine), a real television and an HDR screen, an .msi and code signing. See
+Still pending: testing with a real television and an HDR screen, an .msi and code signing. See
 `replica/verificacion.md`.
 
 ## Packaging
