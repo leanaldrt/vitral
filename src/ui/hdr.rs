@@ -19,6 +19,9 @@ const CHECK: Duration = Duration::from_secs(2);
 /// libmpv had time enough to start drawing.
 const START: Duration = Duration::from_secs(6);
 
+/// By when the common way of drawing is ready again.
+const SETTLED: Duration = Duration::from_millis(600);
+
 /// Tests force it where there is no such screen: the brightness is not real there.
 fn forced() -> bool {
     std::env::var_os("VITRAL_HDR_FORCE").is_some()
@@ -202,6 +205,20 @@ impl Hdr {
         if let Some(canvas) = self.canvas.get() {
             canvas.place((0, 0, 0, 0), None);
         }
+        // While paused there is only one picture to draw, and it may arrive before
+        // GTK is ready for it. Ask for it once more.
+        let (player, picture) = (self.player.clone(), self.picture.downgrade());
+        glib::timeout_add_local_once(SETTLED, move || {
+            let still = player.get_flag("pause") == Some(true)
+                && player.get_flag("eof-reached") != Some(true)
+                && player.get_string("current-vo").as_deref() == Some("libmpv");
+            if still {
+                let _ = player.command(&["seek", "0", "relative+exact"]);
+            }
+            if let Some(picture) = picture.upgrade() {
+                picture.queue_render();
+            }
+        });
     }
 
     /// Changes how libmpv draws. The video is off meanwhile, so that it starts once.
