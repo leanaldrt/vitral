@@ -4,7 +4,7 @@
 ; Output: dist\Vitral-Setup-x86_64.exe (per-user install, no admin needed).
 ; The installer registers Vitral in Windows Default Apps capabilities so it
 ; can be chosen as the default player in Settings. Only the optional task
-; "defaults" makes it open videos and images, and Windows still keeps the apps
+; "defaults" makes it open videos, music and images, and Windows still keeps the apps
 ; that the user picked by hand until they are changed in Settings. Settings and the downloaded subtitle
 ; model under %LOCALAPPDATA%\vitral are kept across uninstalls.
 ; SPDX-License-Identifier: GPL-3.0-or-later
@@ -21,7 +21,7 @@
 ; File types that Explorer shows with the pictures of Vitral, and those that the
 ; task "defaults" opens with it.
 #dim ThumbnailTypes[49] {"mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "mpg", "mpeg", "ogv", "ogm", "flv", "f4v", "wmv", "3gp", "divx", "vob", "rm", "rmvb", "asf", "mxf", "dv", "h264", "hevc", "av1", "ivf", "tiff", "tif", "webp", "avif", "jxl", "svg", "qoi", "exr", "dpx", "hdr", "heic", "heif", "jp2", "j2k", "pnm", "ppm", "pgm", "pbm", "tga", "xpm", "xbm"}
-#dim DefaultTypes[58] {"m3u8", "m3u", "mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "mpg", "mpeg", "ogv", "ogm", "flv", "f4v", "wmv", "3gp", "divx", "vob", "rm", "rmvb", "asf", "mxf", "dv", "h264", "hevc", "av1", "ivf", "png", "jpg", "jpeg", "webp", "avif", "jxl", "tiff", "tif", "bmp", "gif", "svg", "qoi", "exr", "dpx", "hdr", "heic", "heif", "ico", "jfif", "jp2", "j2k", "pnm", "ppm", "pgm", "pbm", "tga", "xpm", "xbm"}
+#dim DefaultTypes[83] {"m3u8", "m3u", "mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "mpg", "mpeg", "ogv", "ogm", "flv", "f4v", "wmv", "3gp", "divx", "vob", "rm", "rmvb", "asf", "mxf", "dv", "h264", "hevc", "av1", "ivf", "png", "jpg", "jpeg", "webp", "avif", "jxl", "tiff", "tif", "bmp", "gif", "svg", "qoi", "exr", "dpx", "hdr", "heic", "heif", "ico", "jfif", "jp2", "j2k", "pnm", "ppm", "pgm", "pbm", "tga", "xpm", "xbm", "mp3", "flac", "opus", "ogg", "oga", "m4a", "aac", "wav", "wma", "ape", "dsf", "dff", "alac", "aiff", "aif", "mka", "ac3", "dts", "amr", "au", "wv", "mpc", "tta", "m4b", "svgz"}
 #define Index 0
 
 [Setup]
@@ -47,7 +47,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "defaults"; Description: "Abrir los videos y las imágenes con Vitral"; Flags: unchecked
+Name: "defaults"; Description: "Abrir los videos, la música y las imágenes con Vitral"; Flags: unchecked
 
 [InstallDelete]
 ; Earlier versions made their previews with this program.
