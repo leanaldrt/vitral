@@ -7,7 +7,7 @@
   Sin publicidad, sin cuenta y sin subir nada sin preguntar.
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>Español</b></p>
+<p align="center"><a href="README.md">English</a> · <b>Español</b> · <a href="https://github.com/leanaldrt/vitral/releases/latest/download/Vitral-Setup-x86_64.exe">Descargar</a></p>
 
 <p align="center"><img src="docs/images/es/player.webp" alt="Una película en Vitral, con la vista previa de otro momento sobre la barra" width="860"></p>
 
@@ -79,16 +79,14 @@ crea, busca y traduce subtítulos en tu propia PC.
 
 ## Instalar
 
-Para Windows de 64 bits; probado en Windows 11. **Todavía no hay una descarga publicada**:
-mirá las [versiones](https://github.com/leanaldrt/vitral/releases). Mientras tanto, el
-instalador se arma con un comando desde PowerShell, en la carpeta del proyecto:
+Para Windows de 64 bits; probado en Windows 11.
 
-```powershell
-.\scripts\build-windows.ps1
-```
+1. Descargá [Vitral-Setup-x86_64.exe](https://github.com/leanaldrt/vitral/releases/latest/download/Vitral-Setup-x86_64.exe) (68 MB).
+2. Abrilo. Se instala para tu usuario, sin permisos de administrador. Todavía no está
+   firmado, así que Windows puede mostrar un aviso: "Más información" → "Ejecutar de todas
+   formas".
 
-Queda en `dist\Vitral-Setup-x86_64.exe`. Se instala para tu usuario, sin permisos de
-administrador. Todavía no está firmado, así que Windows puede avisar la primera vez.
+Vitral te avisa cuando hay una [versión](https://github.com/leanaldrt/vitral/releases/latest) nueva.
 
 Windows no deja que un programa reemplace un reproductor que ya elegiste: esos tipos se
 cambian en Configuración → Aplicaciones → Aplicaciones predeterminadas → Vitral.

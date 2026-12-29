@@ -7,7 +7,7 @@
   No ads, no account, nothing uploaded without asking.
 </p>
 
-<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a> · <a href="https://github.com/leanaldrt/vitral/releases/latest/download/Vitral-Setup-x86_64.exe">Download</a></p>
 
 <p align="center"><img src="docs/images/en/player.webp" alt="A film playing in Vitral, with the preview of another moment over the seek bar" width="860"></p>
 
@@ -79,11 +79,13 @@ searches and translates subtitles on your own PC.
 
 ## Install
 
-For 64-bit Windows; tested on Windows 11. **There is no published download yet**: see the
-[releases](https://github.com/leanaldrt/vitral/releases). Meanwhile, the installer is
-built with one command (below) and is left in `dist\Vitral-Setup-x86_64.exe`. It installs
-for your user, without administrator rights. It is not signed yet, so Windows may warn
-the first time.
+For 64-bit Windows; tested on Windows 11.
+
+1. Download [Vitral-Setup-x86_64.exe](https://github.com/leanaldrt/vitral/releases/latest/download/Vitral-Setup-x86_64.exe) (68 MB).
+2. Open it. It installs for your user, without administrator rights. It is not signed yet,
+   so Windows may show a warning: "More info" → "Run anyway".
+
+Vitral tells you when there is a new [version](https://github.com/leanaldrt/vitral/releases/latest).
 
 Windows does not let any program replace a default player you already chose: change those
 types in Settings → Apps → Default apps → Vitral.
@@ -132,7 +134,7 @@ Installed copies look for a new version in the releases of this repository. Chan
 `version` in `Cargo.toml` and `MyAppVersion` in `installer/vitral.iss`, build the
 installer and publish it with its name unchanged:
 
-`gh release create v0.3.0 dist/Vitral-Setup-x86_64.exe`
+`gh release create v<version> dist/Vitral-Setup-x86_64.exe`
 
 ## Command line
 

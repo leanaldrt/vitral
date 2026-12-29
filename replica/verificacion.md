@@ -299,7 +299,7 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - **La versión de Windows, probada con Wine 10** (compilada con clang contra los paquetes de MSYS2, sin Vulkan y en modo debug): 171 tests verdes de 172. El que falla usa el panel multimedia, que Wine no tiene. En la app se usaron la búsqueda, el modo idiomas, "¿Qué me perdí?", el cambio de voces, clip y GIF, arrastrar filas (también en una lista de 30), el diálogo de guardar lista, la ventana mini y la actualización completa con el instalador real de Inno Setup, contra un servidor local.
 - Errores que aparecieron ahí, corregidos: la ventana mini no se achicaba; soltar una fila no la movía; con la barra escondida se perdía el primer clic en "Guardar clip"; y un test con barras de Linux habría cortado `scripts/build-windows.ps1`.
 - **Sin probar:** un Windows de verdad, `scripts/build-windows.ps1` completo, el botón de saltar la intro en la versión de Windows (solo sus tests), que la ventana mini quede por encima de otras apps, soltar archivos desde el Explorador, y todo lo que se oye. Sin placa de sonido, un clip se guarda sin audio.
-- **Las actualizaciones no encuentran nada todavía:** no hay versiones publicadas. El repositorio ya es público (visto el 2026-12-29); falta publicar una.
+- **Las actualizaciones no encuentran nada todavía:** resuelto el 2026-12-29: el repositorio es público y la 0.3.0 está publicada. Falta ver una actualización real, que recién será posible con la próxima versión.
 
 ## Series, tele y HDR (2026-12-25)
 
@@ -321,6 +321,7 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - README rehecho en inglés y español, con logo, capturas reales en los dos idiomas y créditos de las fotos (`docs/images/CREDITS.md`).
 - Capturas: la app 0.3.0 en marcha en Linux (pantalla virtual, doble resolución), con archivos de muestra. En Windows cambia la letra.
 - Tests repetidos con el último código: 191 verdes en Linux; falla solo el que necesita `cmd` de Windows.
+- Publicada la versión 0.3.0 con el instalador probado en la PC real (SHA-256 `ca3d832a…50d930`). Sus programas contienen rutas de compilación con el usuario de Windows; conviene quitarlas en la próxima.
 - Visto de paso: sin ninguna salida de sonido, una canción con tapa se da por terminada y pasa a la siguiente.
 
 ## Pendiente / incógnitas
