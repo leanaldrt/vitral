@@ -1,87 +1,109 @@
-# Vitral
+<h1 align="center">
+  <img src="docs/images/banner.webp" alt="Vitral" width="760">
+</h1>
 
-A GTK4 media player for Windows that plays **video, audio and images** with one
-engine (libmpv) and one folder playlist. Open any file inside a folder and the
-rest of the playable siblings become the playlist, filtered by media type:
-Video, Audio and Images, each switchable.
+<p align="center">
+  <b>Video, music and images in one player for Windows.</b><br>
+  No ads, no account, nothing uploaded without asking.
+</p>
 
-Built with Rust, `gtk4-rs`, `libadwaita` and libmpv's client + OpenGL render
-APIs.
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
-## Status
+<p align="center"><img src="docs/images/en/player.webp" alt="A film playing in Vitral, with the preview of another moment over the seek bar" width="860"></p>
 
-Working end to end: embedded playback (video, audio, images), seek, volume,
-play/pause, previous/next, fullscreen, track selection, repeat modes, a
-playlist panel over the video with search/remove/clear, a preferences dialog with
-live video adjustments, subtitle styling and sync, playback history, session
-restore, URL/yt-dlp opening, automatic subtitles with Parakeet v3,
-and OpenSubtitles search with a language filter.
+Open any file and the rest of its folder becomes the playlist. Vitral plays practically
+every format, remembers where you left off, keeps track of your series, and creates,
+searches and translates subtitles on your own PC.
 
-Hovering or dragging the seek bar shows the frame at that position, decoded
-inside the app by a second libmpv instance. Playlist pictures use the same path.
-The picture reaches every edge of the window. The header and the controls lie
-over it on a shade, without panels, and hide after 2.4 s without mouse, keyboard
-or touch input. Speed and subtitles have their own buttons in the bar, and the
-arrow at the top left returns to the home page, which shows the last file large.
-Next and previous go around the playlist. Menus, panels and hints always open
-inside the window, whatever its size, and scroll when they do not fit.
+## What it looks like
 
-Files and folders can be dropped on the window. Files of five minutes or more
-continue where they were left, and the home page lists them with the recent
-files. A card offers the next episode while the current one ends. There are
-speeds from 0.25× to 2×, chapters, volume with the mouse wheel and fullscreen
-with a double click. The media panel of Windows shows the title and picture, and its buttons and the media keys
-control playback. Playing keeps the PC awake. The interface is in English and
-Spanish, and F1 lists every shortcut.
+<table>
+<tr><td width="50%"><img src="docs/images/en/home.webp" alt="Home page"></td><td width="50%"><img src="docs/images/en/library.webp" alt="Series on the home page"></td></tr>
+<tr><td><b>Home</b><br>Goes on with what you were watching, from the minute you left it.</td><td><b>Series</b><br>Groups the episodes of a folder and tells you which one comes next.</td></tr>
+</table>
 
-Ctrl+F searches what is said in a video or in the whole playlist. The language mode
-(L) shows two subtitles, translates the word that is clicked and repeats the last line
-slower (R). "What did I miss?" (Ctrl+R) sums up a film before going on with it. A button
-skips the intro and the credits, found by the music that episodes share (I). Clearer
-voices and a night mode (V) raise the dialogue. The playlist shuffles, is reordered by
-dragging or with Alt and the arrows, and is saved as M3U. B marks a part that repeats
-and can be saved as a clip or a GIF. P leaves a mini window above the others.
+<table>
+<tr><td width="50%"><img src="docs/images/en/series.webp" alt="Episodes of a series"></td><td width="50%"><img src="docs/images/en/playlist.webp" alt="Playlist beside a photo"></td></tr>
+<tr><td><b>Seasons and episodes</b><br>See what you have watched, or mark it by hand.</td><td><b>Playlist</b><br>With pictures, search, shuffle and a filter by type: video, audio, images.</td></tr>
+</table>
 
-The home page groups the episodes of each series by season, remembers the ones that were
-seen and offers the next one. A video can be sent to a television of the same network
-that supports DLNA (not Chromecast), with Vitral as its remote control. HDR videos are
-adapted to common screens, and can use the brightness of an HDR one (Preferences, Video);
-this last part has not been tested on such a screen.
+<table>
+<tr><td width="50%"><img src="docs/images/en/languages.webp" alt="Two subtitles at once"></td><td width="50%"><img src="docs/images/en/search.webp" alt="Searching the dialogue"></td></tr>
+<tr><td><b>Language mode</b><br>Two subtitles at once. Click a word to translate it, press R to hear the line again, slower.</td><td><b>Search what is said</b><br>Type a word and jump to the moment someone says it.</td></tr>
+</table>
 
-Verified: 28/28 generated formats play (10 video containers, 8 audio, 10 image),
-plus real APE, DSF/DSD and HEIC files; 18/18 must-have features from the Cine
-parity matrix (90.3 overall). DRM-protected services are out of scope.
-Still pending: testing with a real television and an HDR screen, an .msi and code signing. See
-`replica/verificacion.md`.
+<table>
+<tr><td width="50%"><img src="docs/images/en/music.webp" alt="A song with its cover"></td><td width="50%"><img src="docs/images/en/options.webp" alt="Subtitle options"></td></tr>
+<tr><td><b>Music</b><br>The cover sets the colours of the window.</td><td><b>Options</b><br>Audio, subtitles, picture and chapters in one panel.</td></tr>
+</table>
 
-## Packaging
+<sub>Real captures of Vitral 0.3.0 with sample files. The films, series and songs are made up; the photos are credited in <a href="docs/images/CREDITS.md">docs/images/CREDITS.md</a>. Fonts look slightly different on Windows.</sub>
 
-Build the portable folder locally with
-`scripts/package-windows.ps1` (which drives `scripts/package-windows.sh`
-inside MSYS2), or the one-command `.\scripts\build-windows.ps1`:
-`vitral-windows-x64`. Unzip it and double-click `vitral.exe`; nothing needs to
-be installed to play. The bundle includes `curl.exe` (model download and
-OpenSubtitles).
-A per-user installer (Start menu entry, uninstaller and Windows
-default-app associations for 77 media extensions) builds from
-`installer/vitral.iss` when Inno Setup is present;
-`scripts/build-windows.ps1` compiles it automatically to
-`dist/Vitral-Setup-x86_64.exe`. An .msi is still pending.
+## What it does
 
-### Publishing a version
+**Playback**
+- Video, audio and images with one engine (libmpv), including MKV, MP4, HEVC, AV1, FLAC, APE, DSD, HEIC, AVIF and SVG.
+- Preview over the seek bar, chapters, speeds from 0.25× to 2×, and a mini window that stays above the others.
+- Skips the intro and the credits of a series, which it finds by the music that episodes share.
+- Clearer voices and a night mode for dialogue that is hard to hear.
+- Repeats a part, and saves it as a clip or a GIF.
+- "What did I miss?" sums up a film with its own lines before you go on with it.
+- Web addresses. Sites such as YouTube need [yt-dlp](https://github.com/yt-dlp/yt-dlp) installed.
 
-Installed copies look for a new version once a day in the releases of this repository.
-Change `version` in `Cargo.toml` and `MyAppVersion` in `installer/vitral.iss`, build the
-installer and publish it with its name unchanged:
+**Subtitles**
+- Creates them from the audio, on your PC. The speech model (about 740 MB) is downloaded the first time.
+- Translates them, also on your PC. Each pair of languages is a download of 15 to 50 MB.
+- Searches OpenSubtitles with your own free key.
 
-`gh release create v0.3.0 dist/Vitral-Setup-x86_64.exe`
+**Windows**
+- Default player for 83 file types, if you choose so when installing.
+- Media keys, the Windows media panel, and thumbnails in File Explorer.
+- Sends a video to a television that supports DLNA (not Chromecast).
+- HDR video adapted to common screens, or sent as HDR to a screen that has it.
+- In English and Spanish.
 
-The repository, or the one named in `src/updates.rs`, has to be public: copies carry no
-password to read a private one.
+## Shortcuts
 
-Because `vitral.exe` opens no terminal, PowerShell does not wait for it. Pipe the
-command line modes (`.\vitral.exe --check-media file.mp4 | Out-String`) to see
-their result in order; batch files wait on their own.
+`F1` shows all of them.
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| `Space` | Play / pause | `Ctrl+F` | Search what is said |
+| `←` `→` | 5 seconds back / forward | `L` | Language mode |
+| `↑` `↓` or wheel | Volume | `R` | Repeat the last line, slower |
+| `F` or double click | Fullscreen | `Ctrl+R` | What did I miss? |
+| `[` `]` | Slower / faster | `I` | Skip the intro or the credits |
+| `S` / `A` | Subtitles / audio tracks | `V` | Clear voices, night mode |
+| `Ctrl+P` | Playlist | `B` | Repeat a part, save a clip |
+| `Ctrl+O` | Open files | `P` | Mini window |
+
+## Install
+
+For 64-bit Windows; tested on Windows 11. **There is no published download yet**: see the
+[releases](https://github.com/leanaldrt/vitral/releases). Meanwhile, the installer is
+built with one command (below) and is left in `dist\Vitral-Setup-x86_64.exe`. It installs
+for your user, without administrator rights. It is not signed yet, so Windows may warn
+the first time.
+
+Windows does not let any program replace a default player you already chose: change those
+types in Settings → Apps → Default apps → Vitral.
+
+## Privacy
+
+Playing, creating subtitles and translating happen on your PC. Vitral connects to the
+Internet only to look for a new version once a day (it can be turned off), to download
+the models you ask for, to search OpenSubtitles and to open the addresses you type.
+
+## State
+
+Version 0.3.0. Tested on a real Windows 11 PC: automatic tests, 40 sample files of
+different formats, playback, series, mini window, installer. **Not tested yet:** a real
+television, an HDR screen, and OpenSubtitles with a real key. Not available: DRM services
+such as Netflix, Chromecast. Details in [`replica/verificacion.md`](replica/verificacion.md) (in Spanish).
+
+# For developers
+
+Rust, `gtk4-rs`, `libadwaita`, and the client and render APIs of libmpv.
 
 ## Build
 
@@ -100,6 +122,28 @@ cargo test --locked
 cargo clippy --all-targets
 ```
 
+## Package and publish
+
+`scripts/package-windows.ps1` builds the portable folder `vitral-windows-x64`: unzip it
+and open `vitral.exe`. `scripts/build-windows.ps1` also compiles the installer from
+`installer/vitral.iss` when Inno Setup is present.
+
+Installed copies look for a new version in the releases of this repository. Change
+`version` in `Cargo.toml` and `MyAppVersion` in `installer/vitral.iss`, build the
+installer and publish it with its name unchanged:
+
+`gh release create v0.3.0 dist/Vitral-Setup-x86_64.exe`
+
+## Command line
+
+```powershell
+.\vitral.exe --check-media file.mp4 | Out-String
+.\vitral.exe --generate-subtitles file.mp4 | Out-String
+.\vitral.exe --translate-subtitles file.mp4 es | Out-String
+```
+
+`vitral.exe` opens no terminal, so PowerShell does not wait for it without the pipe.
+
 ## Design notes
 
 - The playlist is owned by the application, not by mpv, so the type filter and
@@ -109,14 +153,6 @@ cargo clippy --all-targets
   same pipeline and playlist as video and audio.
 - `LC_NUMERIC=C` is pinned at startup because libmpv requires it while GTK wants
   the user locale for everything else.
-
-## OpenSubtitles
-
-Subtitles → Search OpenSubtitles opens a language-filtered search for the
-current video. Add an API key in Preferences → Subtitles (opensubtitles.com,
-free consumer key). The search auto-fills from the item title and downloads the
-selected subtitle next to the video, or download the best match directly from
-the subtitles menu / `Ctrl+Shift+A`.
 
 ## Automatic subtitles
 

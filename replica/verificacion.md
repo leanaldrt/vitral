@@ -299,7 +299,7 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - **La versión de Windows, probada con Wine 10** (compilada con clang contra los paquetes de MSYS2, sin Vulkan y en modo debug): 171 tests verdes de 172. El que falla usa el panel multimedia, que Wine no tiene. En la app se usaron la búsqueda, el modo idiomas, "¿Qué me perdí?", el cambio de voces, clip y GIF, arrastrar filas (también en una lista de 30), el diálogo de guardar lista, la ventana mini y la actualización completa con el instalador real de Inno Setup, contra un servidor local.
 - Errores que aparecieron ahí, corregidos: la ventana mini no se achicaba; soltar una fila no la movía; con la barra escondida se perdía el primer clic en "Guardar clip"; y un test con barras de Linux habría cortado `scripts/build-windows.ps1`.
 - **Sin probar:** un Windows de verdad, `scripts/build-windows.ps1` completo, el botón de saltar la intro en la versión de Windows (solo sus tests), que la ventana mini quede por encima de otras apps, soltar archivos desde el Explorador, y todo lo que se oye. Sin placa de sonido, un clip se guarda sin audio.
-- **Las actualizaciones no encuentran nada todavía:** el repositorio es privado y no tiene versiones publicadas. Hace falta publicar una donde cualquiera pueda leerla.
+- **Las actualizaciones no encuentran nada todavía:** no hay versiones publicadas. El repositorio ya es público (visto el 2026-12-29); falta publicar una.
 
 ## Series, tele y HDR (2026-12-25)
 
@@ -315,6 +315,13 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - HDR en esa PC, forzado con `VITRAL_HDR_FORCE=1`: funciona con su placa. Corregido: al salir de HDR en pausa la imagen quedaba negra 3 de cada 8 veces; ahora 0 de 16.
 - El instalador ya puede dejar a Vitral como predeterminado también para la música (83 tipos). Windows no deja que un programa reemplace lo que el usuario eligió: en esa PC 72 tipos quedaron con Vitral y 11 de música se eligen en Configuración.
 - Límite conocido: con HDR activado, las barras y los paneles tapan una franja del video mientras se ven, en lugar de quedar transparentes encima.
+
+## README y capturas (2026-12-29)
+
+- README rehecho en inglés y español, con logo, capturas reales en los dos idiomas y créditos de las fotos (`docs/images/CREDITS.md`).
+- Capturas: la app 0.3.0 en marcha en Linux (pantalla virtual, doble resolución), con archivos de muestra. En Windows cambia la letra.
+- Tests repetidos con el último código: 191 verdes en Linux; falla solo el que necesita `cmd` de Windows.
+- Visto de paso: sin ninguna salida de sonido, una canción con tapa se da por terminada y pasa a la siguiente.
 
 ## Pendiente / incógnitas
 

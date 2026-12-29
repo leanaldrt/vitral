@@ -100,3 +100,4 @@ Inicio: 2026-11-21
 - Actualización 2026-12-24: revisión previa a `master` hecha; ver `replica/verificacion.md` § Revisión antes de publicar en `master`. Falta recompilar el instalador en Windows.
 - Actualización 2026-12-25: las nueve propuestas hechas; ver `replica/verificacion.md` § Las nueve propuestas. Probadas en la versión de Windows con Wine; falta una PC real y publicar una versión para que funcionen las actualizaciones.
 - Actualización 2026-12-25 (2): biblioteca de series, enviar a la tele y salida HDR; ver `replica/verificacion.md` § Series, tele y HDR. `bin/pipeline check` no se corrió: el kit no está en este entorno. La fase sigue en curso.
+- Actualización 2026-12-29: README con logo y capturas reales; ver `replica/verificacion.md` § README y capturas. `bin/pipeline check` no se corrió: el kit no está en este entorno. La fase sigue en curso.
