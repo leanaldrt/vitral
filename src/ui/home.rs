@@ -7,13 +7,14 @@ use crate::history::{self, HistoryEntry};
 use crate::i18n::{tr, tr_with};
 use crate::media::{MediaItem, MediaKind};
 use crate::positions::{self, Entry};
+use crate::sites::is_address;
 use crate::ui::series_shelf::SeriesShelf;
 use crate::ui::thumbs;
 use crate::ui::window::{format_time, media_item};
 use gtk::prelude::*;
 use libadwaita as adw;
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -426,15 +427,29 @@ fn shelves(
     history: Vec<HistoryEntry>,
     exists: impl Fn(&str) -> bool,
 ) -> Shelves {
-    let available = |path: &str| path.starts_with("http") || exists(path);
+    let available = |path: &str| is_address(path) || exists(path);
     let mut positions = positions;
     positions.sort_by_key(|(_, entry)| std::cmp::Reverse(entry.time));
+    // An address says nothing by itself, and only the history has the name of its video.
+    let names: HashMap<String, String> = history
+        .iter()
+        .rev()
+        .filter(|entry| is_address(&entry.filename))
+        .map(|entry| (entry.filename.clone(), entry.title.clone()))
+        .collect();
+    let named = |path: &str| {
+        let mut item = media_item(path);
+        if let Some(name) = names.get(path) {
+            item.title = name.clone();
+        }
+        item
+    };
     let watching: Vec<Card> = positions
         .into_iter()
         .filter(|(path, _)| available(path))
         .take(LIMIT)
         .map(|(path, entry)| Card {
-            item: media_item(&path),
+            item: named(&path),
             left_at: Some((entry.position, entry.duration)),
         })
         .collect();
@@ -462,15 +477,17 @@ fn shelves(
     Shelves { watching, recent }
 }
 
-fn open_buttons() -> [gtk::Button; 2] {
+fn open_buttons() -> [gtk::Button; 3] {
     let file = gtk::Button::with_label(tr("Open Files"));
     file.set_action_name(Some("win.open-file"));
     let folder = gtk::Button::with_label(tr("Open Folder"));
     folder.set_action_name(Some("win.open-folder"));
-    for button in [&file, &folder] {
+    let address = gtk::Button::with_label(tr("Open URL"));
+    address.set_action_name(Some("win.open-url"));
+    for button in [&file, &folder, &address] {
         button.add_css_class("open-button");
     }
-    [file, folder]
+    [file, folder, address]
 }
 
 fn welcome() -> gtk::Box {
@@ -494,8 +511,10 @@ fn welcome() -> gtk::Box {
     subtitle.set_justify(gtk::Justification::Center);
     subtitle.set_wrap(true);
     widget.append(&subtitle);
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::Center);
+    let buttons = adw::WrapBox::new();
+    buttons.set_child_spacing(8);
+    buttons.set_line_spacing(8);
+    buttons.set_align(0.5);
     for button in open_buttons() {
         buttons.append(&button);
     }
@@ -549,6 +568,15 @@ mod tests {
         assert_eq!(feature.map(|card| card.item.path.as_str()), Some("c.mp3"));
         assert_eq!((watching.len(), paths(recent)), (0, vec!["d.mp3"]));
         assert!(Shelves::default().split().0.is_none());
+    }
+
+    #[test]
+    fn an_address_to_continue_has_the_name_of_its_video() {
+        let address = "https://x.test/watch?v=1";
+        let shelves = shelves(vec![left(address, 1)], vec![played(address, 5)], |_| false);
+        assert_eq!(shelves.watching[0].item.title, format!("T {address}"));
+        assert_eq!(shelves.watching[0].item.kind, MediaKind::Video);
+        assert!(shelves.recent.is_empty());
     }
 
     #[test]

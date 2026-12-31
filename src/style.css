@@ -284,6 +284,14 @@ headerbar windowcontrols > button:hover {
   background-color: alpha(white, 0.24);
 }
 
+/* Over the last picture of whatever was playing before. */
+.opening {
+  padding: 22px 30px;
+  border-radius: 12px;
+  background-color: alpha(black, 0.65);
+  color: white;
+}
+
 .primary {
   padding: 8px 26px;
   border-radius: 6px;

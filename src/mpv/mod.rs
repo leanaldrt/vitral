@@ -37,6 +37,9 @@ struct Watched {
     _wakeup: Box<UpdateData>,
 }
 
+/// Where libmpv leaves what yt-dlp said, until the file ends.
+pub const SITE_ANSWER: &str = "user-data/mpv/ytdl/json-subprocess-result";
+
 /// A file that libmpv is waiting to open.
 struct Checked {
     hook: u64,
@@ -91,6 +94,8 @@ pub struct Changes {
     pub properties: bool,
     /// Why a file could not be played.
     pub failure: Option<String>,
+    /// What yt-dlp said about that file, as JSON.
+    pub site_answer: Option<String>,
     /// A file that opened at a later position, and that position.
     pub resumed: Option<(String, f64)>,
 }
@@ -102,14 +107,19 @@ unsafe impl Sync for Player {}
 impl Player {
     #[allow(dead_code)]
     pub fn new() -> Result<Self, String> {
-        Self::new_with(false)
+        Self::new_with(false, "")
     }
 
-    pub fn new_with(_gpu_next: bool) -> Result<Self, String> {
+    /// `yt_dlp` is the program that opens sites such as YouTube (see sites.rs). Without
+    /// it libmpv looks for one in PATH.
+    pub fn new_with(_gpu_next: bool, yt_dlp: &str) -> Result<Self, String> {
         // The embedded render API uses the OpenGL backend; the preference is
         // kept for a future "opengl-next" render path.
         let screenshots = crate::platform::pictures_dir().to_string_lossy().into_owned();
+        // With its length, the path may have commas.
+        let sites = format!("ytdl_hook-ytdl_path=%{}%{yt_dlp}", yt_dlp.len());
         Self::with_options(&[
+            ("script-opts", sites.as_str()),
             ("vo", "libmpv"),
             ("osc", "no"),
             ("input-default-bindings", "no"),
@@ -358,6 +368,11 @@ impl Player {
         }
         // `take_events` answers this one before each file of the playlist opens.
         self.check(unsafe { sys::mpv_hook_add(self.handle, 0, c"on_load".as_ptr(), 0) })?;
+        // libmpv forgets what yt-dlp said (at priority 0) as soon as a file ends. This one
+        // makes it wait until `take_events` has read it.
+        self.check(unsafe {
+            sys::mpv_hook_add(self.handle, 0, c"on_after_end_file".as_ptr(), -50)
+        })?;
         *self.watched.borrow_mut() = Some(Watched {
             values: HashMap::new(),
             check,
@@ -393,11 +408,17 @@ impl Player {
                         let end = &*(event.data as *const sys::MpvEventEndFile);
                         if end.reason == sys::MPV_END_FILE_REASON_ERROR {
                             changes.failure = Some(self.error_string(end.error));
+                            changes.site_answer =
+                                self.get_string(SITE_ANSWER);
                         }
                     }
                     sys::MPV_EVENT_HOOK if !event.data.is_null() => {
                         let hook = &*(event.data as *const sys::MpvEventHook);
-                        self.check_timeline(hook.id, &mut changes);
+                        if CStr::from_ptr(hook.name) == c"on_after_end_file" {
+                            sys::mpv_hook_continue(self.handle, hook.id);
+                        } else {
+                            self.check_timeline(hook.id, &mut changes);
+                        }
                     }
                     sys::MPV_EVENT_PROPERTY_CHANGE if !event.data.is_null() => {
                         let property = &*(event.data as *const sys::MpvEventProperty);

@@ -14,6 +14,7 @@ use crate::opensubtitles::{self, Client, Query, SubtitleResult};
 use crate::series;
 use crate::session;
 use crate::settings::{self, Settings};
+use crate::sites::is_address;
 use crate::subs;
 use crate::translate;
 use crate::ui::autohide::AutoHide;
@@ -26,6 +27,7 @@ use crate::ui::home::Home;
 use crate::ui::mini::Mini;
 use crate::ui::next_card::NextCard;
 use crate::ui::now_playing::NowPlaying;
+use crate::ui::opening::Opening;
 use crate::ui::options::{next_speed, set_speed, set_voices, speed_of, voices_label, Options, Page};
 use crate::ui::player_area::VideoArea;
 use crate::ui::part_loop::PartLoop;
@@ -76,6 +78,7 @@ pub struct PlayerWindow {
     panel: Rc<PlaylistPanel>,
     home: Rc<Home>,
     home_button: gtk::Button,
+    opening: Rc<Opening>,
     next_card: Rc<NextCard>,
     search_button: gtk::Button,
     library: Rc<Library>,
@@ -97,7 +100,7 @@ pub struct PlayerWindow {
 impl PlayerWindow {
     pub fn new(app: &adw::Application) -> Self {
         let settings = Rc::new(RefCell::new(settings::load()));
-        let player = match Player::new_with(settings.borrow().gpu_next.unwrap_or(false)) {
+        let player = match Player::new_with(settings.borrow().gpu_next.unwrap_or(false), &crate::sites::name()) {
             Ok(player) => Rc::new(player),
             Err(err) => {
                 eprintln!("Vitral: cannot start libmpv: {err}");
@@ -105,6 +108,7 @@ impl PlayerWindow {
             }
         };
         settings::apply_to_player(&player, &settings.borrow());
+        crate::sites::prepare(&player, screen_lines());
         {
             let settings = settings.clone();
             player.resume_with(move |path| {
@@ -200,7 +204,7 @@ impl PlayerWindow {
                 })
             };
             Home::new(series, move |path| {
-                if path.starts_with("http") {
+                if is_address(path) {
                     open_url(&player, &playlist, path);
                 } else {
                     play_file(&player, &playlist, path);
@@ -270,6 +274,8 @@ impl PlayerWindow {
         overlay.add_overlay(&part_loop.widget);
         let resume_card = ResumeCard::new(player.clone());
         overlay.add_overlay(&resume_card.widget);
+        let opening = Opening::new(player.clone(), settings.clone(), toast.clone());
+        overlay.add_overlay(&opening.widget);
         let panel = PlaylistPanel::new(player.clone(), playlist.clone(), &filter_button);
         overlay.add_overlay(&panel.widget);
         overlay.add_overlay(&controls.widget);
@@ -359,6 +365,7 @@ impl PlayerWindow {
             panel,
             home,
             home_button,
+            opening,
             next_card,
             search_button,
             library: Library::new(toast.clone()),
@@ -432,7 +439,7 @@ impl PlayerWindow {
         let items: Vec<MediaItem> = session
             .items
             .iter()
-            .filter(|path| path.starts_with("http") || std::path::Path::new(path).exists())
+            .filter(|path| is_address(path) || std::path::Path::new(path).exists())
             .map(|path| media_item(path))
             .collect();
         if items.is_empty() {
@@ -1243,6 +1250,7 @@ impl PlayerWindow {
         let now_playing = self.connect_media_buttons();
         let home = self.home.clone();
         let home_button = self.home_button.clone();
+        let opening = self.opening.clone();
         let next_card = self.next_card.clone();
         let search_button = self.search_button.clone();
         let language = self.language.clone();
@@ -1288,6 +1296,11 @@ impl PlayerWindow {
                     file_failed.set(false);
                 }
             }
+            adopt_address(&player, &mut playlist.borrow_mut());
+            opening.update({
+                let state = playlist.borrow();
+                state.current.and_then(|index| state.items.get(index)).map(|item| item.path.clone())
+            }.as_deref());
             panel.sync();
             let over_media = stack.visible_child_name().as_deref() == Some("video")
                 && playlist.borrow().current.is_some();
@@ -1497,13 +1510,25 @@ impl PlayerWindow {
             let player = self.player.clone();
             let toast = self.toast.clone();
             let resume_card = self.resume_card.clone();
+            let playlist = self.playlist.clone();
+            let opening = self.opening.clone();
             glib::spawn_future_local(async move {
                 loop {
                     events.notified().await;
                     let changes = player.poll();
                     if let Some(reason) = changes.failure {
                         failed.set(true);
-                        toast.add_toast(adw::Toast::new(&tr_with("Cannot play the file: {}", tr_message(&reason))));
+                        let address = {
+                            let state = playlist.borrow();
+                            let item = state.current.and_then(|index| state.items.get(index));
+                            item.filter(|item| is_address(&item.path))
+                                .map(|item| (item.path.clone(), state.items.len() == 1))
+                        };
+                        if let Some((path, alone)) = address {
+                            opening.failed(&path, &changes.site_answer.unwrap_or_default(), alone);
+                        } else {
+                            toast.add_toast(adw::Toast::new(&tr_with("Cannot play the file: {}", tr_message(&reason))));
+                        }
                     }
                     if let Some((path, position)) = changes.resumed {
                         let video = media_item(&path).kind == MediaKind::Video;
@@ -1810,7 +1835,7 @@ fn connect_preview(
             let video = state
                 .current
                 .and_then(|index| state.items.get(index))
-                .filter(|item| item.kind == MediaKind::Video && !item.path.starts_with("http"));
+                .filter(|item| item.kind == MediaKind::Video && !is_address(&item.path));
             match video {
                 Some(video) if duration > 0.0 => {
                     let seconds = duration * fraction_at(&seek, x);
@@ -1959,9 +1984,22 @@ fn open_url_dialog(
     entry.set_activates_default(true);
     let dialog = adw::AlertDialog::builder()
         .heading(tr("Open URL"))
-        .body(tr("Video or audio from a network URL. yt-dlp handles supported sites."))
+        .body(tr("The address of a video, a song or a list: YouTube, Vimeo, SoundCloud and many other sites."))
         .build();
     dialog.set_extra_child(Some(&entry));
+    adw::prelude::AdwDialogExt::set_focus(&dialog, Some(&entry));
+    {
+        // Most people come here with the address already copied.
+        let entry = entry.downgrade();
+        window.clipboard().read_text_async(None::<&gio::Cancellable>, move |text| {
+            let (Some(entry), Ok(Some(text))) = (entry.upgrade(), text) else { return };
+            let text = text.trim();
+            if is_address(text) && entry.text().is_empty() && !text.contains(char::is_whitespace) {
+                entry.set_text(text);
+                entry.select_region(0, -1);
+            }
+        });
+    }
     dialog.add_response("cancel", tr("Cancel"));
     dialog.add_response("open", tr("Open"));
     dialog.set_response_appearance("open", adw::ResponseAppearance::Suggested);
@@ -1973,22 +2011,16 @@ fn open_url_dialog(
         if response != "open" {
             return;
         }
-        let url = entry.text().to_string();
-        if url.trim().is_empty() {
-            return;
+        if let Some(url) = crate::sites::address(&entry.text()) {
+            open_url(&player, &playlist, &url);
         }
-        open_url(&player, &playlist, url.trim());
     });
     crate::ui::dismiss::register(&dialog);
     dialog.present(Some(window));
 }
 
 fn open_url(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, url: &str) {
-    let item = MediaItem {
-        path: url.to_string(),
-        kind: MediaKind::Video,
-        title: url.to_string(),
-    };
+    let item = media_item(url);
     {
         let mut state = playlist.borrow_mut();
         state.replace_items(None, vec![item.clone()], Some(0));
@@ -1998,6 +2030,64 @@ fn open_url(player: &Rc<Player>, playlist: &Rc<RefCell<PlaylistState>>, url: &st
         eprintln!("Vitral: cannot open URL {url}: {err}");
     }
     let _ = player.set_flag("pause", false);
+}
+
+/// The short side of the largest screen, in its own pixels.
+fn screen_lines() -> i32 {
+    let monitors = gdk::Display::default().map(|display| display.monitors());
+    monitors
+        .into_iter()
+        .flat_map(|monitors| (0..monitors.n_items()).filter_map(move |index| monitors.item(index)))
+        .filter_map(|monitor| monitor.downcast::<gdk::Monitor>().ok())
+        .map(|monitor| {
+            let area = monitor.geometry();
+            (f64::from(area.width().min(area.height())) * monitor.scale()).round() as i32
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Gives an address what is only known once it opens: the name of its video, whether
+/// there is a picture, and the videos of a list, which libmpv opens in its place.
+fn adopt_address(player: &Player, state: &mut PlaylistState) {
+    let Some(index) = state.current.filter(|index| *index < state.items.len()) else {
+        return;
+    };
+    let item = &state.items[index];
+    let Some(path) = player.get_string("path").filter(|_| is_address(&item.path)) else {
+        return;
+    };
+    let plays = player.get_f64("time-pos").is_some();
+    if path != item.path {
+        if state.items.len() == 1 && !plays {
+            let playlist = player.get_string("playlist").unwrap_or_default();
+            if let Some((items, start)) = crate::sites::list(&playlist, &path) {
+                state.replace_items(None, items, Some(start));
+            }
+        }
+        return;
+    }
+    if !plays {
+        return;
+    }
+    let kind = if player.get_string("vid").as_deref() == Some("no") {
+        MediaKind::Audio
+    } else {
+        MediaKind::Video
+    };
+    // A radio changes its title all the time, and the rest has only one.
+    let mut title = tag(player, "icy-title");
+    if title.trim().is_empty() && item.title == media_item(&path).title {
+        title = crate::sites::title(player).unwrap_or_else(|| tag(player, "title"));
+    }
+    if title.trim().is_empty() {
+        title = item.title.clone();
+    }
+    if item.kind != kind || item.title != title {
+        let item = &mut state.items[index];
+        (item.kind, item.title) = (kind, title);
+        state.revision += 1;
+    }
 }
 
 fn open_files_dialog(
@@ -2072,6 +2162,7 @@ fn open_paths(
         [path] if playlist_file::is_playlist(path) => {
             open_playlist(player, playlist, toast, path);
         }
+        [path] if is_address(path) => open_url(player, playlist, path),
         [path] => play_file(player, playlist, path),
         // An explicit multi-selection wins over the folder context.
         _ => {
@@ -2213,6 +2304,12 @@ fn open_folder_dialog(
 }
 
 pub(crate) fn media_item(path: &str) -> MediaItem {
+    if is_address(path) {
+        // Until it opens there is nothing better than the address itself.
+        let title = path.split_once("://").map_or(path, |(_, rest)| rest);
+        let (path, title) = (path.to_string(), title.to_string());
+        return MediaItem { path, kind: MediaKind::Video, title };
+    }
     let path_ref = std::path::Path::new(path);
     MediaItem {
         path: path.to_string(),
@@ -2573,7 +2670,7 @@ pub(crate) fn start_subtitle_job(
         return;
     }
 
-    if target.is_some() && media.path.starts_with("http") {
+    if target.is_some() && is_address(&media.path) {
         toast.add_toast(adw::Toast::new(tr("Open a local video first.")));
         return;
     }
@@ -2815,7 +2912,7 @@ pub(crate) fn auto_subtitle(
         state
             .current
             .and_then(|index| state.items.get(index))
-            .filter(|item| item.kind == MediaKind::Video && !item.path.starts_with("http"))
+            .filter(|item| item.kind == MediaKind::Video && !is_address(&item.path))
             .cloned()
     };
     let Some(media) = media else {

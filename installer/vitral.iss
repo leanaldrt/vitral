@@ -10,7 +10,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
 #define MyAppName "Vitral"
-#define MyAppVersion "0.3.0"
+#define MyAppVersion "0.4.0"
 #define MyAppPublisher "Leandro"
 #define MyAppExeName "vitral.exe"
 ; The class in thumbnailer/src/com.rs, and the name Windows gives to thumbnail
@@ -54,7 +54,14 @@ Name: "defaults"; Description: "Abrir los videos, la música y las imágenes con
 Type: files; Name: "{app}\ffmpeg.exe"
 
 [Files]
-Source: "..\dist\vitral-windows-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\vitral-windows-x64\*"; DestDir: "{app}"; Excludes: "\yt-dlp.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Vitral keeps it up to date by itself: a newer one that is already there stays.
+Source: "..\dist\vitral-windows-x64\yt-dlp.exe"; DestDir: "{app}"
+
+[UninstallDelete]
+; Left by an update of yt-dlp.
+Type: files; Name: "{app}\yt-dlp.exe.old"
+Type: files; Name: "{app}\yt-dlp.exe.new"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

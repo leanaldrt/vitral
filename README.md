@@ -48,7 +48,7 @@ searches and translates subtitles on your own PC.
 - Clearer voices and a night mode for dialogue that is hard to hear.
 - Repeats a part, and saves it as a clip or a GIF.
 - "What did I miss?" sums up a film with its own lines before you go on with it.
-- Web addresses. Sites such as YouTube need [yt-dlp](https://github.com/yt-dlp/yt-dlp) installed.
+- Opens videos, songs and lists of YouTube and many other sites from their address. Nothing else to install: [yt-dlp](https://github.com/yt-dlp/yt-dlp) comes with Vitral and stays up to date by itself.
 
 **Subtitles**
 - Creates them from the audio, on your PC. The speech model (about 740 MB) is downloaded the first time.
@@ -94,11 +94,12 @@ types in Settings → Apps → Default apps → Vitral.
 
 Playing, creating subtitles and translating happen on your PC. Vitral connects to the
 Internet only to look for a new version once a day (it can be turned off), to download
-the models you ask for, to search OpenSubtitles and to open the addresses you type.
+the models you ask for, to search OpenSubtitles, and to open the addresses you type
+(which also looks for a new yt-dlp once a day).
 
 ## State
 
-Version 0.3.0. Tested on a real Windows 11 PC: automatic tests, 40 sample files of
+Version 0.4.0. Tested on a real Windows 11 PC: automatic tests, 40 sample files of
 different formats, playback, series, mini window, installer. **Not tested yet:** a real
 television, an HDR screen, and OpenSubtitles with a real key. Not available: DRM services
 such as Netflix, Chromecast. Details in [`replica/verificacion.md`](replica/verificacion.md) (in Spanish).
@@ -196,6 +197,8 @@ Vitral is licensed under the **GNU General Public License v3.0 or later**
 Third-party components keep their own licenses:
 
 - libmpv / mpv — GPL/LGPL; `python-mpv`'s binding informed the FFI shape.
+- `yt-dlp` and QuickJS-ng — separate programs in the Windows bundle; see
+  `licenses/THIRD-PARTY.txt`.
 - `transcribe.cpp` (Rust binding `transcribe-cpp`) — MIT; the notice is in
   `licenses/transcribe-cpp-MIT.txt` and ships with the Windows bundle.
 - `fxtranslate` — MPL-2.0, a copy with changes in `vendor/fxtranslate` (see its

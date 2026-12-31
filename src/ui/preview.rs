@@ -123,6 +123,14 @@ impl Preview {
             None => time,
         });
         self.place(seek, x);
+        if crate::sites::is_address(path) {
+            // Each picture would ask the site again. The time is enough.
+            self.picture.set_visible(false);
+            self.wanted.set(None);
+            self.widget.set_visible(true);
+            return;
+        }
+        self.picture.set_visible(true);
         let target = Target::new(path, seconds);
         let mut cache = self.cache.borrow_mut();
         if cache.path != path {

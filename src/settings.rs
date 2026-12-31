@@ -45,6 +45,8 @@ pub struct Settings {
     /// Looks for new versions, and when it last did, in seconds since 1970.
     pub updates: Option<bool>,
     pub updates_checked: Option<u64>,
+    /// When yt-dlp was last brought up to date.
+    pub sites_checked: Option<u64>,
     /// Skips them without asking.
     pub skip_by_itself: Option<bool>,
     /// `None` until the user says whether HDR videos use an HDR screen.

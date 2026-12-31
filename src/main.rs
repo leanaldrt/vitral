@@ -21,6 +21,7 @@ mod repeated;
 mod series;
 mod session;
 mod settings;
+mod sites;
 mod subs;
 mod translate;
 mod ui;

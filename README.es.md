@@ -48,7 +48,7 @@ crea, busca y traduce subtítulos en tu propia PC.
 - Voces más claras y modo noche, para diálogos que cuesta escuchar.
 - Repite un tramo y lo guarda como clip o GIF.
 - "¿Qué me perdí?" resume la película con sus propias frases antes de seguirla.
-- Direcciones web. Sitios como YouTube necesitan [yt-dlp](https://github.com/yt-dlp/yt-dlp) instalado.
+- Abre videos, canciones y listas de YouTube y muchos otros sitios desde su dirección. No hay que instalar nada más: [yt-dlp](https://github.com/yt-dlp/yt-dlp) viene con Vitral y se mantiene al día solo.
 
 **Subtítulos**
 - Los crea a partir del audio, en tu PC. El modelo de voz (unos 740 MB) se descarga la primera vez.
@@ -95,11 +95,12 @@ cambian en Configuración → Aplicaciones → Aplicaciones predeterminadas → 
 
 Reproducir, crear subtítulos y traducir ocurre en tu PC. Vitral se conecta a Internet solo
 para buscar una versión nueva una vez por día (se puede apagar), descargar los modelos que
-pidas, buscar en OpenSubtitles y abrir las direcciones que escribas.
+pidas, buscar en OpenSubtitles y abrir las direcciones que escribas (ahí también busca un
+yt-dlp más nuevo, una vez por día).
 
 ## Estado
 
-Versión 0.3.0. Probada en una PC real con Windows 11: pruebas automáticas, 40 archivos de
+Versión 0.4.0. Probada en una PC real con Windows 11: pruebas automáticas, 40 archivos de
 muestra de distintos formatos, reproducción, series, ventana mini e instalador. **Sin
 probar:** una tele real, una pantalla HDR y OpenSubtitles con una clave real. No
 disponible: servicios con DRM como Netflix, y Chromecast. El detalle está en

@@ -20,6 +20,18 @@ cp "$ROOT/target/release/vitral.exe" "$DIST/"
 cp "$PREFIX/bin/curl.exe" "$DIST/"
 cp "$PREFIX/etc/ssl/certs/ca-bundle.crt" "$DIST/etc/ssl/certs/"
 cp -r "$PREFIX/lib/gdk-pixbuf-2.0" "$DIST/lib/"
+# Videos of sites such as YouTube: yt-dlp, and the JavaScript engine that it needs for
+# some of them. Installed copies of Vitral keep yt-dlp up to date from then on.
+YTDLP_VERSION=2026.12.12
+YTDLP_SHA256=4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6
+YTDLP="$ROOT/target/yt-dlp-$YTDLP_VERSION.exe"
+if ! echo "$YTDLP_SHA256 *$YTDLP" | sha256sum --check --status 2> /dev/null; then
+  curl -L --fail --silent --show-error -o "$YTDLP" \
+    "https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_VERSION/yt-dlp.exe"
+  echo "$YTDLP_SHA256 *$YTDLP" | sha256sum --check
+fi
+cp "$YTDLP" "$DIST/yt-dlp.exe"
+cp "$PREFIX/bin/qjs.exe" "$DIST/"
 cp "$PREFIX/share/glib-2.0/schemas/gschemas.compiled" "$DIST/share/glib-2.0/schemas/"
 cp -r "$PREFIX/share/icons/Adwaita" "$DIST/share/icons/"
 
@@ -30,7 +42,7 @@ cp "$ROOT"/target/release/*.dll "$DIST/"
 # Copy every DLL that the app or the image loaders need, taken from the MSYS2
 # prefix. ldd resolves the dependencies recursively.
 LOADERS=("$DIST"/lib/gdk-pixbuf-2.0/*/loaders/*.dll)
-ldd "$DIST/vitral.exe" "$DIST/curl.exe" "${LOADERS[@]}" \
+ldd "$DIST/vitral.exe" "$DIST/curl.exe" "$DIST/qjs.exe" "${LOADERS[@]}" \
   | awk -v prefix="$PREFIX" 'index($3, prefix) == 1 { print $3 }' \
   | sort -u \
   | while read -r dll; do cp -n "$dll" "$DIST/"; done
@@ -57,6 +69,7 @@ mkdir -p "$DIST/licenses"
 "$PREFIX/bin/ffmpeg.exe" -hide_banner -L > "$DIST/licenses/ffmpeg-LICENSE.txt"
 "$PREFIX/bin/ffmpeg.exe" -hide_banner -buildconf > "$DIST/licenses/ffmpeg-buildconf.txt"
 cp "$ROOT"/licenses/*.txt "$DIST/licenses/"
+cat "$PREFIX"/share/licenses/quickjs-ng/* > "$DIST/licenses/quickjs-ng-MIT.txt"
 
 echo "Bundle ready: $DIST"
 ls "$DIST" | head -50
