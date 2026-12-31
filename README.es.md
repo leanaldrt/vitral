@@ -37,7 +37,7 @@ crea, busca y traduce subtítulos en tu propia PC.
 <tr><td><b>Música</b><br>La tapa del disco le da el color a la ventana.</td><td><b>Opciones</b><br>Audio, subtítulos, imagen y capítulos en un solo panel.</td></tr>
 </table>
 
-<sub>Capturas reales de Vitral 0.3.0 con archivos de muestra. Las películas, series y canciones son inventadas; los créditos de las fotos están en <a href="docs/images/CREDITS.md">docs/images/CREDITS.md</a>. En Windows la letra se ve apenas distinta.</sub>
+<sub>Capturas reales de Vitral con archivos de muestra. Las películas, series y canciones son inventadas; los créditos de las fotos están en <a href="docs/images/CREDITS.md">docs/images/CREDITS.md</a>. En Windows la letra se ve apenas distinta.</sub>
 
 ## Qué hace
 

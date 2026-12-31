@@ -37,7 +37,7 @@ searches and translates subtitles on your own PC.
 <tr><td><b>Music</b><br>The cover sets the colours of the window.</td><td><b>Options</b><br>Audio, subtitles, picture and chapters in one panel.</td></tr>
 </table>
 
-<sub>Real captures of Vitral 0.3.0 with sample files. The films, series and songs are made up; the photos are credited in <a href="docs/images/CREDITS.md">docs/images/CREDITS.md</a>. Fonts look slightly different on Windows.</sub>
+<sub>Real captures of Vitral with sample files. The films, series and songs are made up; the photos are credited in <a href="docs/images/CREDITS.md">docs/images/CREDITS.md</a>. Fonts look slightly different on Windows.</sub>
 
 ## What it does
 
@@ -197,7 +197,7 @@ Vitral is licensed under the **GNU General Public License v3.0 or later**
 Third-party components keep their own licenses:
 
 - libmpv / mpv — GPL/LGPL; `python-mpv`'s binding informed the FFI shape.
-- `yt-dlp` and QuickJS-ng — separate programs in the Windows bundle; see
+- `yt-dlp` and Deno — separate programs in the Windows bundle; see
   `licenses/THIRD-PARTY.txt`.
 - `transcribe.cpp` (Rust binding `transcribe-cpp`) — MIT; the notice is in
   `licenses/transcribe-cpp-MIT.txt` and ships with the Windows bundle.

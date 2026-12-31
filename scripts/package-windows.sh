@@ -31,7 +31,15 @@ if ! echo "$YTDLP_SHA256 *$YTDLP" | sha256sum --check --status 2> /dev/null; the
   echo "$YTDLP_SHA256 *$YTDLP" | sha256sum --check
 fi
 cp "$YTDLP" "$DIST/yt-dlp.exe"
-cp "$PREFIX/bin/qjs.exe" "$DIST/"
+DENO_VERSION=2.9.10
+DENO_SHA256=16075444f8f2e0a6a2d8b4774d26d19c16bc2117555ec7360820c3737458e582
+DENO="$ROOT/target/deno-$DENO_VERSION.tgz"
+if ! echo "$DENO_SHA256 *$DENO" | sha256sum --check --status 2> /dev/null; then
+  curl -L --fail --silent --show-error -o "$DENO" \
+    "https://registry.npmjs.org/@deno/win32-x64/-/win32-x64-$DENO_VERSION.tgz"
+  echo "$DENO_SHA256 *$DENO" | sha256sum --check
+fi
+tar -xzOf "$DENO" package/deno.exe > "$DIST/deno.exe"
 cp "$PREFIX/share/glib-2.0/schemas/gschemas.compiled" "$DIST/share/glib-2.0/schemas/"
 cp -r "$PREFIX/share/icons/Adwaita" "$DIST/share/icons/"
 
@@ -42,7 +50,7 @@ cp "$ROOT"/target/release/*.dll "$DIST/"
 # Copy every DLL that the app or the image loaders need, taken from the MSYS2
 # prefix. ldd resolves the dependencies recursively.
 LOADERS=("$DIST"/lib/gdk-pixbuf-2.0/*/loaders/*.dll)
-ldd "$DIST/vitral.exe" "$DIST/curl.exe" "$DIST/qjs.exe" "${LOADERS[@]}" \
+ldd "$DIST/vitral.exe" "$DIST/curl.exe" "${LOADERS[@]}" \
   | awk -v prefix="$PREFIX" 'index($3, prefix) == 1 { print $3 }' \
   | sort -u \
   | while read -r dll; do cp -n "$dll" "$DIST/"; done
@@ -69,7 +77,6 @@ mkdir -p "$DIST/licenses"
 "$PREFIX/bin/ffmpeg.exe" -hide_banner -L > "$DIST/licenses/ffmpeg-LICENSE.txt"
 "$PREFIX/bin/ffmpeg.exe" -hide_banner -buildconf > "$DIST/licenses/ffmpeg-buildconf.txt"
 cp "$ROOT"/licenses/*.txt "$DIST/licenses/"
-cat "$PREFIX"/share/licenses/quickjs-ng/* > "$DIST/licenses/quickjs-ng-MIT.txt"
 
 echo "Bundle ready: $DIST"
 ls "$DIST" | head -50

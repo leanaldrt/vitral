@@ -17,8 +17,8 @@ Bundled third-party components:
   in the public domain (Unlicense); the program as a whole is under the GNU General
   Public License 3 or later because of what it includes. Source and notices of its
   version: https://github.com/yt-dlp/yt-dlp (THIRD_PARTY_LICENSES.txt).
-- QuickJS-ng (qjs.exe), a separate program under the MIT license (see
-  quickjs-ng-MIT.txt). Source: https://github.com/quickjs-ng/quickjs
+- Deno (deno.exe), a separate program under the MIT license (see deno-MIT.txt), which
+  yt-dlp runs for YouTube. Source: https://github.com/denoland/deno
 
 Not bundled: the Parakeet TDT 0.6B v3 model weights (CC-BY-4.0; NVIDIA;
 GGUF file by handy-computer), and the translation models of Firefox (MPL-2.0;

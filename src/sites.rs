@@ -1,5 +1,6 @@
 // Videos of sites such as YouTube. libmpv asks yt-dlp for them, which ships with
-// Vitral next to the small JavaScript engine that YouTube needs. Sites change often,
+// Vitral next to Deno, which solves the JavaScript of YouTube (QuickJS is
+// smaller, but takes 12 seconds more for each video). Sites change often,
 // so yt-dlp is also kept up to date apart from Vitral.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -40,7 +41,7 @@ pub fn name() -> String {
 
 /// Tells a player how to run yt-dlp, for a screen of `lines` pixels of height.
 pub fn prepare(player: &Player, lines: i32) {
-    let engine = crate::platform::helper_program("qjs");
+    let engine = crate::platform::helper_program("deno");
     for option in options(program().is_some(), &engine, lines) {
         if let Err(err) = player.command(&["change-list", "ytdl-raw-options", "append", &option]) {
             eprintln!("Vitral: cannot set {option}: {err}");
@@ -56,7 +57,7 @@ fn options(bundled: bool, engine: &Path, lines: i32) -> Vec<String> {
     if bundled {
         // What someone set for another yt-dlp must not change this one.
         options.push("ignore-config=".into());
-        options.push(format!("js-runtimes=quickjs:{}", engine.display()));
+        options.push(format!("js-runtimes=deno:{}", engine.display()));
     }
     options
 }
@@ -155,10 +156,10 @@ mod tests {
 
     #[test]
     fn the_quality_follows_the_screen() {
-        let engine = Path::new("C:\\V, x\\qjs.exe");
+        let engine = Path::new("C:\\V, x\\deno.exe");
         let all = options(true, engine, 2160);
         assert!(all[0].starts_with("format-sort=res:2160,"));
-        assert!(all.contains(&"js-runtimes=quickjs:C:\\V, x\\qjs.exe".to_string()));
+        assert!(all.contains(&"js-runtimes=deno:C:\\V, x\\deno.exe".to_string()));
         let own = options(false, engine, 768);
         assert_eq!(own.len(), 1);
         assert!(own[0].starts_with("format-sort=res:1080,"));

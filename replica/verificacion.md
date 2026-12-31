@@ -324,6 +324,18 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - Publicada la versión 0.3.0 con el instalador probado en la PC real (SHA-256 `ca3d832a…50d930`). Sus programas contienen rutas de compilación con el usuario de Windows; conviene quitarlas en la próxima.
 - Visto de paso: sin ninguna salida de sonido, una canción con tapa se da por terminada y pasa a la siguiente.
 
+## Videos de sitios sin instalar nada (2026-12-31)
+
+- yt-dlp 2026.12.12 y Deno 2.9.10 vienen en el paquete, fijados por SHA-256. yt-dlp se renueva una vez por día, solo si se abren direcciones, y también en el momento si un sitio deja de abrir. Detalle: `odd/tasks/vitral-sites.md`.
+- Inicio tiene "Abrir URL" junto a "Abrir archivos" y "Abrir carpeta".
+- Usado en la app en marcha en Linux, con un yt-dlp simulado: video, canción, lista de tres, video privado, sitio que se arregla al actualizar, falta de yt-dlp. Ahí se corrigió: el cursor no estaba en el campo del diálogo; el motivo del error se perdía a veces; el título quedaba en la dirección; y el aviso de un error seguía sobre el video siguiente.
+- Tests en Linux: 196 verdes; falla solo el que necesita `cmd` de Windows. En la PC con Windows 11: 199 + 3 + 20 verdes, paquete e instalador armados, antes de cambiar QuickJS por Deno.
+- Deno en lugar de QuickJS: resolver un video de YouTube tarda 3,3 s contra 13,4 s, medido en Linux. Suma unos 32 MB al instalador.
+- Los programas ya no contienen la carpeta del usuario que compila.
+- Corregido de paso: leer los subtítulos de un video sin sonido fallaba a veces si terminaba justo al agregarlos.
+- En la PC, el yt-dlp incluido obtuvo los datos de un video de YouTube (37 s, la primera vez y con QuickJS).
+- **Sin probar:** el paquete con Deno en Windows, un video de YouTube reproduciéndose en Vitral (la red del entorno de desarrollo no llega a los servidores de video) y una actualización real de yt-dlp.
+
 ## Pendiente / incógnitas
 
 - Agregar una carpeta a la playlist sin reemplazarla.
@@ -333,4 +345,4 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - OpenSubtitles con una clave real: sin probar (no hay clave configurada). El cliente está probado contra un servidor local.
 - Traducción de subtítulos: hecha y probada en la app empaquetada (2026-12-23). Un episodio de 20 minutos tarda 3,4 s y usa 162 MB de memoria. Del japonés al español comete errores, porque pasa por el inglés. Sin probar en una PC real sin AVX2.
 - HDR: probado con escenas sintéticas HDR10, sin una película real. Dolby Vision perfil 5 sin verificar.
-- yt-dlp contra YouTube (depende de cambios del sitio).
+- YouTube y los demás sitios cambian seguido: un yt-dlp al día puede no alcanzar por unas horas.

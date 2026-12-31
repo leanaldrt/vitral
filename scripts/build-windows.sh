@@ -22,7 +22,6 @@ pacman -S --needed --noconfirm \
   mingw-w64-ucrt-x86_64-mpv \
   mingw-w64-ucrt-x86_64-ffmpeg \
   mingw-w64-ucrt-x86_64-curl \
-  mingw-w64-ucrt-x86_64-quickjs-ng \
   mingw-w64-ucrt-x86_64-cmake \
   mingw-w64-ucrt-x86_64-vulkan-headers \
   mingw-w64-ucrt-x86_64-vulkan-loader \
@@ -49,7 +48,7 @@ bash scripts/package-windows.sh
 test -f dist/vitral-windows-x64/etc/ssl/certs/ca-bundle.crt
 ./dist/vitral-windows-x64/curl.exe --version
 PATH="$(cygpath -S):$(cygpath -W)" ./dist/vitral-windows-x64/yt-dlp.exe --version
-PATH="$(cygpath -S):$(cygpath -W)" ./dist/vitral-windows-x64/qjs.exe -e 'console.log("QuickJS", 6 * 7)'
+PATH="$(cygpath -S):$(cygpath -W)" ./dist/vitral-windows-x64/deno.exe eval 'console.log("Deno", 6 * 7)'
 
 /ucrt64/bin/ffmpeg.exe -y -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 /tmp/vitral-smoke.wav
 # Only the Windows folders are in PATH here, so a DLL that is missing from the bundle

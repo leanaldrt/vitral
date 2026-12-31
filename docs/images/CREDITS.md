@@ -2,7 +2,7 @@
 
 `logo.png` and `banner.webp` are part of Vitral.
 
-The captures in `en/` and `es/` show Vitral 0.3.0 with these photos as sample files. The
+The captures in `en/` and `es/` show Vitral with these photos as sample files. The
 films, series, songs and artists in them do not exist. The photos come from the
 `budgie-wallpapers` packages of Ubuntu, cropped and resized. Captures with CC BY-SA photos
 are shared under that same license.
