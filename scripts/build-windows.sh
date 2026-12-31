@@ -37,7 +37,8 @@ export CARGO_ENCODED_RUSTFLAGS="$(printf '%s\x1f' \
   "--remap-path-prefix=$(cygpath -w "${CARGO_HOME:-$USERPROFILE/.cargo}")=cargo" \
   "--remap-path-prefix=$HOME_WINDOWS=home")"
 CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS%$'\x1f'}"
-PREFIX_MAPS="-ffile-prefix-map=$(cygpath -m "$ROOT")=vitral -ffile-prefix-map=$(cygpath -m "${CARGO_HOME:-$USERPROFILE/.cargo}")=cargo"
+# These are split at spaces, so the folder of the project, which may have them, is not here.
+PREFIX_MAPS="-ffile-prefix-map=$(cygpath -m "${CARGO_HOME:-$USERPROFILE/.cargo}")=cargo"
 export CFLAGS="${CFLAGS:-} $PREFIX_MAPS" CXXFLAGS="${CXXFLAGS:-} $PREFIX_MAPS"
 
 cargo build --release --locked --workspace
