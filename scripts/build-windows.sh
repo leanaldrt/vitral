@@ -31,14 +31,15 @@ pacman -S --needed --noconfirm \
 
 # Without this the programs would carry the folders of whoever builds them, with the
 # name of that user.
-HOME_WINDOWS="$(cygpath -w "$HOME")"
+PROFILE="$(cygpath -F 40)"
+CARGO_FOLDER="${CARGO_HOME:-$PROFILE/.cargo}"
 export CARGO_ENCODED_RUSTFLAGS="$(printf '%s\x1f' \
-  "--remap-path-prefix=$(cygpath -w "$ROOT")=vitral" \
-  "--remap-path-prefix=$(cygpath -w "${CARGO_HOME:-$USERPROFILE/.cargo}")=cargo" \
-  "--remap-path-prefix=$HOME_WINDOWS=home")"
+  "--remap-path-prefix=$(cygpath -w "$PROFILE")=home" \
+  "--remap-path-prefix=$(cygpath -w "$CARGO_FOLDER")=cargo" \
+  "--remap-path-prefix=$(cygpath -w "$ROOT")=vitral")"
 CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS%$'\x1f'}"
 # These are split at spaces, so the folder of the project, which may have them, is not here.
-PREFIX_MAPS="-ffile-prefix-map=$(cygpath -m "${CARGO_HOME:-$USERPROFILE/.cargo}")=cargo"
+PREFIX_MAPS="-ffile-prefix-map=$(cygpath -m "$CARGO_FOLDER")=cargo"
 export CFLAGS="${CFLAGS:-} $PREFIX_MAPS" CXXFLAGS="${CXXFLAGS:-} $PREFIX_MAPS"
 
 cargo build --release --locked --workspace
