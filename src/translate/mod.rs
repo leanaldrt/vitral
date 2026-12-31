@@ -143,10 +143,12 @@ pub fn read(
             // Added to the paused video, a file is read whole at once.
             (Source::File(file), None) => {
                 if player.get_string("file-format").is_some() {
-                    player
-                        .command(&["sub-add", file, "select"])
-                        .map_err(|err| format!("cannot read the subtitles: {err}"))?;
-                    added = Some(Instant::now());
+                    match player.command(&["sub-add", file, "select"]) {
+                        Ok(()) => added = Some(Instant::now()),
+                        // A video without sound may end right now, and is opened again above.
+                        Err(_) if !picture => {}
+                        Err(err) => return Err(format!("cannot read the subtitles: {err}")),
+                    }
                 }
             }
             (Source::File(_), Some(since)) => {
