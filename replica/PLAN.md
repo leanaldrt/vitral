@@ -205,3 +205,4 @@ modelo **Parakeet Ultra**.
 - **README y capturas (2026-12-29)**: hechos, en inglés y español. Publicada la versión 0.3.0 con su instalador.
 - **Videos de sitios (2026-12-31)**: yt-dlp y Deno incluidos y "Abrir URL" en Inicio (`odd/tasks/vitral-sites.md`), versión 0.4.0, publicada el 2027-01-01. Probado en la PC real el 2027-01-01.
 - **Enlaces más rápidos (2027-01-01)**: yt-dlp queda abierto y los videos de YouTube arrancan en 0,5 a 1,8 s. Versión 0.4.1, probada en la PC real y publicada el 2027-01-01.
+- **Visitante guardado (2027-01-01)**: menos demoras en el primer video de YouTube. Versión 0.4.2, sin publicar.

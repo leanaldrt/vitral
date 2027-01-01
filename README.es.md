@@ -97,10 +97,12 @@ Reproducir, crear subtítulos y traducir ocurre en tu PC. Vitral se conecta a In
 para buscar una versión nueva una vez por día (se puede apagar), descargar los modelos que
 pidas, buscar en OpenSubtitles y abrir las direcciones que escribas (ahí también busca un
 yt-dlp más nuevo, una vez por día).
+Para abrir YouTube más rápido, Vitral guarda las cookies que da a un visitante sin cuenta, en
+`%LOCALAPPDATA%\vitral\yt-dlp\youtube-cookies.txt`. Podés borrar ese archivo.
 
 ## Estado
 
-Versión 0.4.1. Probada en una PC real con Windows 11: pruebas automáticas, 40 archivos de
+Versión 0.4.2. Probada en una PC real con Windows 11: pruebas automáticas, 40 archivos de
 muestra de distintos formatos, reproducción, series, ventana mini e instalador. **Sin
 probar:** una tele real, una pantalla HDR y OpenSubtitles con una clave real. No
 disponible: servicios con DRM como Netflix, y Chromecast. El detalle está en

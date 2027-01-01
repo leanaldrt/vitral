@@ -360,6 +360,11 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - La demora de la lista no se registró por dentro; lo más probable son varios rechazos seguidos. En 12 visitantes nuevos, 10 pasaron sin rechazo, uno tuvo 1 y otro 3 (1,2 s cada uno). Una vez aceptado, el visitante sirve hasta cerrar Vitral.
 - Instalador probado: SHA-256 `ae5307ee…038edd6f`, 120 MB. Publicado como versión 0.4.1.
 
+### Visitante guardado (0.4.2, 2027-01-01)
+
+- Aprobado por el usuario: el servicio guarda las cookies de YouTube del último visitante aceptado (`youtube-cookies.txt`, sin cuenta) y arranca con ellas. Si el archivo está dañado, se ignora y se rehace.
+- En la PC real, 4 visitantes con 6 arranques cada uno: 1 rechazo en los 4 primeros arranques y ninguno en los 20 con el visitante guardado (1,0 a 1,7 s por consulta).
+
 ## Pendiente / incógnitas
 
 - Agregar una carpeta a la playlist sin reemplazarla.

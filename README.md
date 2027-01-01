@@ -96,10 +96,12 @@ Playing, creating subtitles and translating happen on your PC. Vitral connects t
 Internet only to look for a new version once a day (it can be turned off), to download
 the models you ask for, to search OpenSubtitles, and to open the addresses you type
 (which also looks for a new yt-dlp once a day).
+To open YouTube sooner, Vitral keeps the cookies that it gives to a visitor without an
+account, in `%LOCALAPPDATA%\vitral\yt-dlp\youtube-cookies.txt`. You can delete that file.
 
 ## State
 
-Version 0.4.1. Tested on a real Windows 11 PC: automatic tests, 40 sample files of
+Version 0.4.2. Tested on a real Windows 11 PC: automatic tests, 40 sample files of
 different formats, playback, series, mini window, installer. **Not tested yet:** a real
 television, an HDR screen, and OpenSubtitles with a real key. Not available: DRM services
 such as Netflix, Chromecast. Details in [`replica/verificacion.md`](replica/verificacion.md) (in Spanish).
