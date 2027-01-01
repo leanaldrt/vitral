@@ -7,6 +7,15 @@
 use crate::media::{MediaItem, MediaKind};
 use crate::mpv::{Player, SITE_ANSWER};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, OnceLock};
+
+mod service;
+use service::Service;
+
+static SERVICE: OnceLock<Arc<Service>> = OnceLock::new();
+/// What `prepare` got, for the yt-dlp that stays open.
+static LINES: AtomicI32 = AtomicI32::new(0);
 
 pub const DAY: u64 = 24 * 60 * 60;
 /// The smallest quality that is asked for, whatever the screen.
@@ -36,11 +45,76 @@ pub fn program() -> Option<PathBuf> {
 
 /// The program that libmpv has to run. Empty for the one in PATH.
 pub fn name() -> String {
+    let asker = crate::platform::helper_program("vitral-ask");
+    if program().is_some() && asker.is_absolute() {
+        if SERVICE.get().is_some() {
+            return asker.to_string_lossy().into_owned();
+        }
+        match Service::start(open_command) {
+            Ok((service, place)) => {
+                // `vitral-ask` inherits it from libmpv.
+                std::env::set_var("VITRAL_SITES", place);
+                let _ = SERVICE.set(service);
+                return asker.to_string_lossy().into_owned();
+            }
+            Err(err) => eprintln!("Vitral: yt-dlp will not stay open: {err}"),
+        }
+    }
     program().map_or_else(String::new, |program| program.to_string_lossy().into_owned())
+}
+
+/// Opens the yt-dlp that answers `Service`, with what libmpv asks for.
+fn open_command() -> Result<std::process::Command, String> {
+    let program = program().ok_or("it does not come with this copy")?;
+    let plugins = service::install_plugin()?;
+    let mut command = crate::platform::command(program);
+    command.args(["--no-plugin-dirs", "--plugin-dirs"]).arg(plugins);
+    let engine = crate::platform::helper_program("deno");
+    for option in options(true, &engine, LINES.load(Ordering::Relaxed)) {
+        let (name, value) = option.split_once('=').unwrap_or((&option, ""));
+        command.arg(format!("--{name}"));
+        if !value.is_empty() {
+            command.arg(value);
+        }
+    }
+    command.args([
+        "--no-warnings", "-J", "--flat-playlist", "--no-playlist", "--socket-timeout", "15",
+        "--format", "bestvideo*+bestaudio/bestvideo+bestaudio/best",
+        "--sub-format", "ass/srt/best", "--sub-langs", "all", "--write-subs",
+        "vitral:serve",
+    ]);
+    Ok(command)
+}
+
+/// Gets yt-dlp ready for an address that will come soon.
+pub fn warm_up() {
+    if let Some(service) = SERVICE.get() {
+        service.warm_up();
+    }
+}
+
+/// Asks already for an address that will probably be opened. Only for YouTube: in other
+/// places, a link may work only once.
+pub fn expect(path: &str) {
+    if let Some(service) = SERVICE.get().filter(|_| is_youtube(path)) {
+        service.prepare(path);
+    }
+}
+
+fn is_youtube(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    host == "youtu.be" || host == "youtube.com" || host.ends_with(".youtube.com")
+}
+
+/// yt-dlp gave a video that does not play. Whether asking again may give another.
+pub fn try_carefully(path: &str) -> bool {
+    SERVICE.get().is_some_and(|service| service.try_carefully(path))
 }
 
 /// Tells a player how to run yt-dlp, for a screen of `lines` pixels of height.
 pub fn prepare(player: &Player, lines: i32) {
+    LINES.store(lines, Ordering::Relaxed);
     let engine = crate::platform::helper_program("deno");
     for option in options(program().is_some(), &engine, lines) {
         if let Err(err) = player.command(&["change-list", "ytdl-raw-options", "append", &option]) {
@@ -86,6 +160,10 @@ pub fn explain(answer: &str) -> Failure {
         return Failure { reason, outdated: false };
     }
     let said = answer["stderr"].as_str().unwrap_or_default().to_lowercase();
+    if said.contains("yt-dlp is missing") {
+        let reason = "yt-dlp is missing. Install Vitral again.";
+        return Failure { reason, outdated: false };
+    }
     // The first one that matches counts.
     let known: [(&[&str], &str, bool); 8] = [
         (&["not a bot"], "The site asks to sign in to show it", true),
@@ -115,7 +193,11 @@ pub fn update() -> Result<bool, String> {
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
-    Ok(updated(&String::from_utf8_lossy(&output.stdout)))
+    let updated = updated(&String::from_utf8_lossy(&output.stdout));
+    if let Some(service) = SERVICE.get().filter(|_| updated) {
+        service.restart();
+    }
+    Ok(updated)
 }
 
 fn updated(said: &str) -> bool {
@@ -152,6 +234,14 @@ mod tests {
         assert_eq!(address("rtsp://cam/1").as_deref(), Some("rtsp://cam/1"));
         assert_eq!(address("  "), None);
         assert_eq!(address("https://a.test/\nhttps://b.test/"), None);
+    }
+
+    #[test]
+    fn only_youtube_is_asked_before_it_is_opened() {
+        assert!(is_youtube("https://www.youtube.com/watch?v=1"));
+        assert!(is_youtube("https://youtu.be/1?t=5"));
+        assert!(!is_youtube("https://x.test/youtube.com/"));
+        assert!(!is_youtube("https://notyoutube.com/1"));
     }
 
     #[test]

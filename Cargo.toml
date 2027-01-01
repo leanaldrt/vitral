@@ -1,12 +1,12 @@
 [package]
 name = "vitral"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Vitral — video, audio and image player with a folder playlist"
 
 [workspace]
-members = ["thumbnailer"]
+members = ["thumbnailer", "asker"]
 exclude = ["vendor/fxtranslate"]
 
 [dependencies]

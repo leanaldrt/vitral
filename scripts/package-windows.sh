@@ -11,7 +11,7 @@ DIST="$ROOT/dist/vitral-windows-x64"
 rm -rf "$DIST"
 mkdir -p "$DIST/lib" "$DIST/etc/ssl/certs" "$DIST/share/glib-2.0/schemas" "$DIST/share/icons"
 
-cp "$ROOT/target/release/vitral.exe" "$DIST/"
+cp "$ROOT/target/release/vitral.exe" "$ROOT/target/release/vitral-ask.exe" "$DIST/"
 # Model download and OpenSubtitles run curl; ship it flat next to its DLLs
 # (a bin/ subdir would break DLL resolution) plus its CA bundle under
 # etc/ssl/certs/, which the app points curl at via CURL_CA_BUNDLE (its

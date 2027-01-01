@@ -10,7 +10,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
 #define MyAppName "Vitral"
-#define MyAppVersion "0.4.0"
+#define MyAppVersion "0.4.1"
 #define MyAppPublisher "Leandro"
 #define MyAppExeName "vitral.exe"
 ; The class in thumbnailer/src/com.rs, and the name Windows gives to thumbnail

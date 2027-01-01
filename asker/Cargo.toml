@@ -1,0 +1,6 @@
+[package]
+name = "vitral-ask"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "What libmpv runs in place of yt-dlp: asks the one that Vitral keeps open"

@@ -37,6 +37,10 @@ struct Watched {
     _wakeup: Box<UpdateData>,
 }
 
+/// Sites where libmpv asks yt-dlp at once, instead of trying to play the page first. Lua
+/// patterns; the first four are its own.
+const SITES: &str = r"^%w+%.youtube%.com/|^youtube%.com/|^youtu%.be/|^[%w%.]*twitch%.tv/|^[%w%.]*vimeo%.com/|^[%w%.]*soundcloud%.com/|^[%w%.]*dailymotion%.com/|^[%w%.]*tiktok%.com/|^[%w%.]*instagram%.com/|^[%w%.]*facebook%.com/|^[%w%.]*reddit%.com/|^[%w%.]*twitter%.com/|^x%.com/";
+
 /// Where libmpv leaves what yt-dlp said, until the file ends.
 pub const SITE_ANSWER: &str = "user-data/mpv/ytdl/json-subprocess-result";
 
@@ -117,7 +121,7 @@ impl Player {
         // kept for a future "opengl-next" render path.
         let screenshots = crate::platform::pictures_dir().to_string_lossy().into_owned();
         // With its length, the path may have commas.
-        let sites = format!("ytdl_hook-ytdl_path=%{}%{yt_dlp}", yt_dlp.len());
+        let sites = format!("ytdl_hook-ytdl_path=%{}%{yt_dlp},ytdl_hook-include={SITES}", yt_dlp.len());
         Self::with_options(&[
             ("script-opts", sites.as_str()),
             ("vo", "libmpv"),

@@ -1988,6 +1988,17 @@ fn open_url_dialog(
         .build();
     dialog.set_extra_child(Some(&entry));
     adw::prelude::AdwDialogExt::set_focus(&dialog, Some(&entry));
+    crate::sites::warm_up();
+    let length = Cell::new(0);
+    entry.connect_changed(move |entry| {
+        let text = entry.text();
+        // Pasted whole, not typed.
+        if text.len() > length.replace(text.len()) + 8 {
+            if let Some(url) = crate::sites::address(&text) {
+                crate::sites::expect(&url);
+            }
+        }
+    });
     {
         // Most people come here with the address already copied.
         let entry = entry.downgrade();
@@ -2069,6 +2080,9 @@ fn adopt_address(player: &Player, state: &mut PlaylistState) {
     }
     if !plays {
         return;
+    }
+    if let Some(next) = state.step(1).and_then(|next| state.items.get(next)) {
+        crate::sites::expect(&next.path);
     }
     let kind = if player.get_string("vid").as_deref() == Some("no") {
         MediaKind::Audio

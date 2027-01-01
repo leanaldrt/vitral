@@ -45,6 +45,10 @@ impl Opening {
         widget.append(&spinner);
         let label = gtk::Label::new(None);
         widget.append(&label);
+        if settings.borrow().sites_checked.is_some() {
+            // Someone who opens addresses. Not before the window is there.
+            glib::timeout_add_local_once(std::time::Duration::from_secs(1), sites::warm_up);
+        }
         Rc::new(Self {
             widget,
             label,
@@ -115,9 +119,14 @@ impl Opening {
     }
 
     /// Libmpv could not open `path`. Tries once more with a newer yt-dlp if that may
-    /// help. `answer` is what yt-dlp said, and
-    /// `alone` whether there is nothing else to play.
+    /// help. `answer` is what yt-dlp said, and `alone` whether there is nothing else to play.
     pub fn failed(self: &Rc<Self>, path: &str, answer: &str, alone: bool) {
+        if alone && sites::try_carefully(path) {
+            match self.player.load_file(path, "replace") {
+                Ok(()) => return,
+                Err(err) => eprintln!("Vitral: cannot open {path}: {err}"),
+            }
+        }
         let failure = sites::explain(answer);
         let again = failure.outdated
             && alone
