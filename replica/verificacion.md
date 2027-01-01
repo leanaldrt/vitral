@@ -329,12 +329,15 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - yt-dlp 2026.12.12 y Deno 2.9.10 vienen en el paquete, fijados por SHA-256. yt-dlp se renueva una vez por día, solo si se abren direcciones, y también en el momento si un sitio deja de abrir. Detalle: `odd/tasks/vitral-sites.md`.
 - Inicio tiene "Abrir URL" junto a "Abrir archivos" y "Abrir carpeta".
 - Usado en la app en marcha en Linux, con un yt-dlp simulado: video, canción, lista de tres, video privado, sitio que se arregla al actualizar, falta de yt-dlp. Ahí se corrigió: el cursor no estaba en el campo del diálogo; el motivo del error se perdía a veces; el título quedaba en la dirección; y el aviso de un error seguía sobre el video siguiente.
-- Tests en Linux: 196 verdes; falla solo el que necesita `cmd` de Windows. En la PC con Windows 11: 199 + 3 + 20 verdes, paquete e instalador armados, antes de cambiar QuickJS por Deno.
+- Tests en Linux: 196 verdes; falla solo el que necesita `cmd` de Windows. En la PC con Windows 11: 199 + 3 + 20 verdes, paquete e instalador armados.
 - Deno en lugar de QuickJS: resolver un video de YouTube tarda 3,3 s contra 13,4 s, medido en Linux. Suma unos 32 MB al instalador.
 - Los programas ya no contienen la carpeta del usuario que compila.
 - Corregido de paso: leer los subtítulos de un video sin sonido fallaba a veces si terminaba justo al agregarlos.
-- En la PC, el yt-dlp incluido obtuvo los datos de un video de YouTube (37 s, la primera vez y con QuickJS).
-- **Sin probar:** el paquete con Deno en Windows, un video de YouTube reproduciéndose en Vitral (la red del entorno de desarrollo no llega a los servidores de video) y una actualización real de yt-dlp.
+- **En la PC real (2027-01-01)**, instalada sobre la 0.3.0 con la configuración intacta: 199 + 3 + 20 tests verdes. En la app instalada se reprodujeron un video y una lista de YouTube, con sus títulos.
+- Espera hasta que arranca el video: más de 18 s la primera vez después de instalar y unos 12 s las siguientes, con el arranque de Vitral incluido. De eso, unos 4 s son solo el arranque de `yt-dlp.exe`.
+- Corregido ahí: `vitral https://…` no abría la dirección.
+- Instalador probado: SHA-256 `40a27f20…0a8482a0`, 126 MB. Sin publicar.
+- **Sin probar:** una actualización de yt-dlp con una versión más nueva de verdad (todavía no hay) y sitios que no sean YouTube.
 
 ## Pendiente / incógnitas
 

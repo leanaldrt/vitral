@@ -203,4 +203,4 @@ modelo **Parakeet Ultra**.
 - **Nueve propuestas (2026-12-25)**: terminadas (`odd/tasks/vitral-nine-features.md`), versión 0.2.0. La 0.3.0 se publicó el 2026-12-29.
 - **Series, tele y HDR (2026-12-25)**: terminadas (`odd/tasks/vitral-series-tv-hdr.md`), versión 0.3.0. La salida HDR, que antes quedaba afuera, existe y viene apagada: falta probarla en una pantalla HDR.
 - **README y capturas (2026-12-29)**: hechos, en inglés y español. Publicada la versión 0.3.0 con su instalador.
-- **Videos de sitios (2026-12-31)**: yt-dlp y Deno incluidos y "Abrir URL" en Inicio (`odd/tasks/vitral-sites.md`), versión 0.4.0 sin publicar. Falta la prueba final en Windows.
+- **Videos de sitios (2026-12-31)**: yt-dlp y Deno incluidos y "Abrir URL" en Inicio (`odd/tasks/vitral-sites.md`), versión 0.4.0 sin publicar. Probado en la PC real el 2027-01-01.
