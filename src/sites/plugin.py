@@ -6,7 +6,9 @@
 import json
 import os
 import sys
+from pathlib import Path
 
+from yt_dlp.cookies import YoutubeDLCookieJar
 from yt_dlp.extractor.common import InfoExtractor
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import HTTPError
@@ -19,13 +21,17 @@ FAST = {'youtube': {'player_client': ['visionos'], 'skip': ['hls']}}
 # for: this much at once. Another visitor may have better luck.
 PIECE = 'bytes=0-10485759'
 VISITORS = 4
+# The visitor that YouTube accepted last, so the next time starts with it.
+COOKIES = Path(__file__).parents[3] / 'youtube-cookies.txt'
 
 
 class VitralServeIE(InfoExtractor):
     _VALID_URL = r'vitral:serve$'
+    _is_kept = False
 
     def _real_extract(self, url):
         self._downloader.params['ignoreerrors'] = False
+        self._recall_visitor()
         self._say({'ready': True})
         for line in sys.stdin.buffer:
             self._say(self._answer(json.loads(line)))
@@ -43,9 +49,11 @@ class VitralServeIE(InfoExtractor):
                 if not info:
                     break
                 if not self._is_refused(info):
+                    self._keep_visitor()
                     return {'video': json.dumps(info)}
                 # Without cookies, YouTube takes this for someone new.
                 self._downloader.cookiejar.clear()
+                self._is_kept = False
         info, error = self._extract(question['url'], {})
         return {'video': json.dumps(info)} if info else {'error': error}
 
@@ -56,6 +64,27 @@ class VitralServeIE(InfoExtractor):
             return self._downloader.sanitize_info(info), None
         except Exception as error:
             return None, str(error)
+
+    def _recall_visitor(self):
+        try:
+            self._downloader.cookiejar.load(str(COOKIES))
+        except Exception:
+            # There is none yet, or the file is damaged: YouTube gives another.
+            self._downloader.cookiejar.clear()
+
+    def _keep_visitor(self):
+        if self._is_kept:
+            return
+        self._is_kept = True
+        try:
+            jar = YoutubeDLCookieJar(str(COOKIES))
+            for cookie in self._downloader.cookiejar:
+                if cookie.domain.lstrip('.') in ('youtube.com', 'www.youtube.com'):
+                    jar.set_cookie(cookie)
+            jar.save()
+        except Exception:
+            # It only saves time.
+            pass
 
     def _is_refused(self, info):
         video = (info.get('requested_formats') or [info])[0]
