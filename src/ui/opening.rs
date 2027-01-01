@@ -10,6 +10,10 @@ use gtk::{gio, glib};
 use libadwaita as adw;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// Some sites let a list in but refuse its video, and libmpv keeps trying without an end.
+const PATIENCE: Duration = Duration::from_secs(20);
 
 pub struct Opening {
     pub widget: gtk::Box,
@@ -22,6 +26,8 @@ pub struct Opening {
     /// The last address that was already tried again.
     retried: RefCell<Option<String>>,
     busy: Cell<bool>,
+    /// The address that is opening, and since when.
+    since: RefCell<Option<(String, Instant)>>,
     /// The notice of the last address that did not open.
     notice: RefCell<Option<adw::Toast>>,
 }
@@ -44,10 +50,13 @@ impl Opening {
         spinner.set_size_request(40, 40);
         widget.append(&spinner);
         let label = gtk::Label::new(None);
+        label.set_wrap(true);
+        label.set_max_width_chars(44);
+        label.set_justify(gtk::Justification::Center);
         widget.append(&label);
         if settings.borrow().sites_checked.is_some() {
             // Someone who opens addresses. Not before the window is there.
-            glib::timeout_add_local_once(std::time::Duration::from_secs(1), sites::warm_up);
+            glib::timeout_add_local_once(Duration::from_secs(1), sites::warm_up);
         }
         Rc::new(Self {
             widget,
@@ -58,6 +67,7 @@ impl Opening {
             waiting: RefCell::default(),
             retried: RefCell::default(),
             busy: Cell::default(),
+            since: RefCell::default(),
             notice: RefCell::default(),
         })
     }
@@ -77,11 +87,24 @@ impl Opening {
             if let Some(notice) = self.notice.take() {
                 notice.dismiss();
             }
+            let slow = {
+                let mut since = self.since.borrow_mut();
+                let path = path.unwrap_or_default();
+                if waiting || since.as_ref().is_none_or(|(opening, _)| opening != path) {
+                    since.replace((path.into(), Instant::now()));
+                }
+                since.as_ref().is_some_and(|(_, since)| since.elapsed() > PATIENCE)
+            };
             self.label.set_text(if waiting {
                 tr("Updating what opens this site…")
+            } else if slow {
+                tr("The site does not send the video. The link may have expired, or work only on its own page.")
             } else {
                 tr("Opening the address…")
             });
+        }
+        if !opening {
+            self.since.take();
         }
         self.widget.set_visible(opening);
         if path.is_some() && shown {

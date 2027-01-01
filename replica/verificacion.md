@@ -339,6 +339,24 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - Instalador probado: SHA-256 `40a27f20…0a8482a0`, 120 MB. Publicado como versión 0.4.0.
 - **Sin probar:** una actualización de yt-dlp con una versión más nueva de verdad (todavía no hay) y sitios que no sean YouTube.
 
+## Enlaces más rápidos (0.4.1, 2027-01-01)
+
+Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (registro de libmpv, `VITRAL_LOG`):
+
+| Caso | Antes (0.4.0) | Ahora |
+|---|---|---|
+| Enlace copiado y abierto con Ctrl+U | sin medir aparte | 0,5–0,7 s; 1,4 s el primero |
+| Enlace tecleado | unos 8 s calculados (arranque de yt-dlp, acertijo de YouTube y apertura) | 1,7–1,8 s |
+| Transmisión en vivo de YouTube | sin medir | unos 3,5 s, con el pedido adelantado |
+
+- yt-dlp queda abierto dentro de Vitral (`src/sites/service.rs`, `src/sites/plugin.py`); libmpv le pregunta a través de `vitral-ask.exe`.
+- El primer video tarda unos 0,8 s más porque Windows despierta la salida de sonido.
+- Se quitaron esperas de 0,2 s en las que la ventana y libmpv se trababan entre sí (`sid` y la respuesta de yt-dlp se leían de forma directa).
+- Para direcciones se decodifica con DXVA2: en esta placa AMD arranca 0,3 s antes, con el mismo formato de imagen. Sin probar en NVIDIA e Intel; si falla, libmpv sigue con el modo de siempre.
+- YouTube rechaza (403) el pedido de 10 MB de libmpv a algunos visitantes: pasó con una lista entera, que saltaba de video en video. Ahora el servicio lo comprueba antes de contestar y prueba con otro visitante. Con ese arreglo, 10 visitantes nuevos dieron videos válidos (3 rechazos resueltos; en esos casos el primer video tardó 2,7 y 4,1 s).
+- Telefe (mdstrm): el servidor entrega la lista pero responde 403 a cada parte del video, también pidiéndolo como un navegador que viene de mitelefe.com. No se sabe por qué. Vitral ahora lo avisa a los 20 s en vez de quedarse en "Abriendo".
+- **Sin probar en la PC:** la versión final instalada, con el arreglo del 403 y el aviso de los 20 s. La PC se desconectó antes. Falta repetir la lista en la app.
+
 ## Pendiente / incógnitas
 
 - Agregar una carpeta a la playlist sin reemplazarla.

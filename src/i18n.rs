@@ -94,6 +94,10 @@ const TEXTS: &[(&str, &str)] = &[
         "La dirección de un video, una canción o una lista: YouTube, Vimeo, SoundCloud y muchos otros sitios.",
     ),
     ("Opening the address…", "Abriendo la dirección…"),
+    (
+        "The site does not send the video. The link may have expired, or work only on its own page.",
+        "El sitio no envía el video. El enlace puede haber vencido, o funcionar solo en su propia página.",
+    ),
     ("Updating what opens this site…", "Actualizando lo que abre este sitio…"),
     ("Cannot open the address: {}", "No se puede abrir la dirección: {}"),
     ("yt-dlp is missing. Install Vitral again.", "falta yt-dlp. Vuelve a instalar Vitral."),

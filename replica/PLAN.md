@@ -204,3 +204,4 @@ modelo **Parakeet Ultra**.
 - **Series, tele y HDR (2026-12-25)**: terminadas (`odd/tasks/vitral-series-tv-hdr.md`), versión 0.3.0. La salida HDR, que antes quedaba afuera, existe y viene apagada: falta probarla en una pantalla HDR.
 - **README y capturas (2026-12-29)**: hechos, en inglés y español. Publicada la versión 0.3.0 con su instalador.
 - **Videos de sitios (2026-12-31)**: yt-dlp y Deno incluidos y "Abrir URL" en Inicio (`odd/tasks/vitral-sites.md`), versión 0.4.0, publicada el 2027-01-01. Probado en la PC real el 2027-01-01.
+- **Enlaces más rápidos (2027-01-01)**: yt-dlp queda abierto y los videos de YouTube arrancan en 0,5 a 1,8 s. Versión 0.4.1, sin publicar: falta probar la versión final en la PC real.
