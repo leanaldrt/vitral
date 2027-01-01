@@ -8,6 +8,8 @@ import os
 import sys
 
 from yt_dlp.extractor.common import InfoExtractor
+from yt_dlp.networking import Request
+from yt_dlp.networking.exceptions import HTTPError
 
 # YouTube gives the videos to this client without a JavaScript puzzle, which takes seconds.
 # The HLS list is one more request, and only live videos need it: those go the full way.
@@ -32,12 +34,31 @@ class VitralServeIE(InfoExtractor):
     def _answer(self, question):
         ways = [{}]
         if question['fast'] and 'youtu' in question['url']:
-            ways.insert(0, FAST)
+            ways = [FAST, FAST, {}]
         for way in ways:
             self._downloader.params['extractor_args'] = way
             try:
                 info = self._downloader.extract_info(question['url'], download=False)
+                if way and self._is_refused(info):
+                    # YouTube refuses the videos of some visitors. Without cookies, this
+                    # is a new one.
+                    self._downloader.cookiejar.clear()
+                    continue
                 return {'video': json.dumps(self._downloader.sanitize_info(info))}
             except Exception as error:
                 answer = {'error': str(error)}
         return answer
+
+    def _is_refused(self, info):
+        video = (info.get('requested_formats') or [info])[0]
+        if video.get('protocol') != 'https':
+            return False
+        headers = {**(video.get('http_headers') or {}), 'Range': 'bytes=0-0'}
+        try:
+            self._downloader.urlopen(Request(video['url'], headers=headers)).close()
+        except HTTPError as error:
+            return error.status == 403
+        except Exception:
+            # libmpv will say what is wrong.
+            pass
+        return False
