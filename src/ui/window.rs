@@ -2127,8 +2127,11 @@ fn open_files_dialog(
 pub(crate) fn local_paths(files: &[gio::File]) -> Vec<String> {
     files
         .iter()
-        .filter_map(|file| file.path())
-        .filter_map(|path| path.to_str().map(ToString::to_string))
+        .filter_map(|file| match file.path() {
+            Some(path) => path.to_str().map(ToString::to_string),
+            // `vitral https://…`
+            None => Some(file.uri().to_string()).filter(|uri| is_address(uri)),
+        })
         .collect()
 }
 
@@ -3002,6 +3005,16 @@ pub fn format_time(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_of_the_command_line_is_opened() {
+        let files = [
+            gio::File::for_commandline_arg("https://x.test/watch?v=a%20b&t=1"),
+            gio::File::for_commandline_arg("mailto:someone"),
+        ];
+        assert_eq!(local_paths(&files)[0], "https://x.test/watch?v=a%20b&t=1");
+        assert!(local_paths(&files[1..]).iter().all(|path| !is_address(path)));
+    }
 
     #[test]
     fn a_selection_opens_folders_and_skips_other_files() {
