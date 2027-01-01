@@ -10,7 +10,8 @@ import sys
 from yt_dlp.extractor.common import InfoExtractor
 
 # YouTube gives the videos to this client without a JavaScript puzzle, which takes seconds.
-FAST = {'youtube': {'player_client': ['visionos']}}
+# The HLS list is one more request, and only live videos need it: those go the full way.
+FAST = {'youtube': {'player_client': ['visionos'], 'skip': ['hls']}}
 
 
 class VitralServeIE(InfoExtractor):

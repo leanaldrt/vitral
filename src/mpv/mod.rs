@@ -89,7 +89,13 @@ const WATCHED: &[(&str, c_int)] = &[
     ("video-params/gamma", sys::MPV_FORMAT_STRING),
     ("current-vo", sys::MPV_FORMAT_STRING),
     ("vid", sys::MPV_FORMAT_STRING),
+    ("sid", sys::MPV_FORMAT_STRING),
+    (SITE_ANSWER, sys::MPV_FORMAT_STRING),
 ];
+
+/// For addresses. The one that libmpv prefers takes 0.3 seconds more to start, and both
+/// give the same picture.
+const QUICK_HWDEC: &CStr = c"dxva2-copy,auto-safe";
 
 /// What happened since the last call to `Player::poll`.
 #[derive(Default)]
@@ -415,8 +421,8 @@ impl Player {
                         let end = &*(event.data as *const sys::MpvEventEndFile);
                         if end.reason == sys::MPV_END_FILE_REASON_ERROR {
                             changes.failure = Some(self.error_string(end.error));
-                            changes.site_answer =
-                                self.get_string(SITE_ANSWER);
+                            // The news of what yt-dlp said may still be on its way.
+                            changes.site_answer = self.read_string(SITE_ANSWER);
                         }
                     }
                     sys::MPV_EVENT_HOOK if !event.data.is_null() => {
@@ -453,6 +459,16 @@ impl Player {
             sys::mpv_free(text.cast());
             path
         };
+        if path.contains("://") && self.read_string("hwdec").as_deref() == Some("auto-safe") {
+            // SAFETY: as in `start_at`.
+            unsafe {
+                sys::mpv_set_property_string(
+                    self.handle,
+                    c"file-local-options/hwdec".as_ptr(),
+                    QUICK_HWDEC.as_ptr(),
+                )
+            };
+        }
         // It always has to hear about the file, even if its answer is not used.
         let left_at = self.start_of.borrow().as_ref().and_then(|start_of| start_of(&path));
         let asked = self.open_at.take().filter(|(wanted, _)| *wanted == path);
@@ -610,6 +626,10 @@ impl Player {
                 Value::Flag(flag) => Some(if flag { "yes" } else { "no" }.into()),
             };
         }
+        self.read_string(name)
+    }
+
+    fn read_string(&self, name: &str) -> Option<String> {
         let name = CString::new(name).ok()?;
         unsafe {
             let ptr = sys::mpv_get_property_string(self.handle, name.as_ptr());
