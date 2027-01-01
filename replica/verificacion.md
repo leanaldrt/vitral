@@ -355,7 +355,7 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - Para direcciones se decodifica con DXVA2: en esta placa AMD arranca 0,3 s antes, con el mismo formato de imagen. Sin probar en NVIDIA e Intel; si falla, libmpv sigue con el modo de siempre.
 - YouTube rechaza (403) el pedido de 10 MB de libmpv a algunos visitantes: pasó con una lista entera, que saltaba de video en video. Ahora el servicio lo comprueba antes de contestar y prueba con otro visitante. Con ese arreglo, 10 visitantes nuevos dieron videos válidos (3 rechazos resueltos; en esos casos el primer video tardó 2,7 y 4,1 s).
 - Telefe (mdstrm): el servidor entrega la lista pero responde 403 a cada parte del video, también pidiéndolo como un navegador que viene de mitelefe.com. No se sabe por qué. Vitral ahora lo avisa a los 20 s en vez de quedarse en "Abriendo".
-- El vivo oficial de Telefe en YouTube (`https://www.youtube.com/@telefe/live`) sí se ve en la 0.4.1 instalada. libmpv lo abre a 15 s del vivo y deja retroceder una hora. En la única prueba dentro de la app la barra estaba en 8:55 de 1:00:05: no se sabe si alguien la movió. Falta repetirla.
+- El vivo oficial de Telefe en YouTube (`https://www.youtube.com/@telefe/live`) sí se ve en la 0.4.1 instalada. libmpv lo abre a 15 s del vivo y deja retroceder una hora.
 - Versión final (`95f8aae`) instalada en la PC real el 2027-01-01: 200 + 3 + 1 + 20 tests verdes. Una lista de YouTube se reprodujo sin saltos, pero tardó 12 s en mostrar imagen; el video siguiente, 0,7 s. El aviso de Telefe se vio en pantalla.
 - La demora de la lista no se registró por dentro; lo más probable son varios rechazos seguidos. En 12 visitantes nuevos, 10 pasaron sin rechazo, uno tuvo 1 y otro 3 (1,2 s cada uno). Una vez aceptado, el visitante sirve hasta cerrar Vitral.
 - Instalador probado: SHA-256 `ae5307ee…038edd6f`, 120 MB. Publicado como versión 0.4.1.
@@ -364,6 +364,10 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 
 - Aprobado por el usuario: el servicio guarda las cookies de YouTube del último visitante aceptado (`youtube-cookies.txt`, sin cuenta) y arranca con ellas. Si el archivo está dañado, se ignora y se rehace.
 - En la PC real, 4 visitantes con 6 arranques cada uno: 1 rechazo en los 4 primeros arranques y ninguno en los 20 con el visitante guardado (1,0 a 1,7 s por consulta).
+- 0.4.2 (`dacc475`) instalada en la PC real: 200 + 3 + 1 + 20 tests verdes. La misma lista, en tres aperturas seguidas de Vitral: 12,2 s la primera vez después de instalar, y luego 2,4 y 3,1 s hasta la imagen.
+- Las dos esperas de 12 s (0.4.1 y 0.4.2) fueron justo después de instalar. Puede ser el antivirus revisando los programas nuevos y no los rechazos de YouTube; sin confirmar.
+- El vivo de Telefe en YouTube arranca en el vivo dentro de la app (59:45 de 1:00:00, con el reloj del canal en hora). El 8:55 visto antes no se repitió.
+- Instalador probado: SHA-256 `e213f04b…b26088d9`, 120 MB. Sin publicar.
 
 ## Pendiente / incógnitas
 
