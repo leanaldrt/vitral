@@ -99,7 +99,7 @@ the models you ask for, to search OpenSubtitles, and to open the addresses you t
 
 ## State
 
-Version 0.4.0. Tested on a real Windows 11 PC: automatic tests, 40 sample files of
+Version 0.4.1. Tested on a real Windows 11 PC: automatic tests, 40 sample files of
 different formats, playback, series, mini window, installer. **Not tested yet:** a real
 television, an HDR screen, and OpenSubtitles with a real key. Not available: DRM services
 such as Netflix, Chromecast. Details in [`replica/verificacion.md`](replica/verificacion.md) (in Spanish).

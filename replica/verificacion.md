@@ -357,7 +357,7 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - Telefe (mdstrm): el servidor entrega la lista pero responde 403 a cada parte del video, también pidiéndolo como un navegador que viene de mitelefe.com. No se sabe por qué. Vitral ahora lo avisa a los 20 s en vez de quedarse en "Abriendo".
 - Versión final (`95f8aae`) instalada en la PC real el 2027-01-01: 200 + 3 + 1 + 20 tests verdes. Una lista de YouTube se reprodujo sin saltos, pero tardó 12 s en mostrar imagen; el video siguiente, 0,7 s. El aviso de Telefe se vio en pantalla.
 - La demora de la lista no se registró por dentro; lo más probable son varios rechazos seguidos. En 12 visitantes nuevos, 10 pasaron sin rechazo, uno tuvo 1 y otro 3 (1,2 s cada uno). Una vez aceptado, el visitante sirve hasta cerrar Vitral.
-- Instalador probado: SHA-256 `ae5307ee…038edd6f`, 120 MB. Sin publicar.
+- Instalador probado: SHA-256 `ae5307ee…038edd6f`, 120 MB. Publicado como versión 0.4.1.
 
 ## Pendiente / incógnitas
 

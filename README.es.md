@@ -100,7 +100,7 @@ yt-dlp más nuevo, una vez por día).
 
 ## Estado
 
-Versión 0.4.0. Probada en una PC real con Windows 11: pruebas automáticas, 40 archivos de
+Versión 0.4.1. Probada en una PC real con Windows 11: pruebas automáticas, 40 archivos de
 muestra de distintos formatos, reproducción, series, ventana mini e instalador. **Sin
 probar:** una tele real, una pantalla HDR y OpenSubtitles con una clave real. No
 disponible: servicios con DRM como Netflix, y Chromecast. El detalle está en
