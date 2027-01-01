@@ -336,7 +336,7 @@ con FFmpeg y los verifica con `vitral --check-media`.
 - **En la PC real (2027-01-01)**, instalada sobre la 0.3.0 con la configuración intacta: 199 + 3 + 20 tests verdes. En la app instalada se reprodujeron un video y una lista de YouTube, con sus títulos.
 - Espera hasta que arranca el video: más de 18 s la primera vez después de instalar y unos 12 s las siguientes, con el arranque de Vitral incluido. De eso, unos 4 s son solo el arranque de `yt-dlp.exe`.
 - Corregido ahí: `vitral https://…` no abría la dirección.
-- Instalador probado: SHA-256 `40a27f20…0a8482a0`, 126 MB. Sin publicar.
+- Instalador probado: SHA-256 `40a27f20…0a8482a0`, 120 MB. Publicado como versión 0.4.0.
 - **Sin probar:** una actualización de yt-dlp con una versión más nueva de verdad (todavía no hay) y sitios que no sean YouTube.
 
 ## Pendiente / incógnitas

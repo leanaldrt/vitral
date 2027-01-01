@@ -81,7 +81,7 @@ crea, busca y traduce subtítulos en tu propia PC.
 
 Para Windows de 64 bits; probado en Windows 11.
 
-1. Descargá [Vitral-Setup-x86_64.exe](https://github.com/leanaldrt/vitral/releases/latest/download/Vitral-Setup-x86_64.exe) (68 MB).
+1. Descargá [Vitral-Setup-x86_64.exe](https://github.com/leanaldrt/vitral/releases/latest/download/Vitral-Setup-x86_64.exe) (120 MB).
 2. Abrilo. Se instala para tu usuario, sin permisos de administrador. Todavía no está
    firmado, así que Windows puede mostrar un aviso: "Más información" → "Ejecutar de todas
    formas".
