@@ -355,7 +355,9 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - Para direcciones se decodifica con DXVA2: en esta placa AMD arranca 0,3 s antes, con el mismo formato de imagen. Sin probar en NVIDIA e Intel; si falla, libmpv sigue con el modo de siempre.
 - YouTube rechaza (403) el pedido de 10 MB de libmpv a algunos visitantes: pasó con una lista entera, que saltaba de video en video. Ahora el servicio lo comprueba antes de contestar y prueba con otro visitante. Con ese arreglo, 10 visitantes nuevos dieron videos válidos (3 rechazos resueltos; en esos casos el primer video tardó 2,7 y 4,1 s).
 - Telefe (mdstrm): el servidor entrega la lista pero responde 403 a cada parte del video, también pidiéndolo como un navegador que viene de mitelefe.com. No se sabe por qué. Vitral ahora lo avisa a los 20 s en vez de quedarse en "Abriendo".
-- **Sin probar en la PC:** la versión final instalada, con el arreglo del 403 y el aviso de los 20 s. La PC se desconectó antes. Falta repetir la lista en la app.
+- Versión final (`95f8aae`) instalada en la PC real el 2027-01-01: 200 + 3 + 1 + 20 tests verdes. Una lista de YouTube se reprodujo sin saltos, pero tardó 12 s en mostrar imagen; el video siguiente, 0,7 s. El aviso de Telefe se vio en pantalla.
+- La demora de la lista no se registró por dentro; lo más probable son varios rechazos seguidos. En 12 visitantes nuevos, 10 pasaron sin rechazo, uno tuvo 1 y otro 3 (1,2 s cada uno). Una vez aceptado, el visitante sirve hasta cerrar Vitral.
+- Instalador probado: SHA-256 `ae5307ee…038edd6f`, 120 MB. Sin publicar.
 
 ## Pendiente / incógnitas
 
