@@ -31,7 +31,14 @@ pub fn run() -> glib::ExitCode {
     app.connect_open(|app, files, _hint| {
         let window = crate::ui::window::PlayerWindow::new(app);
         window.present();
-        window.open_paths(&crate::ui::window::local_paths(files));
+        // `vitral https://…`: read as it was typed, because as a file GIO changes it on
+        // Windows ("%20" becomes "%2520").
+        let address = std::env::args().skip(1).find(|arg| crate::sites::is_address(arg));
+        let paths = match address {
+            Some(address) => vec![address],
+            None => crate::ui::window::local_paths(files),
+        };
+        window.open_paths(&paths);
     });
 
     app.run()
