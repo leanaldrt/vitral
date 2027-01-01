@@ -122,7 +122,10 @@ impl Player {
         let screenshots = crate::platform::pictures_dir().to_string_lossy().into_owned();
         // With its length, the path may have commas.
         let sites = format!("ytdl_hook-ytdl_path=%{}%{yt_dlp},ytdl_hook-include={SITES}", yt_dlp.len());
+        // For finding out what takes long: libmpv writes there what it does, with times.
+        let log = std::env::var("VITRAL_LOG").unwrap_or_default();
         Self::with_options(&[
+            ("log-file", log.as_str()),
             ("script-opts", sites.as_str()),
             ("vo", "libmpv"),
             ("osc", "no"),
