@@ -367,7 +367,7 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - 0.4.2 (`dacc475`) instalada en la PC real: 200 + 3 + 1 + 20 tests verdes. La misma lista, en tres aperturas seguidas de Vitral: 12,2 s la primera vez después de instalar, y luego 2,4 y 3,1 s hasta la imagen.
 - Las dos esperas de 12 s (0.4.1 y 0.4.2) fueron justo después de instalar. Puede ser el antivirus revisando los programas nuevos y no los rechazos de YouTube; sin confirmar.
 - El vivo de Telefe en YouTube arranca en el vivo dentro de la app (59:45 de 1:00:00, con el reloj del canal en hora). El 8:55 visto antes no se repitió.
-- Instalador probado: SHA-256 `e213f04b…b26088d9`, 120 MB. Sin publicar.
+- Instalador probado: SHA-256 `e213f04b…b26088d9`, 120 MB. Publicado como versión 0.4.2.
 
 ## Pendiente / incógnitas
 
