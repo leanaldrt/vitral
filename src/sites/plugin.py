@@ -15,6 +15,11 @@ from yt_dlp.networking.exceptions import HTTPError
 # The HLS list is one more request, and only live videos need it: those go the full way.
 FAST = {'youtube': {'player_client': ['visionos'], 'skip': ['hls']}}
 
+# YouTube gives some visitors only small pieces of a video, and refuses what libmpv asks
+# for: this much at once. Another visitor may have better luck.
+PIECE = 'bytes=0-10485759'
+VISITORS = 4
+
 
 class VitralServeIE(InfoExtractor):
     _VALID_URL = r'vitral:serve$'
@@ -32,28 +37,31 @@ class VitralServeIE(InfoExtractor):
         sys.stdout.buffer.flush()
 
     def _answer(self, question):
-        ways = [{}]
         if question['fast'] and 'youtu' in question['url']:
-            ways = [FAST, FAST, {}]
-        for way in ways:
-            self._downloader.params['extractor_args'] = way
-            try:
-                info = self._downloader.extract_info(question['url'], download=False)
-                if way and self._is_refused(info):
-                    # YouTube refuses the videos of some visitors. Without cookies, this
-                    # is a new one.
-                    self._downloader.cookiejar.clear()
-                    continue
-                return {'video': json.dumps(self._downloader.sanitize_info(info))}
-            except Exception as error:
-                answer = {'error': str(error)}
-        return answer
+            for _ in range(VISITORS):
+                info, _error = self._extract(question['url'], FAST)
+                if not info:
+                    break
+                if not self._is_refused(info):
+                    return {'video': json.dumps(info)}
+                # Without cookies, YouTube takes this for someone new.
+                self._downloader.cookiejar.clear()
+        info, error = self._extract(question['url'], {})
+        return {'video': json.dumps(info)} if info else {'error': error}
+
+    def _extract(self, url, way):
+        self._downloader.params['extractor_args'] = way
+        try:
+            info = self._downloader.extract_info(url, download=False)
+            return self._downloader.sanitize_info(info), None
+        except Exception as error:
+            return None, str(error)
 
     def _is_refused(self, info):
         video = (info.get('requested_formats') or [info])[0]
         if video.get('protocol') != 'https':
             return False
-        headers = {**(video.get('http_headers') or {}), 'Range': 'bytes=0-0'}
+        headers = {**(video.get('http_headers') or {}), 'Range': PIECE}
         try:
             self._downloader.urlopen(Request(video['url'], headers=headers)).close()
         except HTTPError as error:
