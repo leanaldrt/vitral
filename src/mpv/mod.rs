@@ -6,7 +6,7 @@ pub mod source;
 pub mod sys;
 pub mod timeline;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
@@ -24,6 +24,8 @@ pub struct Player {
     start_of: RefCell<Option<StartOf>>,
     /// The file that has to start at a chosen second, whatever `start_of` says.
     open_at: RefCell<Option<(String, f64)>>,
+    /// Whether an address is a video list with the name of something else.
+    hides_list: Cell<fn(&str) -> bool>,
 }
 
 type StartOf = Box<dyn Fn(&str) -> Option<f64>>;
@@ -50,7 +52,19 @@ struct Checked {
     path: String,
     /// What to open instead.
     address: Option<String>,
+    /// Open it as a video list (HLS), whatever its name says.
+    is_list: bool,
 }
+
+/// How to open a list that hides its name. Its pieces hide theirs too, so names cannot
+/// tell them from the files of this PC: without `file` among the protocols it reaches none.
+const HIDDEN_LIST: [(&CStr, &CStr); 2] = [
+    (c"file-local-options/demuxer-lavf-format", c"hls"),
+    (
+        c"file-local-options/demuxer-lavf-o",
+        c"extension_picky=0,allowed_extensions=ALL,allowed_segment_extensions=ALL,protocol_whitelist=[http,https,tls,tcp,crypto,data]",
+    ),
+];
 
 #[derive(Clone, Debug, PartialEq)]
 enum Value {
@@ -268,6 +282,7 @@ impl Player {
                 changes: RefCell::default(),
                 openers: RefCell::default(),
                 start_of: RefCell::default(),
+                hides_list: Cell::new(|_| false),
                 open_at: RefCell::default(),
             };
 
@@ -478,14 +493,17 @@ impl Player {
             changes.resumed = Some((path.clone(), position));
         }
         let watched = self.watched.borrow();
-        let work = watched.as_ref().filter(|_| timeline::can_correct(&path)).map(|watched| {
+        let hides_list = self.hides_list.get();
+        let checks = timeline::can_correct(&path) || path.contains("://");
+        let work = watched.as_ref().filter(|_| checks).map(|watched| {
             let (check, done) = (watched.check, watched.checked.0.clone());
             let (path, notify) = (path, watched.on_event.clone());
             move || {
                 // libmpv waits for an answer, so a panic is one too.
                 let address = std::panic::catch_unwind(|| check(&path)).unwrap_or(None);
+                let is_list = std::panic::catch_unwind(|| hides_list(&path)).unwrap_or(false);
                 // It fails only when the player is gone.
-                let _ = done.send(Checked { hook, path, address });
+                let _ = done.send(Checked { hook, path, address, is_list });
                 notify();
             }
         });
@@ -531,7 +549,7 @@ impl Player {
         let Some(watched) = watched.as_ref() else {
             return;
         };
-        for Checked { hook, path, address } in watched.checked.1.try_iter() {
+        for Checked { hook, path, address, is_list } in watched.checked.1.try_iter() {
             // SAFETY: `hook` belongs to this handle and has no answer yet.
             unsafe {
                 if let Some(address) = address.and_then(|address| CString::new(address).ok()) {
@@ -542,9 +560,18 @@ impl Player {
                         address.as_ptr(),
                     );
                 }
+                for (name, value) in HIDDEN_LIST.iter().filter(|_| is_list) {
+                    sys::mpv_set_property_string(self.handle, name.as_ptr(), value.as_ptr());
+                }
                 sys::mpv_hook_continue(self.handle, hook);
             }
         }
+    }
+
+    /// Sets how to tell a video list that has the name of something else. It runs on
+    /// another thread, and libmpv waits for it.
+    pub fn find_lists_with(&self, hides_list: fn(&str) -> bool) {
+        self.hides_list.set(hides_list);
     }
 
     fn remember(&self, name: &str, value: Option<Value>) {

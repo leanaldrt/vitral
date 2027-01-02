@@ -112,9 +112,46 @@ pub fn try_carefully(path: &str) -> bool {
     SERVICE.get().is_some_and(|service| service.try_carefully(path))
 }
 
+/// Some servers give a video list the name of a picture. libmpv goes by the name, so this
+/// looks at how the file begins.
+fn hides_list(path: &str) -> bool {
+    may_hide_list(path) && starts_as_list(path).unwrap_or(false)
+}
+
+/// Whether the name of an address is that of a file, but not of a video or a list.
+fn may_hide_list(path: &str) -> bool {
+    let Some((scheme, rest)) = path.split_once("://") else { return false };
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    let name = path.split_once('/').and_then(|(_, path)| path.rsplit('/').next());
+    let extension = name.and_then(|name| name.rsplit_once('.')).map(|(_, extension)| extension);
+    scheme.starts_with("http")
+        && extension.is_some_and(|extension| {
+            let known = ["m3u8", "m3u", "mpd"].iter().any(|list| extension.eq_ignore_ascii_case(list));
+            !known && !crate::media::is_playable_extension(extension)
+        })
+}
+
+fn starts_as_list(path: &str) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut child = crate::platform::curl_command()
+        .args(["-sfL", "--proto", "=http,https", "--max-time", "8", "-r", "0-15", "--url", path])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let mut start = Vec::new();
+    // Not every server obeys the range.
+    let read = child.stdout.take().map_or(Ok(0), |out| out.take(16).read_to_end(&mut start));
+    let _ = child.kill();
+    let _ = child.wait();
+    read?;
+    Ok(start.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&start).starts_with(b"#EXTM3U"))
+}
+
 /// Tells a player how to run yt-dlp, for a screen of `lines` pixels of height.
 pub fn prepare(player: &Player, lines: i32) {
     LINES.store(lines, Ordering::Relaxed);
+    player.find_lists_with(hides_list);
     let engine = crate::platform::helper_program("deno");
     for option in options(program().is_some(), &engine, lines) {
         if let Err(err) = player.command(&["change-list", "ytdl-raw-options", "append", &option]) {
@@ -242,6 +279,28 @@ mod tests {
         assert!(is_youtube("https://youtu.be/1?t=5"));
         assert!(!is_youtube("https://x.test/youtube.com/"));
         assert!(!is_youtube("https://notyoutube.com/1"));
+    }
+
+    #[test]
+    fn a_list_may_hide_behind_the_name_of_a_picture() {
+        use std::io::{Read, Write};
+        assert!(may_hide_list("https://a.test/hls/list.jpg?x=1.mp4"));
+        for other in ["https://a.test", "https://a.test/watch", "https://a.test/v.MP4", "https://a.test/l.m3u8?a", "C:\\a.jpg"] {
+            assert!(!may_hide_list(other), "{other}");
+        }
+        let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let place = format!("http://{}", door.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut stream in door.incoming().flatten() {
+                let mut asked = [0; 1000];
+                let length = stream.read(&mut asked).unwrap();
+                let list = asked[..length].starts_with(b"GET /list");
+                let body = if list { "#EXTM3U\n#EXT-X-VERSION:3\n" } else { "\u{fffd}JFIF, a real picture" };
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        assert!(hides_list(&format!("{place}/list.jpg")));
+        assert!(!hides_list(&format!("{place}/photo.jpg")));
     }
 
     #[test]

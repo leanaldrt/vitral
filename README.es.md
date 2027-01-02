@@ -102,7 +102,7 @@ Para abrir YouTube más rápido, Vitral guarda las cookies que da a un visitante
 
 ## Estado
 
-Versión 0.4.2. Probada en una PC real con Windows 11: pruebas automáticas, 40 archivos de
+Versión 0.4.3. Probada en una PC real con Windows 11: pruebas automáticas, 40 archivos de
 muestra de distintos formatos, reproducción, series, ventana mini e instalador. **Sin
 probar:** una tele real, una pantalla HDR y OpenSubtitles con una clave real. No
 disponible: servicios con DRM como Netflix, y Chromecast. El detalle está en

@@ -292,6 +292,12 @@ const IMAGE_EXTS: &[&str] = &[
     "pgm", "pbm", "tga", "xpm", "xbm",
 ];
 
+/// Whether the extension is that of a video or of music.
+pub fn is_playable_extension(extension: &str) -> bool {
+    let extension = extension.to_ascii_lowercase();
+    VIDEO_EXTS.contains(&extension.as_str()) || AUDIO_EXTS.contains(&extension.as_str())
+}
+
 pub fn classify_path(path: &Path) -> MediaKind {
     let extension = path
         .extension()
