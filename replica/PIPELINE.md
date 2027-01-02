@@ -105,4 +105,4 @@ Inicio: 2026-11-21
 - Actualización 2027-01-01: enlaces más rápidos (0.4.1, publicada); ver `replica/verificacion.md` § Enlaces más rápidos. Versión final probada en la PC real. `bin/pipeline check` no se corrió: el kit no está en este entorno. La fase sigue en curso.
 - Actualización 2027-01-01 (2): visitante de YouTube guardado entre usos (0.4.2, publicada); ver `replica/verificacion.md` § Visitante guardado. `bin/pipeline check` no se corrió: el kit no está en este entorno.
 - Actualización 2027-01-02: listas de video con nombre de foto (0.4.3, sin publicar); ver `replica/verificacion.md`. `bin/pipeline check` no se corrió: el kit no está en este entorno.
-- Subtítulos de videos largos (0.4.3, 2027-01-02): el audio se transcribe por tramos; falta compilar y probar en la PC real. Ver `replica/verificacion.md`.
+- Subtítulos de videos largos (0.4.3, 2027-01-02): el audio se transcribe por tramos; el motor ya transcribió la película del usuario en la PC real; falta instalarla y probarla desde la ventana. Ver `replica/verificacion.md`.

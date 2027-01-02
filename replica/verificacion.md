@@ -380,11 +380,13 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 ### Subtítulos de videos largos (0.4.3, 2027-01-02)
 
 - El usuario vio "Subtitles failed: transcription failed: out of memory: run: out of memory (status 7)" con una película de 2 h 29 min. Reproducido en su PC con el mismo mensaje: el motor recibía todo el audio junto y su memoria crece con el cuadrado de la duración (1,3 GB con 1 minuto, 2,3 con 5, 3,7 con 10; con la película pedía 44 GB).
-- Ahora recibe tramos de hasta un minuto, cortados en el momento más silencioso de su segunda mitad, y la barra muestra el avance real.
-- Motor real en el entorno Linux, con una grabación pública de voz repetida durante 5 minutos: 594 palabras de 594, en orden, con 1,4 GB.
+- Ahora recibe tramos de hasta 30 segundos, cortados en el momento más silencioso de su segunda mitad, y la barra muestra el avance real.
+- Motor real en el entorno Linux, con una grabación pública de voz repetida durante 5 minutos: 594 palabras de 594, en orden, con 1,4 GB; en 30 minutos, 3608 de 3608, con la misma memoria (tramos de un minuto).
 - 205 tests verdes en Linux, más el que solo pasa en Windows.
-- **Sin probar:** la película del usuario con el arreglo. La compilación en la PC real quedó a la espera de su permiso.
-- El instalador `5dbd9489…` no tiene este arreglo: hay que volver a compilar.
+- En la PC real, 30 s de audio toman 1,6 s y 60 s toman 5,8: por eso los tramos son de 30 s.
+- La película entera en la PC real, en dos mitades de 75 minutos (por el límite de tiempo de los comandos): 9936 palabras en orden, 364 + 454 s con la PC en uso, 1,5 GB. En los mismos 10 minutos salieron 964 palabras, contra 891 de una sola vez: aparecen frases que antes faltaban. Los tiempos difieren 0,04 s en promedio.
+- 203 + 3 + 1 + 20 tests verdes en la PC real (`806d40e`). Instalador 0.4.3: SHA-256 `dad0dbba…e192dc7e`. Sin instalar ni publicar. Reemplaza al `5dbd9489…`.
+- **Sin probar:** crear los subtítulos de la película desde la ventana de Vitral. No se revisó a mano que el texto sea correcto.
 
 ## Pendiente / incógnitas
 
