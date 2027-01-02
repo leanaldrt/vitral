@@ -835,6 +835,9 @@ const LINE: usize = 42;
 const CUE_SECONDS: f64 = 6.5;
 /// A silence this long always starts a new cue.
 const PAUSE: f64 = 0.9;
+/// No word takes longer. The engine can find the full stop of a word many seconds after
+/// it, when there is music or noise in between.
+const WORD_SECONDS: f64 = 2.0;
 
 fn length(text: &str) -> usize {
     text.chars().count()
@@ -891,6 +894,10 @@ pub fn words_to_srt(words: &[Word]) -> String {
         end: f64,
         text: String,
     }
+    let words: Vec<Word> = words
+        .iter()
+        .map(|word| Word { end: word.end.min(word.start + WORD_SECONDS), ..word.clone() })
+        .collect();
     let mut pieces = Vec::new();
     let sentences = words.chunk_by(|word, next| {
         !ends_with_any(word, &['.', '!', '?', '…']) && next.start - word.end <= PAUSE
@@ -1145,6 +1152,14 @@ mod tests {
         assert!(cues[0].contains("Hello world."));
         assert!(cues[0].contains("00:00:00,000 --> 00:00:00,920"));
         assert!(cues[1].contains("Next cue."));
+    }
+
+    #[test]
+    fn a_word_does_not_stay_on_screen_for_long() {
+        // The next word comes long after the real end of the first one.
+        let srt = words_to_srt(&[word("Run", 1.0, 24.0), word("now.", 24.2, 24.6)]);
+        assert!(srt.contains("00:00:01,000 --> 00:00:03,120\nRun\n"), "{srt}");
+        assert!(srt.contains("00:00:24,200 --> 00:00:24,720\nnow."), "{srt}");
     }
 
     #[test]
