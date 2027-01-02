@@ -369,6 +369,14 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - El vivo de Telefe en YouTube arranca en el vivo dentro de la app (59:45 de 1:00:00, con el reloj del canal en hora). El 8:55 visto antes no se repitió.
 - Instalador probado: SHA-256 `e213f04b…b26088d9`, 120 MB. Publicado como versión 0.4.2.
 
+### Listas de video con nombre de foto (0.4.3, 2027-01-02)
+
+- Algunos servidores llaman `.jpg` o `.png` a la lista HLS y a sus trozos. libmpv se guía por el nombre y las abría como foto. Ahora, si la dirección termina en una extensión que no es de video ni de lista, Vitral mira cómo empieza el archivo (`#EXTM3U`).
+- Estas listas se abren sin el protocolo `file`: se comprobó que sin esa restricción una lista falsa podía abrir un archivo de la PC, y que con ella no.
+- Probado con el motor en la PC real y el enlace del usuario (sin cifrado ni control de acceso): abre en 0,2 s, 2 h 29 min, y adelantar a la hora funciona. En la app, con una lista propia disfrazada y una foto real (entorno Linux).
+- 201 + 3 + 1 + 20 tests verdes en la PC real. Instalador: SHA-256 `5dbd9489…43d85e98`. Sin publicar.
+- **Sin probar:** el enlace del usuario dentro de la app instalada, porque Vitral estaba en uso. Una lista sin extensión en su nombre no se reconoce.
+
 ## Pendiente / incógnitas
 
 - Agregar una carpeta a la playlist sin reemplazarla.
