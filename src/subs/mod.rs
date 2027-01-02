@@ -782,10 +782,10 @@ struct Recording {
     length: usize,
 }
 
-/// The most samples the engine gets at once: one minute. It compares every moment with
-/// every other one, so its memory grows with the square of the length: ten minutes take
-/// more than 3 GB, and a film fails.
-const PIECE: usize = 60 * 16_000;
+/// The most samples the engine gets at once: 30 seconds. It compares every moment with
+/// every other one, so its work and its memory grow with the square of the length: a
+/// minute took more than three times as long as half of it, and a film fails.
+const PIECE: usize = 30 * 16_000;
 
 /// Calls `each` with the pieces of the recording and the sample where each one starts.
 fn in_pieces(
@@ -1253,7 +1253,7 @@ mod tests {
             .map(|at| if quiet(at) { 0.0 } else if at % 2 == 0 { 0.5 } else { -0.5 })
             .collect();
         let pieces = pieces_of(&sound, PIECE);
-        assert!(pieces.len() >= 3);
+        assert!(pieces.len() >= 5);
         assert!(pieces.iter().all(|(_, piece)| piece.len() <= PIECE));
         assert!(pieces.iter().all(|(start, _)| *start == 0 || quiet(*start)));
         // Nothing is lost or repeated.
