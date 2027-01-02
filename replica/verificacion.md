@@ -388,7 +388,8 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - La película entera en la PC real, en dos mitades de 75 minutos (por el límite de tiempo de los comandos): 9936 palabras en orden, 364 + 454 s con la PC en uso, 1,5 GB. En los mismos 10 minutos salieron 964 palabras, contra 891 de una sola vez: aparecen frases que antes faltaban. Los tiempos difieren 0,04 s en promedio.
 - 203 + 3 + 1 + 20 tests verdes en la PC real (`806d40e`). Instalador 0.4.3: SHA-256 `dad0dbba…e192dc7e`. Instalado; sin publicar. Reemplaza al `5dbd9489…`.
 - El Vitral instalado creó los subtítulos de la película entera de una vez (`--generate-subtitles`, el mismo proceso que usa la ventana): 1901 líneas en orden, en 7 min 49 s.
-- **Pendiente:** 23 de las 1901 líneas duran más de 8 s, hasta 23 s; las más largas son de una sola palabra, con un final que el motor pone demasiado tarde.
+- 23 de esas 1901 líneas duraban más de 8 s, hasta 23 s: con música o ruido el motor ponía tarde el final de una palabra. Ahora ninguna palabra dura más de 2 s (`6336592`). Repetido con la 0.4.3 reinstalada: 1836 líneas en orden, 9929 palabras, la más larga de 6,6 s, en 8 min 14 s. Hay menos líneas porque esas palabras ya no obligan a partir frases que entran enteras (inferido del código).
+- 204 + 3 + 1 + 20 tests verdes en la PC real. Instalador final: SHA-256 `804a8adf…ffc264b5`, instalado y sin publicar. Reemplaza al `dad0dbba…`.
 - **Sin probar:** el botón de la ventana. No se revisó a mano que el texto sea correcto.
 
 ## Pendiente / incógnitas
