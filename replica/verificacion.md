@@ -375,7 +375,8 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - Estas listas se abren sin el protocolo `file`: se comprobó que sin esa restricción una lista falsa podía abrir un archivo de la PC, y que con ella no.
 - Probado con el motor en la PC real y el enlace del usuario (sin cifrado ni control de acceso): abre en 0,2 s, 2 h 29 min, y adelantar a la hora funciona. En la app, con una lista propia disfrazada y una foto real (entorno Linux).
 - 201 + 3 + 1 + 20 tests verdes en la PC real. Instalador: SHA-256 `5dbd9489…43d85e98`. Sin publicar.
-- **Sin probar:** el enlace del usuario dentro de la app instalada, porque Vitral estaba en uso. Una lista sin extensión en su nombre no se reconoce.
+- En la 0.4.3 instalada en la PC real, el enlace del usuario se vio en tres aperturas seguidas (imagen a los 1,7 a 2,5 s). En la primera apertura después de instalar seguía en "Abriendo" a los 15 s: causa sin confirmar.
+- **Límite:** una lista sin extensión en su nombre no se reconoce.
 
 ### Subtítulos de videos largos (0.4.3, 2027-01-02)
 
@@ -385,8 +386,10 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - 205 tests verdes en Linux, más el que solo pasa en Windows.
 - En la PC real, 30 s de audio toman 1,6 s y 60 s toman 5,8: por eso los tramos son de 30 s.
 - La película entera en la PC real, en dos mitades de 75 minutos (por el límite de tiempo de los comandos): 9936 palabras en orden, 364 + 454 s con la PC en uso, 1,5 GB. En los mismos 10 minutos salieron 964 palabras, contra 891 de una sola vez: aparecen frases que antes faltaban. Los tiempos difieren 0,04 s en promedio.
-- 203 + 3 + 1 + 20 tests verdes en la PC real (`806d40e`). Instalador 0.4.3: SHA-256 `dad0dbba…e192dc7e`. Sin instalar ni publicar. Reemplaza al `5dbd9489…`.
-- **Sin probar:** crear los subtítulos de la película desde la ventana de Vitral. No se revisó a mano que el texto sea correcto.
+- 203 + 3 + 1 + 20 tests verdes en la PC real (`806d40e`). Instalador 0.4.3: SHA-256 `dad0dbba…e192dc7e`. Instalado; sin publicar. Reemplaza al `5dbd9489…`.
+- El Vitral instalado creó los subtítulos de la película entera de una vez (`--generate-subtitles`, el mismo proceso que usa la ventana): 1901 líneas en orden, en 7 min 49 s.
+- **Pendiente:** 23 de las 1901 líneas duran más de 8 s, hasta 23 s; las más largas son de una sola palabra, con un final que el motor pone demasiado tarde.
+- **Sin probar:** el botón de la ventana. No se revisó a mano que el texto sea correcto.
 
 ## Pendiente / incógnitas
 

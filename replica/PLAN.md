@@ -207,4 +207,4 @@ modelo **Parakeet Ultra**.
 - **Enlaces más rápidos (2027-01-01)**: yt-dlp queda abierto y los videos de YouTube arrancan en 0,5 a 1,8 s. Versión 0.4.1, probada en la PC real y publicada el 2027-01-01.
 - **Visitante guardado (2027-01-01)**: menos demoras en el primer video de YouTube. Versión 0.4.2, publicada el 2027-01-01.
 - **Listas de video con nombre de foto (2027-01-02)**: Vitral las reconoce por su contenido. Versión 0.4.3, sin publicar: falta probarla instalada en la PC real.
-- Subtítulos de videos largos (0.4.3, 2027-01-02): el audio se transcribe por tramos; el motor ya transcribió la película del usuario en la PC real; falta instalarla y probarla desde la ventana. Ver `replica/verificacion.md`.
+- Subtítulos de videos largos (0.4.3, 2027-01-02): el audio se transcribe por tramos; el motor ya transcribió la película del usuario en la PC real; instalada y probada con la película entera; falta publicarla. Ver `replica/verificacion.md`.
