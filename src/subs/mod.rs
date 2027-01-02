@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::any::Any;
 use std::ffi::OsString;
 use std::fs;
-use std::io::Read;
+use std::io::{BufRead, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
@@ -410,7 +410,7 @@ pub fn transcribe(
         .arg(wav)
         .arg(&out)
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| format!("cannot start the transcription engine: {err}"))?;
@@ -420,10 +420,24 @@ pub fn transcribe(
         .stderr
         .take()
         .map(|mut pipe| std::thread::spawn(move || read_stderr_tail(&mut pipe)));
+    let done = Arc::new(Mutex::new(0.0));
+    if let Some(lines) = child.stdout.take() {
+        let done = done.clone();
+        // It ends with the engine.
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(lines).lines().map_while(Result::ok) {
+                if let Ok(part) = line.parse() {
+                    *done.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = part;
+                }
+            }
+        });
+    }
     // The engine exits when this end of its stdin closes, which happens when the app
     // exits for any reason, so the engine never outlives the app (see `exit_with_app`).
     let _app_end = child.stdin.take();
-    let status = supervise(&mut child, cancel, progress)?;
+    let status = supervise(&mut child, cancel, &|| {
+        progress(*done.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+    })?;
     let stderr_text = stderr_thread
         .map(|handle| handle.join().unwrap_or_default())
         .unwrap_or_default();
@@ -524,9 +538,8 @@ fn lock_engine(
 fn supervise(
     child: &mut Child,
     cancel: &AtomicBool,
-    progress: &dyn Fn(f64),
+    waiting: &dyn Fn(),
 ) -> Result<ExitStatus, String> {
-    let mut pulse = 0.0;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
@@ -540,8 +553,7 @@ fn supervise(
             stop(child);
             return Err("cancelled".into());
         }
-        pulse = next_pulse(pulse);
-        progress(pulse);
+        waiting();
         std::thread::sleep(ENGINE_POLL);
     }
 }
@@ -551,7 +563,7 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// The engine has no progress channel, so the bar pulses from 0 to 1 and starts over.
+/// Nobody knows how long the engine slot takes, so the bar pulses from 0 to 1 and starts over.
 fn next_pulse(pulse: f64) -> f64 {
     if pulse >= 1.0 {
         0.0
@@ -571,7 +583,8 @@ fn exit_with_app() {
 }
 
 /// Runs the engine for `vitral --transcribe-engine <model> <wav> <out>`: loads the
-/// model, transcribes the WAV and writes the answer to `out`. The app kills this
+/// model, transcribes the WAV and writes the answer to `out`. Its output tells how much
+/// is done, from 0 to 1, one number per line. The app kills this
 /// process on cancel, and a crash here cannot take the window down with it.
 pub fn run_engine(model: &Path, wav: &Path, out: &Path) -> i32 {
     exit_with_app();
@@ -585,8 +598,8 @@ pub fn run_engine(model: &Path, wav: &Path, out: &Path) -> i32 {
 /// point; supervision on app exit is covered by the stand-in tests below.
 fn run_engine_inner(model: &Path, wav: &Path, out: &Path) -> i32 {
     let result = panic::catch_unwind(AssertUnwindSafe(|| -> Result<Vec<Word>, String> {
-        let samples = read_samples(wav)?;
-        run_model(model, &samples)
+        let recording = open_samples(wav)?;
+        run_model(model, recording)
     }))
     .unwrap_or_else(|payload| {
         Err(format!(
@@ -670,10 +683,10 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
     "unknown panic".to_string()
 }
 
-/// Loads the model and transcribes `samples`. `Backend::Auto` is what Hex uses by
+/// Loads the model and transcribes the recording, piece by piece. `Backend::Auto` is what Hex uses by
 /// default: Vulkan when a GPU is present, CPU otherwise. The caller
 /// has already checked the model, and a cancel kills this process instead.
-fn run_model(model_path: &Path, samples: &[f32]) -> Result<Vec<Word>, String> {
+fn run_model(model_path: &Path, recording: Recording) -> Result<Vec<Word>, String> {
     let model = Model::load_with(
         model_path,
         &ModelOptions {
@@ -692,35 +705,41 @@ fn run_model(model_path: &Path, samples: &[f32]) -> Result<Vec<Word>, String> {
     let mut session = model
         .session()
         .map_err(|err| format!("cannot start the transcription session: {err}"))?;
-    let transcript = session
-        .run(
-            samples,
-            &RunOptions {
-                timestamps,
-                ..Default::default()
-            },
-        )
-        .map_err(|err| format!("transcription failed: {err}"))?;
-    Ok(transcript
-        .words
-        .iter()
-        .map(|word| Word {
-            w: word.text.trim().to_string(),
-            start: word.t0_ms as f64 / 1000.0,
-            end: word.t1_ms as f64 / 1000.0,
-        })
-        .filter(|word| !word.w.is_empty())
-        .collect())
+    let options = RunOptions {
+        timestamps,
+        ..Default::default()
+    };
+    let mut words = Vec::new();
+    let length = recording.length.max(1) as f64;
+    in_pieces(recording.samples, PIECE, &mut |piece, start| {
+        let transcript = session
+            .run(piece, &options)
+            .map_err(|err| format!("transcription failed: {err}"))?;
+        let offset = start as f64 / 16_000.0;
+        words.extend(
+            transcript
+                .words
+                .iter()
+                .map(|word| Word {
+                    w: word.text.trim().to_string(),
+                    start: offset + word.t0_ms as f64 / 1000.0,
+                    end: offset + word.t1_ms as f64 / 1000.0,
+                })
+                .filter(|word| !word.w.is_empty()),
+        );
+        let done = ((start + piece.len()) as f64 / length).min(1.0);
+        // Nobody may be listening.
+        let _ = writeln!(std::io::stdout(), "{done:.4}");
+        Ok(())
+    })?;
+    Ok(words)
 }
 
-/// Reads the extracted WAV as mono f32 samples in [-1, 1]. `extract_wav` writes
-/// 16 kHz audio; other layouts are mixed down or rejected.
-///
-/// The whole file is held in memory (about 0.23 MB per second of audio):
-/// transcribe.cpp takes one slice, and splitting audio at the app level would
-/// risk losing words at the seams. Accepted trade-off (plan E04).
-fn read_samples(wav: &Path) -> Result<Vec<f32>, String> {
-    let mut reader = hound::WavReader::open(wav)
+/// Opens the extracted WAV as mono f32 samples in [-1, 1]. `extract_wav` writes
+/// 16 kHz audio; other layouts are mixed down or rejected. Samples are read as they are
+/// asked for: a film does not fit well in memory.
+fn open_samples(wav: &Path) -> Result<Recording, String> {
+    let reader = hound::WavReader::open(wav)
         .map_err(|err| format!("cannot read {}: {err}", wav.display()))?;
     let spec = reader.spec();
     if spec.sample_rate != 16_000 {
@@ -729,29 +748,86 @@ fn read_samples(wav: &Path) -> Result<Vec<f32>, String> {
             spec.sample_rate
         ));
     }
-    let interleaved = match (spec.sample_format, spec.bits_per_sample) {
-        (hound::SampleFormat::Float, 32) => reader
-            .samples::<f32>()
-            .collect::<Result<Vec<f32>, hound::Error>>(),
-        (hound::SampleFormat::Int, 16) => reader
-            .samples::<i16>()
-            .map(|sample| sample.map(|value| f32::from(value) / 32_768.0))
-            .collect::<Result<Vec<f32>, hound::Error>>(),
-        (hound::SampleFormat::Int, 32) => reader
-            .samples::<i32>()
-            .map(|sample| sample.map(|value| value as f32 / 2_147_483_648.0))
-            .collect::<Result<Vec<f32>, hound::Error>>(),
+    let length = reader.duration() as usize;
+    let mut samples: Samples = match (spec.sample_format, spec.bits_per_sample) {
+        (hound::SampleFormat::Float, 32) => Box::new(reader.into_samples::<f32>()),
+        (hound::SampleFormat::Int, 16) => Box::new(
+            reader.into_samples::<i16>().map(|sample| Ok(f32::from(sample?) / 32_768.0)),
+        ),
+        (hound::SampleFormat::Int, 32) => Box::new(
+            reader.into_samples::<i32>().map(|sample| Ok(sample? as f32 / 2_147_483_648.0)),
+        ),
         _ => return Err("unsupported WAV sample format".into()),
-    }
-    .map_err(|err| err.to_string())?;
+    };
     let channels = usize::from(spec.channels.max(1));
-    if channels == 1 {
-        return Ok(interleaved);
+    if channels > 1 {
+        let mut all = samples;
+        samples = Box::new(std::iter::from_fn(move || {
+            let frame: Result<Vec<f32>, hound::Error> = all.by_ref().take(channels).collect();
+            match frame {
+                Ok(frame) if frame.len() < channels => None,
+                Ok(frame) => Some(Ok(frame.iter().sum::<f32>() / channels as f32)),
+                Err(err) => Some(Err(err)),
+            }
+        }));
     }
-    Ok(interleaved
-        .chunks(channels)
-        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
-        .collect())
+    Ok(Recording { samples, length })
+}
+
+type Samples = Box<dyn Iterator<Item = Result<f32, hound::Error>>>;
+
+struct Recording {
+    samples: Samples,
+    /// How many samples there are, as the file says.
+    length: usize,
+}
+
+/// The most samples the engine gets at once: one minute. It compares every moment with
+/// every other one, so its memory grows with the square of the length: ten minutes take
+/// more than 3 GB, and a film fails.
+const PIECE: usize = 60 * 16_000;
+
+/// Calls `each` with the pieces of the recording and the sample where each one starts.
+fn in_pieces(
+    samples: Samples,
+    size: usize,
+    each: &mut dyn FnMut(&[f32], usize) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut samples = samples.fuse();
+    let mut piece: Vec<f32> = Vec::with_capacity(size);
+    let mut start = 0;
+    loop {
+        for sample in samples.by_ref().take(size - piece.len()) {
+            piece.push(sample.map_err(|err| err.to_string())?);
+        }
+        if piece.len() < size {
+            // What is left. The engine needs some sound to work on.
+            piece.resize(piece.len().max(16_000), 0.0);
+            return each(&piece, start);
+        }
+        let end = quietest(&piece);
+        each(&piece[..end], start)?;
+        piece.drain(..end);
+        start += end;
+    }
+}
+
+/// Where to cut a piece without breaking a word: the middle of the quietest 0.3 seconds
+/// of its second half.
+fn quietest(piece: &[f32]) -> usize {
+    const STEP: usize = 160;
+    const STEPS: usize = 30;
+    let half = piece.len() / 2;
+    let energy: Vec<f32> = piece[half..]
+        .chunks(STEP)
+        .map(|step| step.iter().map(|sample| sample * sample).sum())
+        .collect();
+    energy
+        .windows(STEPS)
+        .map(|window| window.iter().sum::<f32>())
+        .enumerate()
+        .min_by(|(_, left), (_, right)| left.total_cmp(right))
+        .map_or(piece.len(), |(at, _)| half + (at + STEPS / 2) * STEP)
 }
 
 /// The usual limits for subtitles: two lines of 42 characters for a few seconds.
@@ -1154,6 +1230,45 @@ mod tests {
         path
     }
 
+    fn read_samples(wav: &Path) -> Result<Vec<f32>, String> {
+        open_samples(wav)?.samples.collect::<Result<_, _>>().map_err(|err| err.to_string())
+    }
+
+    fn pieces_of(sound: &[f32], size: usize) -> Vec<(usize, Vec<f32>)> {
+        let mut pieces = Vec::new();
+        let samples = sound.to_vec().into_iter().map(Ok);
+        in_pieces(Box::new(samples), size, &mut |piece, start| {
+            pieces.push((start, piece.to_vec()));
+            Ok(())
+        })
+        .unwrap();
+        pieces
+    }
+
+    #[test]
+    fn a_long_recording_is_cut_where_nobody_talks() {
+        // 150 seconds of noise with a silence of half a second every 20.
+        let quiet = |at: usize| at % 320_000 >= 312_000;
+        let sound: Vec<f32> = (0..150 * 16_000)
+            .map(|at| if quiet(at) { 0.0 } else if at % 2 == 0 { 0.5 } else { -0.5 })
+            .collect();
+        let pieces = pieces_of(&sound, PIECE);
+        assert!(pieces.len() >= 3);
+        assert!(pieces.iter().all(|(_, piece)| piece.len() <= PIECE));
+        assert!(pieces.iter().all(|(start, _)| *start == 0 || quiet(*start)));
+        // Nothing is lost or repeated.
+        let whole: Vec<f32> = pieces.into_iter().flat_map(|(_, piece)| piece).collect();
+        assert!(whole == sound);
+    }
+
+    #[test]
+    fn a_short_recording_is_one_piece() {
+        let sound = vec![0.1; 40_000];
+        assert!(pieces_of(&sound, PIECE) == [(0, sound)]);
+        // Too little for the engine, so it gets a second.
+        assert_eq!(pieces_of(&[0.1; 10], PIECE)[0].1.len(), 16_000);
+    }
+
     #[test]
     fn reads_16khz_mono_pcm_scaled_to_unit_range() {
         let path = write_pcm16("mono", 1, 16_000, &[0, 16_384, -32_768]);
@@ -1299,7 +1414,7 @@ mod tests {
             trigger.store(true, Ordering::Relaxed);
         });
         let started = std::time::Instant::now();
-        let outcome = supervise(&mut child, &cancel, &|_| {});
+        let outcome = supervise(&mut child, &cancel, &|| {});
         assert!(
             matches!(outcome, Err(ref err) if err == "cancelled"),
             "{outcome:?}"
