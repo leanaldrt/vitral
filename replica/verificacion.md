@@ -377,6 +377,15 @@ Medido en la PC real con la app compilada ahí, del Enter a la primera imagen (r
 - 201 + 3 + 1 + 20 tests verdes en la PC real. Instalador: SHA-256 `5dbd9489…43d85e98`. Sin publicar.
 - **Sin probar:** el enlace del usuario dentro de la app instalada, porque Vitral estaba en uso. Una lista sin extensión en su nombre no se reconoce.
 
+### Subtítulos de videos largos (0.4.3, 2027-01-02)
+
+- El usuario vio "Subtitles failed: transcription failed: out of memory: run: out of memory (status 7)" con una película de 2 h 29 min. Reproducido en su PC con el mismo mensaje: el motor recibía todo el audio junto y su memoria crece con el cuadrado de la duración (1,3 GB con 1 minuto, 2,3 con 5, 3,7 con 10; con la película pedía 44 GB).
+- Ahora recibe tramos de hasta un minuto, cortados en el momento más silencioso de su segunda mitad, y la barra muestra el avance real.
+- Motor real en el entorno Linux, con una grabación pública de voz repetida durante 5 minutos: 594 palabras de 594, en orden, con 1,4 GB.
+- 205 tests verdes en Linux, más el que solo pasa en Windows.
+- **Sin probar:** la película del usuario con el arreglo. La compilación en la PC real quedó a la espera de su permiso.
+- El instalador `5dbd9489…` no tiene este arreglo: hay que volver a compilar.
+
 ## Pendiente / incógnitas
 
 - Agregar una carpeta a la playlist sin reemplazarla.
